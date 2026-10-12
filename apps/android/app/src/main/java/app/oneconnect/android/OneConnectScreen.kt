@@ -11,6 +11,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -21,11 +24,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -140,7 +148,7 @@ private enum class Screen(val title: String, val icon: ImageVector) {
     selectedPeer?.let { peer ->
         val livePeer = snapshot.peers.find { it.id == peer.id } ?: peer
         ModalBottomSheet(onDismissRequest = { selectedPeer = null }, containerColor = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text(livePeer.name, style = MaterialTheme.typography.headlineMedium)
                 Text(if (livePeer.paired) "${livePeer.platform.replaceFirstChar(Char::uppercase)} · ${if (livePeer.online) "Connected" else "Offline"}" else "Compare a code to connect securely", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (!livePeer.online || !livePeer.paired) {
@@ -153,7 +161,19 @@ private enum class Screen(val title: String, val icon: ImageVector) {
                     ActionTile(Icons.Outlined.ContentPaste, "Send clipboard", "Share what's copied on this phone") { selectedPeer = null; textDraft = onClipboard(); textPeer = livePeer }
                     ActionTile(Icons.AutoMirrored.Outlined.Chat, "Send text", "A note, a link, a little something") { selectedPeer = null; textDraft = ""; textPeer = livePeer }
                 }
-                if (livePeer.paired) TextButton(onClick = { selectedPeer = null; unpair = livePeer }, modifier = Modifier.fillMaxWidth()) { Text("Forget device", color = MaterialTheme.colorScheme.error) }
+                if (livePeer.paired) {
+                    Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Allow from this device", style = MaterialTheme.typography.titleLarge)
+                        Text("Choose what ${livePeer.name} can send to this phone.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    IncomingPermissionToggle("Files and photos", livePeer.permissions.receiveFiles, state.running && !state.busy, motion) { allow ->
+                        onCommand("setPermission", listOf("peerId" to livePeer.id, "permission" to "files", "value" to if (allow) "allow" else "block"))
+                    }
+                    IncomingPermissionToggle("Text and links", livePeer.permissions.receiveText, state.running && !state.busy, motion) { allow ->
+                        onCommand("setPermission", listOf("peerId" to livePeer.id, "permission" to "text", "value" to if (allow) "allow" else "block"))
+                    }
+                    TextButton(onClick = { selectedPeer = null; unpair = livePeer }, modifier = Modifier.fillMaxWidth()) { Text("Forget device", color = MaterialTheme.colorScheme.error) }
+                }
             }
         }
     }
@@ -420,6 +440,31 @@ private enum class Screen(val title: String, val icon: ImageVector) {
         Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 12.dp)) { Text(title, style = MaterialTheme.typography.titleMedium); Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 3.dp)) }
             Switch(checked, onChange)
+        }
+    }
+}
+
+@Composable private fun IncomingPermissionToggle(title: String, checked: Boolean, enabled: Boolean, motion: Boolean, onChange: (Boolean) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val thumbPosition by animateDpAsState(if (checked) 20.dp else 0.dp,
+        animationSpec = if (motion) spring(dampingRatio = .85f, stiffness = Spring.StiffnessMediumLow) else snap(), label = "sharing thumb")
+    val trackColor by animateColorAsState(if (checked) colors.primary else colors.surfaceVariant,
+        animationSpec = if (motion) tween(180) else snap(), label = "sharing track")
+    Surface(shape = RoundedCornerShape(22.dp), color = colors.surfaceVariant.copy(alpha = .5f)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(if (checked) "Allowed" else "Blocked", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 3.dp))
+            }
+            Box(Modifier.size(52.dp, 48.dp).alpha(if (enabled) 1f else .4f)
+                .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+                .semantics { contentDescription = title; stateDescription = if (checked) "Allowed" else "Blocked" }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(52.dp, 32.dp).clip(CircleShape).background(trackColor).border(1.dp, if (checked) colors.primary else colors.outline, CircleShape).padding(4.dp)) {
+                    Box(Modifier.offset(x = thumbPosition).size(24.dp).clip(CircleShape).background(if (checked) colors.onPrimary else colors.onSurfaceVariant), contentAlignment = Alignment.Center) {
+                        if (checked) Icon(Icons.Outlined.Check, null, tint = colors.primary, modifier = Modifier.size(13.dp))
+                    }
+                }
+            }
         }
     }
 }

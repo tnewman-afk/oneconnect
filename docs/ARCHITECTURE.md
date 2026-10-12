@@ -25,13 +25,17 @@ Each device has a persistent Ed25519 key and self-signed certificate. The SHA-25
 
 A fresh TLS exporter plus both sorted fingerprints produces the comparison code. Both devices must explicitly approve that session. Trust is persisted atomically before authorization. Reconnecting devices must recognize each other's paired state; a forgotten device returns to verification. Background reconnect checks the expected fingerprint before disclosing the local Hello. The lower fingerprint initiates, avoiding simultaneous reconnect churn; attempts are bounded.
 
+Paired records carry local incoming file and text permissions. The engine enforces them independently of either UI; peer-supplied discovery/Hello data cannot change them. A permission change persists before taking effect. File revocation cancels active incoming jobs and shares a lock with final file publication, preventing publication after revocation succeeds. Older alpha trust records retain their original file/text allowance during migration. Text permission also covers links and explicit clipboard shares.
+
 ## Protocol v1
 
 TLS ALPN is `oneconnect/1`. A network frame is a four-byte big-endian payload length followed by a type byte. Type 1 carries a JSON control message; type 2 carries a 16-byte transfer UUID and binary data. Unknown fields/types/versions are rejected. Control and file data are bounded before allocation.
 
 Hello identifies protocol version, certificate fingerprint, device label, platform, listener port and remembered paired state. Restricted operations are Hello, fresh pairing approval/rejection and keepalives. Paired operations are text/clipboard/link, file offer/accept/chunk/end/result, cancellation and forgetting a peer. There is no shell-command execution or remote input operation in v1.
 
-Text is capped at 32 KiB. Files are capped at 10 GiB, streamed in 64 KiB chunks through a bounded queue. The sender hashes before offering, then streams the file. The receiver validates the name, length and final SHA-256 digest in a temporary file. A no-clobber hard link publishes a verified file with a collision suffix. Directories, persistent queues, block resume and automatic content synchronization are not implemented.
+Text is capped at 32 KiB. Files are capped at 10 GiB, streamed in 64 KiB chunks through a bounded queue. The sender hashes before offering, then streams the file. The receiver validates the name, length and final SHA-256 digest in a temporary file. Atomic publication never replaces an existing destination and retries with a collision suffix. Android/Linux use `renameat2(RENAME_NOREPLACE)`; Windows uses a same-directory hard link. Unsupported filesystems return an error without a replacing-rename fallback. Directories, persistent queues, block resume and automatic content synchronization are not implemented.
+
+Android's [app SELinux policy](https://android.googlesource.com/platform/system/sepolicy/%2B/e6945d00463ba1c55b4cfd560757b28536f6fba1/private/app_neverallows.te) prohibits hard links, including in app storage. The [Android 10 syscall whitelist](https://android.googlesource.com/platform/bionic/+/android10-release/libc/SECCOMP_WHITELIST_COMMON.TXT) includes `renameat2`; direct syscall use avoids depending on the [Bionic symbol introduced in API 30](https://android.googlesource.com/platform/bionic/+/main/libc/include/stdio.h).
 
 ## Platform boundaries
 
@@ -43,4 +47,4 @@ The desktop daemon remains independent when the UI closes. Android runs a user-v
 
 ## Next interfaces
 
-Add per-feature grants/capability negotiation before notifications, media, photo libraries or input. Add stable transfer manifests and block verification before resume/sync. A remote transport must reuse existing app identities and grants, enforce invitation/relay authorization, and preserve revocation. KDE interoperability belongs in an isolated adapter against the pinned upstream protocol, with explicit license and downgrade testing.
+Extend the incoming file/text controls with capability negotiation and separate grants before notifications, media, photo libraries or input. Add stable transfer manifests and block verification before resume/sync. A remote transport must reuse existing app identities and grants, enforce invitation/relay authorization, and preserve revocation. KDE interoperability belongs in an isolated adapter against the pinned upstream protocol, with explicit license and downgrade testing.

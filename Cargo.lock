@@ -2328,6 +2328,7 @@ dependencies = [
  "jni",
  "oneconnect-core",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

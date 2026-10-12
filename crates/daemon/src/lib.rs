@@ -129,6 +129,11 @@ pub fn dispatch(engine: &Arc<Engine>, request: Value) -> Value {
             "approve_pairing" => engine.approve_pairing(field(&request, "requestId")?)?,
             "reject_pairing" => engine.reject_pairing(field(&request, "requestId")?)?,
             "unpair" => engine.unpair(field(&request, "peerId")?)?,
+            "set_permission" => engine.set_permission(
+                field(&request, "peerId")?,
+                field(&request, "permission")?,
+                field(&request, "value")?,
+            )?,
             "send_text" => {
                 return Ok(Some(engine.send_text(
                     field(&request, "peerId")?,

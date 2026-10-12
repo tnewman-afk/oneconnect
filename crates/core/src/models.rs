@@ -42,6 +42,22 @@ pub struct Peer {
     pub paired: bool,
     pub online: bool,
     pub last_seen: u64,
+    #[serde(default)]
+    pub permissions: PeerPermissions,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PeerPermissions {
+    pub receive_files: bool,
+    pub receive_text: bool,
+}
+impl Default for PeerPermissions {
+    fn default() -> Self {
+        Self {
+            receive_files: true,
+            receive_text: true,
+        }
+    }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

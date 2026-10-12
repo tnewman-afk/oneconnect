@@ -10,6 +10,7 @@ Native Kotlin and Jetpack Compose interface backed by the same Rust engine as Wi
 - Share text, links, files and photos through Android's share menu. Explicit clipboard sending while the app is open; received snippets stay in the Inbox until copied by the user.
 - A user-visible connected-device foreground service, with a Disconnect action. Android can stop it; reopening or tapping Connect starts it again.
 - Mint/lime dark and light appearance, moving connection artwork, page transitions, spring device cards and an animations switch.
+- Per-device incoming controls for files/photos and text/links, including offline paired devices. Switches reflect saved engine settings; blocking incoming files stops unfinished receives.
 
 The app does not claim automatic background clipboard access, notification mirroring, photo-library browsing, remote control or built-in relays. Those require later platform integrations.
 

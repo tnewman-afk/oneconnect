@@ -8,12 +8,15 @@ OneConnect is a Windows, Linux and Android device hub built with a shared Rust e
 
 ![OneConnect native Windows app, dark appearance](docs/images/windows-dark.jpg)
 
+![OneConnect Android app running in the API 36 emulator, dark appearance](docs/images/android-dark.png)
+
 ## First connection
 
 1. Open OneConnect on both devices on a reachable network.
 2. Choose **Pair a device**, then select a nearby device. If discovery is unavailable, enter its numeric IP address and connection port from Settings.
 3. Compare the complete verification code on both screens and approve on each device.
 4. Choose a paired device and send a file, text or your current clipboard. Received text stays in Inbox until you choose to copy it.
+5. In device details, choose whether that device may send you files and photos or text and links. These choices also apply to clipboard shares and remain after restart.
 
 An existing Tailscale network can provide reachability through a manual address. OneConnect still verifies its own device identities. No account or hosted service is required for local connections.
 

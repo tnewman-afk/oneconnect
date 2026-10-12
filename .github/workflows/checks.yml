@@ -57,3 +57,5 @@ jobs:
         run: npm --prefix apps/desktop run build
       - name: Test pairing and interaction guards
         run: npm --prefix apps/desktop test
+      - name: Test integration controller disconnect and timeout handling
+        run: node --test scripts/fixture-ipc.test.mjs

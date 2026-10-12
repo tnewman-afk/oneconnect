@@ -21,6 +21,20 @@ struct ServiceState {
 }
 struct ClipboardState(Mutex<Option<arboard::Clipboard>>);
 
+#[derive(Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+enum IncomingPermission {
+    Files,
+    Text,
+}
+
+#[derive(Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+enum PermissionDecision {
+    Allow,
+    Block,
+}
+
 /// An explicit allowlist keeps arbitrary daemon operations and filesystem paths
 /// out of the webview command surface. File paths come only from the native picker.
 #[derive(Deserialize, serde::Serialize)]
@@ -40,6 +54,12 @@ enum ServiceAction {
     Unpair {
         #[serde(rename = "peerId")]
         peer_id: String,
+    },
+    SetPermission {
+        #[serde(rename = "peerId")]
+        peer_id: String,
+        permission: IncomingPermission,
+        value: PermissionDecision,
     },
     SendText {
         #[serde(rename = "peerId")]
@@ -295,5 +315,22 @@ mod tests {
             json!({"action":"send_text","peerId":"peer","text":"hello","kind":"text"})
         )
         .is_ok());
+    }
+
+    #[test]
+    fn incoming_permissions_allow_only_the_two_supported_feature_grants() {
+        let request =
+            json!({"action":"set_permission","peerId":"peer","permission":"files","value":"block"});
+        let parsed = serde_json::from_value::<ServiceAction>(request.clone()).unwrap();
+        assert_eq!(serde_json::to_value(parsed).unwrap(), request);
+        assert!(serde_json::from_value::<ServiceAction>(json!({"action":"set_permission","peerId":"peer","permission":"commands","value":"allow"})).is_err());
+        assert!(serde_json::from_value::<ServiceAction>(
+            json!({"action":"set_permission","peerId":"peer","permission":"text","value":"always"})
+        )
+        .is_err());
+        assert!(serde_json::from_value::<ServiceAction>(
+            json!({"action":"set_permission","peerId":"peer","permission":"text","value":true})
+        )
+        .is_err());
     }
 }

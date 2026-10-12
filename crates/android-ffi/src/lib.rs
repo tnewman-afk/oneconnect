@@ -75,6 +75,14 @@ fn dispatch(
             engine.unpair(string(request, "peerId")?)?;
             Ok(Value::Null)
         }
+        "setPermission" => {
+            engine.set_permission(
+                string(request, "peerId")?,
+                string(request, "permission")?,
+                string(request, "value")?,
+            )?;
+            Ok(Value::Null)
+        }
         "rename" => {
             engine.rename_local(string(request, "name")?)?;
             Ok(Value::Null)
@@ -207,5 +215,56 @@ mod tests {
         .unwrap_err();
         assert!(error.to_string().contains("stopped"));
         assert!(dispatch(&mut engine, &json!({"action":"stop"}), None).is_ok());
+    }
+    #[test]
+    fn permission_action_validates_and_returns_the_persisted_snapshot() {
+        let root = tempfile::tempdir().unwrap();
+        let local = Engine::start(EngineConfig {
+            storage_dir: root.path().join("local-state"),
+            receive_dir: root.path().join("local-received"),
+            bind_address: "127.0.0.1".into(),
+            ..Default::default()
+        })
+        .unwrap();
+        let peer = Engine::start(EngineConfig {
+            storage_dir: root.path().join("peer-state"),
+            receive_dir: root.path().join("peer-received"),
+            bind_address: "127.0.0.1".into(),
+            ..Default::default()
+        })
+        .unwrap();
+        local
+            .connect(&format!("127.0.0.1:{}", peer.snapshot().local_device.port))
+            .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while local.snapshot().pairing_requests.is_empty()
+            || peer.snapshot().pairing_requests.is_empty()
+        {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        local
+            .approve_pairing(&local.snapshot().pairing_requests[0].id)
+            .unwrap();
+        peer.approve_pairing(&peer.snapshot().pairing_requests[0].id)
+            .unwrap();
+        while local.snapshot().peers.iter().all(|p| !p.paired) {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let peer_id = peer.snapshot().local_device.id;
+        let mut owner = Some(local.clone());
+        dispatch(&mut owner,&json!({"action":"setPermission","peerId":peer_id,"permission":"files","value":"block"}),None).unwrap();
+        let snapshot = dispatch(&mut owner, &json!({"action":"snapshot"}), None).unwrap();
+        assert_eq!(snapshot["peers"][0]["permissions"]["receiveFiles"], false);
+        assert_eq!(snapshot["peers"][0]["permissions"]["receiveText"], true);
+        assert!(dispatch(
+            &mut owner,
+            &json!({"action":"setPermission","peerId":peer_id,"permission":"files","value":"deny"}),
+            None
+        )
+        .is_err());
+        dispatch(&mut owner, &json!({"action":"stop"}), None).unwrap();
+        peer.stop();
     }
 }

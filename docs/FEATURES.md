@@ -8,6 +8,7 @@ Status at the first development alpha. **Implemented** means real source paths e
 | --- | --- | --- | --- |
 | Discovery and manual numeric address | Implemented mDNS + address | Implemented mDNS + address | Real home/guest network, firewall/refused permission tests. |
 | Code comparison, both-side pairing, trust and forgetting | Implemented | Implemented | Physical-device usability; QR invitations; granular grants. |
+| Per-device incoming sharing controls | Implemented file/text controls, persisted and enforced in Rust | Same, native switches | Separate grants for future notifications, photos, input and commands; permission audit history. |
 | Reconnect after trusted peer restart | Implemented shared engine | Implemented shared engine | Wi-Fi changes, NAT/tailnet endpoints, service lifecycle tests. |
 | File and selected-photo sending | Implemented single regular file, progress/cancel, hash check | Implemented SAF/share action and private receipt/share | Directories, batches, restart resume, quotas, open-folder preference. |
 | Text and URL sharing | Implemented explicit send / Inbox copy | Implemented share/send / Inbox copy | Delivery acknowledgement and durable opt-in history. |

@@ -6,7 +6,8 @@ import kotlinx.serialization.json.Json
 internal val wireJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
 @Serializable data class LocalDevice(val id: String = "", val name: String = "This phone", val platform: String = "android", val port: Int = 45454)
-@Serializable data class Peer(val id: String, val name: String, val platform: String = "", val address: String = "", val paired: Boolean = false, val online: Boolean = false, val lastSeen: Long = 0)
+@Serializable data class PeerPermissions(val receiveFiles: Boolean = true, val receiveText: Boolean = true)
+@Serializable data class Peer(val id: String, val name: String, val platform: String = "", val address: String = "", val paired: Boolean = false, val online: Boolean = false, val lastSeen: Long = 0, val permissions: PeerPermissions = PeerPermissions())
 @Serializable data class PairingRequest(val id: String, val peerId: String, val peerName: String, val verificationCode: String, val approvedLocally: Boolean = false)
 @Serializable data class Transfer(val id: String, val peerId: String, val fileName: String, val totalBytes: Long = 0, val transferredBytes: Long = 0, val direction: String = "", val status: String = "", val error: String? = null)
 @Serializable data class ReceivedMessage(val id: String, val peerId: String, val text: String, val kind: String = "text", val receivedAt: Long = 0)

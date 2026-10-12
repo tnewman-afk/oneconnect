@@ -52,12 +52,14 @@ cargo build --release -p oneconnect-daemon
 node scripts/test-android-peer.mjs --adb /path/to/adb --serial emulator-5554 --disposable-device
 ```
 
-The script spawns a fresh loopback daemon, forwards a single test port with `adb reverse`, compares codes reported independently by both endpoints, approves each only after they match, and verifies deterministic 256 KiB files and text in both directions. It deletes generated desktop identities/content and removes its reverse mapping when finished. Reports without message contents or comparison codes are under `.artifacts/android-integration/`. The production app has no exported test approval endpoint.
+The script spawns a fresh loopback daemon, forwards a single test port with `adb reverse`, compares codes reported independently by both endpoints, approves each only after they match, and verifies deterministic 256 KiB files and text in both directions. Android also receives a colliding filename: the generated sentinel must remain unchanged and the new file must have its own verified contents. The script deletes generated desktop identities/content and removes its reverse mapping when finished. Reports without message contents or comparison codes are under `.artifacts/android-integration/`. The production app has no exported test approval endpoint.
 
 The GitHub workflow runs this test with Linux KVM. A Windows emulator requires a working local hypervisor; this repository does not change host security settings or install a driver automatically.
 
 For a small Windows idle measurement, run `./scripts/benchmark-daemon.ps1 -DaemonPath ./apps/desktop/src-tauri/binaries/oneconnect-daemon.exe`. It uses a disposable identity and records 30 seconds of daemon working set and CPU with discovery enabled and no paired peers. This does not measure the paired-idle, UI, transfer or battery targets; see the report's scenario and limitations.
 
 ## Working agreements
+
+The fixture IPC controller is verified with `node --test scripts/fixture-ipc.test.mjs`. It uses temporary test sockets and covers incomplete replies, frame limits and absolute timeouts without accessing an application identity.
 
 Use `codex/` branches and keep feature status truthful. A UI button needs a real implementation or an explicit development state. New privileged capabilities need separate grants and revocation tests. Keep peer data out of arbitrary shell/filesystem commands. Test content must be generated; diagnostics must redact personal content. Measure performance on defined hardware before claiming a target is met.

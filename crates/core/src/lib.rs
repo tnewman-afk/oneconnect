@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! OneConnect's local device engine. Unknown TLS identities can only pair.
 mod models;
+#[cfg(test)]
+mod permissions_tests;
 mod protocol;
+mod publication;
 pub mod security;
 #[cfg(test)]
 mod security_tests;
@@ -34,6 +37,7 @@ use tokio_rustls::{TlsAcceptor, TlsConnector, TlsStream};
 
 const SERVICE_TYPE: &str = "_oneconnect._tcp.local.";
 const HISTORY_LIMIT: usize = 200;
+const FILE_PERMISSION_DENIED: &str = "File sharing is blocked on the receiving device";
 fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -71,6 +75,7 @@ struct Session {
     local_approved: AtomicBool,
     remote_approved: AtomicBool,
     abort: Mutex<Vec<AbortHandle>>,
+    incoming_changed: tokio::sync::Notify,
 }
 struct State {
     snapshot: Snapshot,
@@ -331,6 +336,72 @@ impl Engine {
         }
         persisted
     }
+    /// Persist before applying a grant. A failed write leaves the old grant and
+    /// active transfers unchanged; callers receive an error and may retry.
+    pub fn set_permission(&self, peer: &str, permission: &str, value: &str) -> Result<()> {
+        ensure!(
+            ["files", "text"].contains(&permission),
+            "Permission must be files or text"
+        );
+        let allowed = match value {
+            "allow" => true,
+            "block" => false,
+            _ => bail!("Permission value must be allow or block"),
+        };
+        let (session, cancelled) = {
+            let mut state = lock(&self.state);
+            let mut trusted = state.trusted.clone();
+            let paired = trusted
+                .get_mut(peer)
+                .filter(|p| p.paired)
+                .context("Pair this device before changing its sharing permissions")?;
+            match permission {
+                "files" => paired.permissions.receive_files = allowed,
+                "text" => paired.permissions.receive_text = allowed,
+                _ => unreachable!(),
+            }
+            let permissions = paired.permissions.clone();
+            self.save_trust_map(&trusted)
+                .context("Could not save sharing permission; previous setting is unchanged")?;
+            state.trusted = trusted;
+            if let Some(p) = state.snapshot.peers.iter_mut().find(|p| p.id == peer) {
+                p.permissions = permissions;
+            }
+            let mut cancelled = vec![];
+            if permission == "files" && !allowed {
+                for transfer in &mut state.snapshot.transfers {
+                    if transfer.peer_id == peer
+                        && transfer.direction == "receive"
+                        && transfer.status == "receiving"
+                    {
+                        transfer.status = "cancelled".into();
+                        transfer.error = Some("Incoming files from this device are blocked".into());
+                        cancelled.push(transfer.id.clone());
+                    }
+                }
+            }
+            (state.sessions.get(peer).cloned(), cancelled)
+        };
+        if let Some(session) = session {
+            if permission == "files" && !allowed {
+                session.incoming_changed.notify_one();
+                for id in cancelled {
+                    let sender = session.tx.clone();
+                    let task = self.runtime.spawn(async move {
+                        let _ = sender
+                            .send(Frame::Control(Control::FileResult {
+                                id,
+                                ok: false,
+                                error: Some(FILE_PERMISSION_DENIED.into()),
+                            }))
+                            .await;
+                    });
+                    self.track_task(task.abort_handle());
+                }
+            }
+        }
+        Ok(())
+    }
     pub fn rename_local(&self, name: &str) -> Result<()> {
         ensure!(
             valid_label(name),
@@ -417,7 +488,9 @@ impl Engine {
                 .send_file_async(&peer, session, id, &path, &name, metadata.len())
                 .await
             {
-                e.update_transfer(&id.to_string(), "failed", None, Some(err.to_string()));
+                if e.transfer_status(&id.to_string()) != "failed" {
+                    e.update_transfer(&id.to_string(), "failed", None, Some(err.to_string()));
+                }
                 let _ = sender
                     .send(Frame::Control(Control::Cancel { id: id.to_string() }))
                     .await;
@@ -526,6 +599,9 @@ impl Engine {
     }
     fn add_transfer(&self, t: Transfer) -> Result<()> {
         let mut s = lock(&self.state);
+        Self::add_transfer_locked(&mut s, t)
+    }
+    fn add_transfer_locked(s: &mut State, t: Transfer) -> Result<()> {
         ensure!(
             !s.snapshot
                 .transfers
@@ -569,7 +645,7 @@ impl Engine {
             .iter_mut()
             .find(|t| t.id == id)
         {
-            if t.status == "cancelled" {
+            if ["cancelled", "failed", "complete"].contains(&t.status.as_str()) {
                 return;
             }
             t.status = status.into();
@@ -723,6 +799,7 @@ impl Engine {
             local_approved: AtomicBool::new(false),
             remote_approved: AtomicBool::new(false),
             abort: Mutex::new(vec![]),
+            incoming_changed: tokio::sync::Notify::new(),
         });
         {
             let mut state = lock(&self.state);
@@ -743,6 +820,13 @@ impl Engine {
                 paired: trusted && paired,
                 online: true,
                 last_seen: now(),
+                permissions: state
+                    .snapshot
+                    .peers
+                    .iter()
+                    .find(|p| p.id == peer_id)
+                    .map(|p| p.permissions.clone())
+                    .unwrap_or_default(),
             };
             if let Some(p) = state.snapshot.peers.iter_mut().find(|p| p.id == peer_id) {
                 *p = peer;
@@ -811,10 +895,16 @@ impl Engine {
                 session.authorized.load(Ordering::SeqCst) || now().saturating_sub(started) < 120,
                 "Pairing expired"
             );
-            let frame =
-                tokio::time::timeout(Duration::from_secs(75), protocol::read_frame(&mut read))
-                    .await
-                    .context("Device timed out")??;
+            // Preserve a partially read frame while reacting to local revocation.
+            let pending =
+                tokio::time::timeout(Duration::from_secs(75), protocol::read_frame(&mut read));
+            tokio::pin!(pending);
+            let frame = loop {
+                tokio::select! {
+                    result=&mut pending=>break result.context("Device timed out")??,
+                    _=session.incoming_changed.notified()=>{incoming.retain(|id,_|self.transfer_status(id)!="cancelled");}
+                }
+            };
             if let Some(p) = lock(&self.state)
                 .snapshot
                 .peers
@@ -872,6 +962,13 @@ impl Engine {
                                 "Invalid shared text"
                             );
                             let mut s = lock(&self.state);
+                            if !s
+                                .trusted
+                                .get(peer)
+                                .is_some_and(|p| p.permissions.receive_text)
+                            {
+                                continue;
+                            }
                             while !s.snapshot.messages.is_empty()
                                 && (s.snapshot.messages.len() >= HISTORY_LIMIT
                                     || s.snapshot
@@ -910,63 +1007,91 @@ impl Engine {
                                     && hex::decode(&sha256)?.len() == 32,
                                 "Invalid file manifest"
                             );
-                            ensure!(incoming.len() < 4, "Too many incoming files");
-                            ensure!(
-                                lock(&self.state)
-                                    .snapshot
-                                    .transfers
-                                    .iter()
-                                    .filter(|t| ["hashing", "queued", "sending", "receiving"]
-                                        .contains(&t.status.as_str()))
-                                    .count()
-                                    < 16,
-                                "Too many active transfers"
-                            );
-                            let temp = self
-                                .config
-                                .receive_dir
-                                .join(format!(".oneconnect-{}.part", uuid::Uuid::new_v4()));
-                            let file = tokio::fs::OpenOptions::new()
-                                .write(true)
-                                .create_new(true)
-                                .open(&temp)
-                                .await?;
-                            let pending = Incoming {
-                                file,
-                                temp,
-                                name: name.clone(),
-                                size,
-                                bytes: 0,
-                                expected_hash: sha256,
-                                hasher: Sha256::new(),
-                            };
-                            self.add_transfer(Transfer {
-                                id: id.clone(),
-                                peer_id: peer.into(),
-                                file_name: name.clone(),
-                                total_bytes: size,
-                                transferred_bytes: 0,
-                                direction: "receive".into(),
-                                status: "receiving".into(),
-                                error: None,
-                            })?;
-                            incoming.insert(id.clone(), pending);
-                            session
-                                .tx
-                                .send(Frame::Control(Control::FileAccept { id }))
-                                .await?;
+                            let permit = session.tx.reserve().await?;
+                            let accepted = (|| -> Result<Option<Incoming>> {
+                                let mut state = lock(&self.state);
+                                if !state
+                                    .trusted
+                                    .get(peer)
+                                    .is_some_and(|p| p.permissions.receive_files)
+                                {
+                                    permit.send(Frame::Control(Control::FileResult {
+                                        id: id.clone(),
+                                        ok: false,
+                                        error: Some(FILE_PERMISSION_DENIED.into()),
+                                    }));
+                                    return Ok(None);
+                                }
+                                ensure!(incoming.len() < 4, "Too many incoming files");
+                                let temp = self
+                                    .config
+                                    .receive_dir
+                                    .join(format!(".oneconnect-{}.part", uuid::Uuid::new_v4()));
+                                let mut options = std::fs::OpenOptions::new();
+                                options.write(true).create_new(true);
+                                #[cfg(unix)]
+                                {
+                                    use std::os::unix::fs::OpenOptionsExt;
+                                    options.mode(0o600);
+                                }
+                                let file = options.open(&temp)?;
+                                let pending = Incoming {
+                                    file: tokio::fs::File::from_std(file),
+                                    temp,
+                                    name: name.clone(),
+                                    size,
+                                    bytes: 0,
+                                    expected_hash: sha256,
+                                    hasher: Sha256::new(),
+                                };
+                                Self::add_transfer_locked(
+                                    &mut state,
+                                    Transfer {
+                                        id: id.clone(),
+                                        peer_id: peer.into(),
+                                        file_name: name,
+                                        total_bytes: size,
+                                        transferred_bytes: 0,
+                                        direction: "receive".into(),
+                                        status: "receiving".into(),
+                                        error: None,
+                                    },
+                                )?;
+                                // Queue acceptance before a concurrent revocation
+                                // can queue its negative completion.
+                                permit.send(Frame::Control(Control::FileAccept { id: id.clone() }));
+                                Ok(Some(pending))
+                            })()?;
+                            if let Some(pending) = accepted {
+                                incoming.insert(id, pending);
+                            }
                         }
                         Frame::Control(Control::FileAccept { id }) => {
-                            let s = lock(&self.state);
-                            ensure!(
-                                s.snapshot.transfers.iter().any(|t| t.id == id
-                                    && t.peer_id == peer
-                                    && t.direction == "send"
-                                    && t.status == "queued"),
-                                "Unexpected file acceptance"
-                            );
-                            drop(s);
-                            self.update_transfer(&id, "sending", None, None);
+                            let terminal = {
+                                let mut state = lock(&self.state);
+                                let transfer = state
+                                    .snapshot
+                                    .transfers
+                                    .iter_mut()
+                                    .find(|t| {
+                                        t.id == id && t.peer_id == peer && t.direction == "send"
+                                    })
+                                    .context("Unexpected file acceptance")?;
+                                match transfer.status.as_str() {
+                                    "queued" => {
+                                        transfer.status = "sending".into();
+                                        false
+                                    }
+                                    "cancelled" | "failed" | "complete" => true,
+                                    _ => bail!("Unexpected file acceptance"),
+                                }
+                            };
+                            if terminal {
+                                session
+                                    .tx
+                                    .send(Frame::Control(Control::Cancel { id }))
+                                    .await?;
+                            }
                         }
                         Frame::Chunk { id, data } => {
                             let id = id.to_string();
@@ -998,19 +1123,15 @@ impl Engine {
                             let valid = file.bytes == file.size
                                 && hex::encode(file.hasher.clone().finalize())
                                     == file.expected_hash;
-                            if valid {
+                            let mut error = None;
+                            let published = if valid {
                                 file.file.flush().await?;
                                 file.file.sync_all().await?;
-                                let name = self.publish_file(&file.temp, &file.name).await?;
-                                self.update_transfer(&id, "complete", Some(file.bytes), None);
-                                if let Some(t) = lock(&self.state)
-                                    .snapshot
-                                    .transfers
-                                    .iter_mut()
-                                    .find(|t| t.id == id)
-                                {
-                                    t.file_name = name;
+                                let published = self.publish_incoming(peer, &id, &file)?;
+                                if !published {
+                                    error = Some(FILE_PERMISSION_DENIED.into());
                                 }
+                                published
                             } else {
                                 self.update_transfer(
                                     &id,
@@ -1018,32 +1139,46 @@ impl Engine {
                                     None,
                                     Some("File integrity check failed".into()),
                                 );
-                            }
+                                error = Some("File integrity check failed".into());
+                                false
+                            };
                             session
                                 .tx
                                 .send(Frame::Control(Control::FileResult {
                                     id,
-                                    ok: valid,
-                                    error: if valid {
-                                        None
-                                    } else {
-                                        Some("File integrity check failed".into())
-                                    },
+                                    ok: published,
+                                    error,
                                 }))
                                 .await?;
                         }
                         Frame::Control(Control::FileResult { id, ok, error }) => {
                             let s = lock(&self.state);
+                            let transfer = s
+                                .snapshot
+                                .transfers
+                                .iter()
+                                .find(|t| t.id == id && t.peer_id == peer && t.direction == "send")
+                                .context("Unexpected file result")?;
                             ensure!(
-                                s.snapshot.transfers.iter().any(|t| t.id == id
-                                    && t.peer_id == peer
-                                    && t.direction == "send"
-                                    && ["sending", "cancelled"].contains(&t.status.as_str())),
+                                match transfer.status.as_str() {
+                                    "queued" => !ok,
+                                    "sending" | "cancelled" | "failed" | "complete" => true,
+                                    _ => false,
+                                },
                                 "Unexpected file result"
                             );
+                            let terminal = ["cancelled", "failed", "complete"]
+                                .contains(&transfer.status.as_str());
                             drop(s);
-                            let error = error.map(|_| {
-                                "Receiving device could not verify or save the file".into()
+                            if terminal {
+                                continue;
+                            }
+                            let error = error.map(|error| {
+                                if error == FILE_PERMISSION_DENIED {
+                                    FILE_PERMISSION_DENIED.into()
+                                } else {
+                                    "Receiving device could not verify or save the file".into()
+                                }
                             });
                             self.update_transfer(
                                 &id,
@@ -1071,9 +1206,32 @@ impl Engine {
             }
         }
     }
-    async fn publish_file(&self, temp: &Path, name: &str) -> Result<String> {
-        // A hard link publishes the verified file atomically without overwriting
-        // an existing file. Both locations are in the same receive directory.
+    fn publish_incoming(&self, peer: &str, id: &str, file: &Incoming) -> Result<bool> {
+        let mut state = lock(&self.state);
+        let allowed = state
+            .trusted
+            .get(peer)
+            .is_some_and(|p| p.permissions.receive_files);
+        let active = state.snapshot.transfers.iter().any(|t| {
+            t.id == id && t.peer_id == peer && t.direction == "receive" && t.status == "receiving"
+        });
+        if !allowed || !active {
+            return Ok(false);
+        }
+        // The grant check and atomic publication share the permission-update lock.
+        // No revocation can commit between this check and publication.
+        let name = self.publish_file(&file.temp, &file.name)?;
+        if let Some(t) = state.snapshot.transfers.iter_mut().find(|t| t.id == id) {
+            t.status = "complete".into();
+            t.transferred_bytes = file.bytes;
+            t.file_name = name;
+            t.error = None;
+        }
+        Ok(true)
+    }
+    fn publish_file(&self, temp: &Path, name: &str) -> Result<String> {
+        // Publish atomically without replacing an existing file. Both locations
+        // are in the same receive directory, as required by renameat2.
         let source = Path::new(name);
         let stem = source
             .file_stem()
@@ -1090,7 +1248,7 @@ impl Engine {
                 }
             };
             let path = self.config.receive_dir.join(&name);
-            match tokio::fs::hard_link(temp, path).await {
+            match publication::publish_no_clobber(temp, &path) {
                 Ok(()) => {
                     return Ok(name);
                 }
@@ -1277,6 +1435,7 @@ impl Engine {
                             paired: false,
                             online: false,
                             last_seen: now(),
+                            permissions: PeerPermissions::default(),
                         });
                     }
                 }

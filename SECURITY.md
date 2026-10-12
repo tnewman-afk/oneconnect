@@ -27,11 +27,13 @@ Desktop IPC uses a private same-user Unix socket or a local named pipe with an e
 - Cross-platform names reject traversal, control characters and Windows reserved names. Received files are hash-checked before publication and never overwrite an existing destination.
 - Diagnostics redact file names, comparison codes and shared message contents. Tests use generated content and temporary identities.
 
-Pairing currently grants file and text receipt for that peer while connected; the UI explains this. Granular file/clipboard permissions, receive prompts, quotas and permission audit history are later work. Do not open or execute files from a peer you do not trust. Received files are not automatically opened or executed.
+Pairing initially allows file and text receipt. Each paired device has independent incoming file and text controls; text includes links and explicit clipboard shares. Blocking files rejects new offers and cancels active incoming transfers before publication. Blocking text prevents new content entering Inbox. These local controls do not delete already received content or prevent outgoing sharing. Permission changes are saved atomically before taking effect; a failed save returns an error and leaves the previous choice in force.
+
+Separate clipboard automation grants, receive prompts, quotas and permission audit history are later work. Received files are not automatically opened or executed.
 
 ## Known unfinished work
 
-Signed distribution/update validation, dependency vulnerability/SBOM gates, external cryptographic review, fuzzing, per-capability consent, persistent resume, disk quotas, secure Linux key wrapping, certificate rotation and formal remote-relay review remain release gates. A crash may leave an unverified `.oneconnect-*.part` file in the receive directory; it is never presented as completed content. A receive filesystem must support same-directory hard links in this alpha.
+Signed distribution/update validation, dependency vulnerability/SBOM gates, external cryptographic review, fuzzing, consent for additional capabilities, persistent resume, disk quotas, secure Linux key wrapping, certificate rotation and formal remote-relay review remain release gates. A crash may leave an unverified `.oneconnect-*.part` file in the receive directory; it is never presented as completed content. Windows receive filesystems must support same-directory hard links; Android/Linux require atomic no-replace rename support. Unsupported filesystems fail without overwriting existing content.
 
 Notifications, SMS, screen capture, input control and remote command execution have not been enabled, so their planned permission models are not claimed as implemented. Android targets API 36; API 37 local-network permission support is a tracked migration.
 

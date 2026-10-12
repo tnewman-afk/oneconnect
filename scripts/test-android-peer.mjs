@@ -4,11 +4,11 @@ import assert from 'node:assert/strict';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
-import { connect } from 'node:net';
 import { mkdir, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fixtureRpc } from './lib/fixture-ipc.mjs';
 
 const exec = promisify(execFile);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -16,7 +16,7 @@ const args = process.argv.slice(2);
 const option = (name, fallback) => args.includes(name) ? args[args.indexOf(name) + 1] : fallback;
 const adb = option('--adb', 'adb');
 const serial = option('--serial', process.env.ANDROID_SERIAL);
-assert(serial, 'Pass --serial for a dedicated emulator or disposable test device.');
+assert(serial && !serial.startsWith('--') && !/\s/.test(serial), 'Pass --serial for a dedicated emulator or disposable test device.');
 assert(args.includes('--disposable-device'), 'This test clears app.oneconnect.android data. Pass --disposable-device only for a test device.');
 const adbArgs = ['-s', serial];
 const runAdb = (...parameters) => exec(adb, [...adbArgs, ...parameters], { timeout: 30_000, maxBuffer: 8 * 1024 * 1024, windowsHide: true });
@@ -36,42 +36,21 @@ const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 await mkdir(storage, { recursive: true, mode: 0o700 });
 await mkdir(inbox, { recursive: true, mode: 0o700 });
+await Promise.all(['result.json', 'failure.txt'].map(name => rm(path.join(artifacts, name), { force: true })));
 
 // The daemon is spawned here with a fresh private identity. This fixture IPC client
 // must never be used as an application IPC client (the Rust client verifies peer credentials).
 const endpoint = process.platform === 'win32'
   ? `\\\\.\\pipe\\oneconnect-${sha256(storage.toLowerCase()).slice(0, 24)}`
   : path.join(storage, 'control.sock');
-function rpc(request) {
-  return new Promise((resolve, reject) => {
-    const socket = connect(endpoint);
-    let bytes = Buffer.alloc(0);
-    socket.setTimeout(10_000, () => socket.destroy(new Error('Fixture IPC timeout')));
-    socket.on('error', reject);
-    socket.on('connect', () => {
-      const data = Buffer.from(JSON.stringify(request));
-      const size = Buffer.alloc(4); size.writeUInt32BE(data.length);
-      socket.write(Buffer.concat([size, data]));
-    });
-    socket.on('data', chunk => {
-      bytes = Buffer.concat([bytes, chunk]);
-      if (bytes.length < 4) return;
-      const size = bytes.readUInt32BE();
-      if (size > 2 * 1024 * 1024) { socket.destroy(new Error('Invalid fixture IPC frame')); return; }
-      if (bytes.length < 4 + size) return;
-      socket.end();
-      try {
-        const result = JSON.parse(bytes.subarray(4, 4 + size));
-        assert(result.ok, result.error || 'Fixture command failed');
-        resolve(result);
-      } catch (error) { reject(error); }
-    });
-  });
-}
+const rpc = request => fixtureRpc(endpoint, request);
 async function waitFor(description, fn, timeout = 120_000) {
   const deadline = Date.now() + timeout;
   let lastError;
   while (Date.now() < deadline) {
+    if (instrumentFinished && (instrumentExitCode !== 0 || !/OK \(1 test\)/.test(instrumentOutput))) {
+      throw new Error('Android native integration test failed; see the generated-fixture instrumentation report.');
+    }
     try { const value = await fn(); if (value) return value; } catch (error) { lastError = error; }
     await delay(250);
   }
@@ -82,6 +61,8 @@ let daemon;
 let instrument;
 let instrumentOutput = '';
 let instrumentDone;
+let instrumentFinished = false;
+let instrumentExitCode;
 let daemonLog = '';
 try {
   daemon = spawn(daemonExe, ['--storage-dir', storage, '--receive-dir', inbox, '--name', 'Desktop integration fixture', '--bind-address', '127.0.0.1', '--port', '45454'], { windowsHide: true });
@@ -97,7 +78,10 @@ try {
   instrument = spawn(adb, [...adbArgs, 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', 'app.oneconnect.android.NativeIntegrationTest#localPeerRoundTrip', '-e', 'peerAddress', '127.0.0.1:45454', '-e', 'bidirectional', 'true', 'app.oneconnect.android.test/androidx.test.runner.AndroidJUnitRunner'], { windowsHide: true });
   instrument.stdout.on('data', bytes => { instrumentOutput += bytes; });
   instrument.stderr.on('data', bytes => { instrumentOutput += bytes; });
-  instrumentDone = new Promise((resolve, reject) => { instrument.on('error', reject); instrument.on('exit', resolve); });
+  instrumentDone = new Promise(resolve => {
+    instrument.on('error', () => { instrumentFinished = true; instrumentExitCode = -1; resolve(-1); });
+    instrument.on('close', code => { instrumentFinished = true; instrumentExitCode = code; resolve(code); });
+  });
   // Approval is possible only after the two independent endpoints report the same fresh code.
   const approval = await waitFor('matching Android and desktop verification codes', async () => {
     const snapshot = (await rpc({ action: 'snapshot' })).snapshot;
@@ -142,17 +126,25 @@ try {
   assert.equal(result.outboundBytes, generated.length);
   assert.equal(result.inboundBytes, generated.length);
   assert(result.inboundTextReceived && result.inboundTextCorrect && result.inboundFileReceived && result.paired);
+  assert.equal(result.inboundCollisionPreserved, true, 'Android must preserve the existing file and publish the incoming original separately.');
   const instrumentCode = await Promise.race([instrumentDone, delay(30_000).then(() => { throw new Error('Instrumentation did not finish'); })]);
   assert.equal(instrumentCode, 0);
   assert.match(instrumentOutput, /OK \(1 test\)/);
-  const report = { passed: true, platform: process.platform, bytesEachDirection: generated.length, sha256: sha256(generated), matchingCodes: true, mutualApproval: true, android: result, at: new Date().toISOString() };
+  const report = { passed: true, platform: process.platform, bytesEachDirection: generated.length, sha256: sha256(generated), matchingCodes: true, mutualApproval: true, androidCollisionPreserved: true, android: result, at: new Date().toISOString() };
   await writeFile(path.join(artifacts, 'result.json'), `${JSON.stringify(report, null, 2)}\n`);
   console.log(`PASS: Android ↔ desktop mutual pairing, encrypted text and 256 KiB files, SHA-256 checked in both directions. Report: ${path.join(artifacts, 'result.json')}`);
 } catch (error) {
-  console.error(error.message);
+  const safeError = error.message.replace(/\b\d{5} \d{5}\b/g, '[code redacted]');
+  console.error(safeError);
   // No pairing codes or shared contents are written to diagnostics.
-  const safeOutput = instrumentOutput.replace(/ONECONNECT_PAIRING[^\r\n]*/g, '[pairing details redacted]');
-  await writeFile(path.join(artifacts, 'failure.txt'), `${error.message}\n${daemonLog}\n${safeOutput}`);
+  const safeOutput = instrumentOutput.replace(/ONECONNECT_PAIRING[^\r\n]*/g, '[pairing details redacted]').replace(/\b\d{5} \d{5}\b/g, '[code redacted]');
+  const finalSnapshot = await fixtureRpc(endpoint, { action: 'snapshot' }, { timeoutMs: 1_000 }).catch(() => undefined);
+  const diagnostics = finalSnapshot?.snapshot ? {
+    peers: finalSnapshot.snapshot.peers.map(peer => ({ paired: peer.paired, online: peer.online })),
+    transfers: finalSnapshot.snapshot.transfers.map(job => ({ direction: job.direction, status: job.status, bytes: job.transferredBytes, total: job.totalBytes, error: job.error })),
+    receivedMessages: finalSnapshot.snapshot.messages.length,
+  } : { fixtureAvailable: false };
+  await writeFile(path.join(artifacts, 'failure.txt'), `${safeError}\n${JSON.stringify(diagnostics, null, 2)}\n${daemonLog}\n${safeOutput}`);
   process.exitCode = 1;
 } finally {
   instrument?.kill();

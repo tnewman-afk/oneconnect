@@ -1,3 +1,4 @@
+export interface PeerPermissions { receiveFiles: boolean; receiveText: boolean }
 export interface Peer {
   id: string;
   name: string;
@@ -6,6 +7,7 @@ export interface Peer {
   paired: boolean;
   online: boolean;
   lastSeen: number;
+  permissions: PeerPermissions;
 }
 export interface PairingRequest {
   id: string;
@@ -45,6 +47,7 @@ export type Action =
   | { action: 'connect'; address: string }
   | { action: 'approve_pairing' | 'reject_pairing'; requestId: string }
   | { action: 'unpair'; peerId: string }
+  | { action: 'set_permission'; peerId: string; permission: 'files' | 'text'; value: 'allow' | 'block' }
   | { action: 'send_text'; peerId: string; text: string; kind: 'text' | 'clipboard' | 'link' }
   | { action: 'cancel_transfer'; transferId: string }
   | { action: 'rename_local'; name: string };

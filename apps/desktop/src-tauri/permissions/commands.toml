@@ -5,7 +5,7 @@ commands.allow = ["service_snapshot"]
 
 [[permission]]
 identifier = "allow-service-action"
-description = "Manage pairings and share text through an explicit command allowlist."
+description = "Manage pairings, incoming sharing permissions, and text sharing through an explicit command allowlist."
 commands.allow = ["service_action"]
 
 [[permission]]

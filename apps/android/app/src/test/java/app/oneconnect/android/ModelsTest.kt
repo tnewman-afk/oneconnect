@@ -31,4 +31,12 @@ class ModelsTest {
         assertTrue(Transfer("a", "b", "c", status = "cancelled").isFinished())
         assertFalse(Transfer("a", "b", "c", status = "hashing").isFinished())
     }
+    @Test fun incomingPermissionsPreserveLegacyDefaultsAndDecodeExplicitBlocks() {
+        val legacy = wireJson.decodeFromJsonElement<Peer>(wireJson.parseToJsonElement("""{"id":"legacy","name":"Laptop","paired":true}"""))
+        assertTrue(legacy.permissions.receiveFiles)
+        assertTrue(legacy.permissions.receiveText)
+        val blocked = wireJson.decodeFromJsonElement<Peer>(wireJson.parseToJsonElement("""{"id":"current","name":"Laptop","paired":true,"permissions":{"receiveFiles":false,"receiveText":false}}"""))
+        assertFalse(blocked.permissions.receiveFiles)
+        assertFalse(blocked.permissions.receiveText)
+    }
 }

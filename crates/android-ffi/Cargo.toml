@@ -14,3 +14,6 @@ oneconnect-core = { path = "../core" }
 jni = "=0.21.1"
 anyhow.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3.23"

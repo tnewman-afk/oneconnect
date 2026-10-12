@@ -37,8 +37,8 @@ object ConnectionRepository {
 
     suspend fun start(context: Context, serviceOwner: String? = null, listenPort: Int = 45454) {
         val preferences = context.getSharedPreferences("oneconnect", Context.MODE_PRIVATE)
-        // Internal storage supports the engine's atomic, non-overwriting hard-link publication.
-        // Android's emulated shared-storage filesystem can reject hard links.
+        // Keep received files private; the engine publishes verified files atomically
+        // without replacing existing content.
         val received = File(context.filesDir, "received")
         received.mkdirs()
         try {

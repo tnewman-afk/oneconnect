@@ -1,21 +1,29 @@
-import { useState } from 'react';
-import { ArrowRight, Clipboard, FileUp, Link2, Send, ShieldCheck, Unplug } from 'lucide-react';
+import { useId, useState } from 'react';
+import { ArrowRight, Check, Clipboard, FileUp, Link2, Send, ShieldCheck, Unplug } from 'lucide-react';
 import { Modal, PlatformIcon } from './components';
 import { canSend, shareableText } from './model';
 import type { Action, Peer, ServiceResponse } from './model';
 import * as service from './service';
 
 interface Props { peer: Peer; available: boolean; busy: boolean; error: string; run: (action: Action | (() => Promise<ServiceResponse>)) => Promise<ServiceResponse | undefined>; onClose: () => void; onClipboard: () => void }
+
+function SharingSwitch({ label, description, allowed, disabled, onChange }: { label: string; description: string; allowed: boolean; disabled: boolean; onChange: () => void }) {
+  const descriptionId = useId();
+  return <div className="sharing-control"><div><strong>{label}</strong><p id={descriptionId}>{description}</p></div><button className="sharing-switch" type="button" role="switch" aria-label={label} aria-describedby={descriptionId} aria-checked={allowed} disabled={disabled} onClick={onChange}><span className="switch-thumb"><Check size={12} /></span></button></div>;
+}
+
 export default function DeviceDetail({ peer, available, busy, error, run, onClose, onClipboard }: Props) {
   const [text, setText] = useState('');
   const [kind, setKind] = useState<'text' | 'link'>('text');
   const [revoke, setRevoke] = useState(false);
   const sendAllowed = canSend(available, peer) && !busy;
   const online = available && peer.online;
+  const permissionsEditable = available && peer.paired && !busy;
   return <Modal title={peer.name} subtitle={`${peer.platform} · ${online ? 'Online now' : 'Offline'}`} onClose={onClose}>
     <div className="device-detail-art"><PlatformIcon platform={peer.platform} size={58} /><span className={`status-dot ${online ? 'online' : ''}`} /></div>
     <div className="trust-line"><ShieldCheck size={17} /><span>Paired & verified</span></div>
     {!online && <div className="inline-notice">Open OneConnect on this device and check its network connection to send again.</div>}
+    <section className="incoming-sharing" aria-label="Incoming sharing"><div className="incoming-sharing-heading"><ShieldCheck size={17} /><h3>Allow from this device</h3></div>{peer.permissions ? <><SharingSwitch label="Files and photos" description="Receive files, including photos." allowed={peer.permissions.receiveFiles} disabled={!permissionsEditable} onChange={() => void run({ action: 'set_permission', peerId: peer.id, permission: 'files', value: peer.permissions.receiveFiles ? 'block' : 'allow' })} /><SharingSwitch label="Text and links" description="Receive text, links and clipboard shares." allowed={peer.permissions.receiveText} disabled={!permissionsEditable} onChange={() => void run({ action: 'set_permission', peerId: peer.id, permission: 'text', value: peer.permissions.receiveText ? 'block' : 'allow' })} /><p className="sharing-note">Blocking stops incoming shares. Things already received stay here, and you can still send.</p></> : <p className="sharing-note">Update OneConnect to manage incoming sharing.</p>}</section>
     <div className="device-actions"><button className="action-tile" disabled={!sendAllowed} onClick={() => void run(() => service.pickAndSend(peer.id))}><FileUp size={23} /><span>Send a file</span><ArrowRight size={16} /></button><button className="action-tile" disabled={!sendAllowed} onClick={onClipboard}><Clipboard size={23} /><span>Send clipboard</span><ArrowRight size={16} /></button></div>
     <form className="send-text-form" onSubmit={(event) => { event.preventDefault(); void run({ action: 'send_text', peerId: peer.id, text: text.trim(), kind }).then((response) => { if (response) setText(''); }); }}><div className="section-label"><label htmlFor="share-text">SEND SOMETHING</label><div className="mini-tabs"><button type="button" className={kind === 'text' ? 'active' : ''} aria-pressed={kind === 'text'} onClick={() => setKind('text')}><Send size={13} />Text</button><button type="button" className={kind === 'link' ? 'active' : ''} aria-pressed={kind === 'link'} onClick={() => setKind('link')}><Link2 size={13} />Link</button></div></div><textarea id="share-text" placeholder={kind === 'link' ? 'https://…' : 'A note, an idea, anything.'} value={text} maxLength={32768} onChange={(event) => setText(event.target.value)} disabled={!sendAllowed} /><button className="button primary" type="submit" disabled={!sendAllowed || !shareableText(text)}><Send size={16} />Send {kind === 'link' ? 'link' : 'text'}</button></form>
     <div className="device-address"><span>Address</span><code>{peer.address}</code></div>
