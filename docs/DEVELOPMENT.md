@@ -58,6 +58,8 @@ The GitHub workflow runs this test with Linux KVM. A Windows emulator requires a
 
 For a small Windows idle measurement, run `./scripts/benchmark-daemon.ps1 -DaemonPath ./apps/desktop/src-tauri/binaries/oneconnect-daemon.exe`. It uses a disposable identity and records 30 seconds of daemon working set and CPU with discovery enabled and no paired peers. This does not measure the paired-idle, UI, transfer or battery targets; see the report's scenario and limitations.
 
+For a generated 64 MiB same-host transfer sample, build `cargo build --locked --release -p oneconnect-daemon` and run `node docs/benchmarks/loopback-transfer.mjs`. It creates two disposable loopback-only peers, compares independent pairing codes, transfers through TLS, verifies the destination hash, then removes only its own temporary identities/content. Reports are under `.artifacts/benchmarks/`; the recorded result is a local sample, not a LAN or comparative performance claim.
+
 ## Working agreements
 
 The fixture IPC controller is verified with `node --test scripts/fixture-ipc.test.mjs`. It uses temporary test sockets and covers incomplete replies, frame limits and absolute timeouts without accessing an application identity.

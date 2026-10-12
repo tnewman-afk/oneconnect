@@ -1,0 +1,21 @@
+{
+  "passed": true,
+  "tests": 8,
+  "screenshots": [
+    {
+      "name": "android-main-dark.png",
+      "width": 320,
+      "height": 640,
+      "bytes": 46733,
+      "sha256": "2ec3b9530c877ace79a60780c20c0fe53e44fa39286f88d638822127445b906a"
+    },
+    {
+      "name": "android-main-light.png",
+      "width": 320,
+      "height": 640,
+      "bytes": 46234,
+      "sha256": "669577b454e8ac60f6a9192c5bae7c12ce8ee597329cc9cc6fb8469fc2877214"
+    }
+  ],
+  "at": "2026-10-12T14:11:12.498Z"
+}

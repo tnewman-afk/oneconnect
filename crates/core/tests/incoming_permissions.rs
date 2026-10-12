@@ -176,7 +176,18 @@ fn blocked_settings_survive_restart_reconnect_and_offline_updates() {
     b.set_permission(&aid, "files", "block").unwrap();
     a.connect(&format!("127.0.0.1:{}", b.snapshot().local_device.port))
         .unwrap();
-    wait(|| b.snapshot().peers.iter().any(|p| p.online && p.paired));
+    // connect() finishes TLS before each device's identity/session task finishes.
+    // Check readiness on both ends before issuing an action from A.
+    wait(|| {
+        a.snapshot()
+            .peers
+            .iter()
+            .any(|p| p.id == bid && p.online && p.paired)
+            && b.snapshot()
+                .peers
+                .iter()
+                .any(|p| p.id == aid && p.online && p.paired)
+    });
     assert_eq!(
         permissions(&b, &aid),
         PeerPermissions {

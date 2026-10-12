@@ -1,0 +1,23 @@
+{
+  "passed": true,
+  "platform": "linux",
+  "bytesEachDirection": 262144,
+  "sha256": "31a1f9dea0169551092d05e8bf4a446228c8c3eb4c9b713c66adcb7fd53c89be",
+  "matchingCodes": true,
+  "mutualApproval": true,
+  "androidCollisionPreserved": true,
+  "android": {
+    "paired": true,
+    "peerId": "a605b3e7c7e910b5bd5a9f3c8444c58e988748dc8c22e0b9ccbd9bcc0c234e43",
+    "outboundStatus": "complete",
+    "outboundBytes": 262144,
+    "outboundSha256": "31a1f9dea0169551092d05e8bf4a446228c8c3eb4c9b713c66adcb7fd53c89be",
+    "inboundTextReceived": true,
+    "inboundTextCorrect": true,
+    "inboundCollisionPreserved": true,
+    "inboundFileReceived": true,
+    "inboundBytes": 262144,
+    "inboundSha256": "31a1f9dea0169551092d05e8bf4a446228c8c3eb4c9b713c66adcb7fd53c89be"
+  },
+  "at": "2026-10-12T14:11:32.077Z"
+}
