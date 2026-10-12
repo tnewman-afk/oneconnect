@@ -63,6 +63,7 @@ let instrumentOutput = '';
 let instrumentDone;
 let instrumentFinished = false;
 let instrumentExitCode;
+let instrumentSignal;
 let daemonLog = '';
 try {
   daemon = spawn(daemonExe, ['--storage-dir', storage, '--receive-dir', inbox, '--name', 'Desktop integration fixture', '--bind-address', '127.0.0.1', '--port', '45454'], { windowsHide: true });
@@ -79,8 +80,8 @@ try {
   instrument.stdout.on('data', bytes => { instrumentOutput += bytes; });
   instrument.stderr.on('data', bytes => { instrumentOutput += bytes; });
   instrumentDone = new Promise(resolve => {
-    instrument.on('error', () => { instrumentFinished = true; instrumentExitCode = -1; resolve(-1); });
-    instrument.on('close', code => { instrumentFinished = true; instrumentExitCode = code; resolve(code); });
+    instrument.on('error', error => { instrumentOutput += `\nInstrumentation launch failed: ${error.message}\n`; instrumentFinished = true; instrumentExitCode = -1; resolve(-1); });
+    instrument.on('close', (code, signal) => { instrumentFinished = true; instrumentExitCode = code; instrumentSignal = signal; resolve(code); });
   });
   // Approval is possible only after the two independent endpoints report the same fresh code.
   const approval = await waitFor('matching Android and desktop verification codes', async () => {
@@ -137,14 +138,22 @@ try {
   const safeError = error.message.replace(/\b\d{5} \d{5}\b/g, '[code redacted]');
   console.error(safeError);
   // No pairing codes or shared contents are written to diagnostics.
-  const safeOutput = instrumentOutput.replace(/ONECONNECT_PAIRING[^\r\n]*/g, '[pairing details redacted]').replace(/\b\d{5} \d{5}\b/g, '[code redacted]');
+  const redact = output => output.replace(/ONECONNECT_PAIRING[^\r\n]*/g, '[pairing details redacted]').replace(/\b\d{5} \d{5}\b/g, '[code redacted]');
+  // This device was explicitly selected and its app data cleared for generated
+  // fixtures. Capture crash/system termination details before stopping the app.
+  const deviceLogs = await Promise.all([
+    runAdb('logcat', '-b', 'crash', '-d', '-t', '200').then(result => result.stdout).catch(error => `Crash log unavailable: ${error.message}`),
+    runAdb('logcat', '-d', '-t', '300', '-s', 'ONECONNECT_TEST:I', 'AndroidRuntime:E', 'ActivityManager:I', 'libc:F', '*:S').then(result => result.stdout).catch(error => `Runtime log unavailable: ${error.message}`),
+  ]);
+  const safeOutput = redact(instrumentOutput);
   const finalSnapshot = await fixtureRpc(endpoint, { action: 'snapshot' }, { timeoutMs: 1_000 }).catch(() => undefined);
   const diagnostics = finalSnapshot?.snapshot ? {
     peers: finalSnapshot.snapshot.peers.map(peer => ({ paired: peer.paired, online: peer.online })),
     transfers: finalSnapshot.snapshot.transfers.map(job => ({ direction: job.direction, status: job.status, bytes: job.transferredBytes, total: job.totalBytes, error: job.error })),
     receivedMessages: finalSnapshot.snapshot.messages.length,
   } : { fixtureAvailable: false };
-  await writeFile(path.join(artifacts, 'failure.txt'), `${safeError}\n${JSON.stringify(diagnostics, null, 2)}\n${daemonLog}\n${safeOutput}`);
+  const instrumentStatus = { finished: instrumentFinished, exitCode: instrumentExitCode, signal: instrumentSignal };
+  await writeFile(path.join(artifacts, 'failure.txt'), `${safeError}\n${JSON.stringify({ instrumentation: instrumentStatus, desktop: diagnostics }, null, 2)}\n${safeOutput}\n${redact(deviceLogs.join('\n'))}\n${redact(daemonLog)}`);
   process.exitCode = 1;
 } finally {
   instrument?.kill();
