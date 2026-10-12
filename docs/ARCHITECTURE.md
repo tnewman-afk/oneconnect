@@ -43,7 +43,7 @@ The desktop webview uses local assets and a strict CSP. It can submit only typed
 
 Android uses SAF/share intents without broad filesystem access. It stages selected provider streams into private cache through a bounded copy buffer, then passes a path to Rust. Completed/cancelled staging files are removed. Incoming files stay private until an explicit share/save action. Keystore wraps the signing key; plaintext signing bytes exist in memory for Rust TLS and are never persisted by the Android engine path.
 
-The desktop daemon remains independent when the UI closes. Android runs a user-visible connected-device foreground service and can be stopped by the OS or its Disconnect action. Both use two Rust runtime worker threads. Desktop snapshot polling pauses while the page is hidden; event subscription is a later optimization.
+The desktop daemon remains independent when the UI closes. Android runs a user-visible connected-device foreground service and can be stopped by the OS or its Disconnect action. Its native read/decode, visible-state commit and staging cleanup share one gate with start/stop and dispatch ownership, preventing an older poll or delayed start from overwriting newer state. Both use two Rust runtime worker threads. Desktop snapshot polling pauses while the page is hidden; event subscription is a later optimization.
 
 ## Next interfaces
 

@@ -9,8 +9,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.*
@@ -21,18 +19,20 @@ import kotlin.coroutines.coroutineContext
 object ConnectionRepository {
     private val mutable = MutableStateFlow(AppState())
     val state = mutable.asStateFlow()
-    private val nativeLock = Mutex()
+    private val nativeGate = EngineStateGate()
     private var owner: String? = null
     private val staged = OutgoingFileStore()
     private var coldStartCleaned = false
 
+    private fun callLocked(action: String, fields: Map<String, JsonElement> = emptyMap()): JsonElement {
+        val request = buildJsonObject { put("action", action); fields.forEach { (key, value) -> put(key, value) } }
+        val response = wireJson.parseToJsonElement(NativeBridge.transact(request.toString())).jsonObject
+        response["error"]?.jsonPrimitive?.contentOrNull?.let { error(it) }
+        return response["result"] ?: JsonNull
+    }
+
     private suspend fun call(action: String, fields: Map<String, JsonElement> = emptyMap()): JsonElement = withContext(Dispatchers.IO) {
-        nativeLock.withLock {
-            val request = buildJsonObject { put("action", action); fields.forEach { (key, value) -> put(key, value) } }
-            val response = wireJson.parseToJsonElement(NativeBridge.transact(request.toString())).jsonObject
-            response["error"]?.jsonPrimitive?.contentOrNull?.let { error(it) }
-            response["result"] ?: JsonNull
-        }
+        nativeGate.transaction { callLocked(action, fields) }
     }
 
     suspend fun start(context: Context, serviceOwner: String? = null, listenPort: Int = 45454) {
@@ -41,20 +41,20 @@ object ConnectionRepository {
         // without replacing existing content.
         val received = File(context.filesDir, "received")
         received.mkdirs()
-        try {
-            val config = buildJsonObject {
-                put("action", "start")
-                mapOf(
+        val config = buildJsonObject {
+            put("action", "start")
+            mapOf(
                 "storageDir" to JsonPrimitive(File(context.filesDir, "engine").absolutePath),
                 "receiveDir" to JsonPrimitive(received.absolutePath),
                 "name" to JsonPrimitive(preferences.getString("device_name", defaultPhoneName()) ?: defaultPhoneName()),
                 "platform" to JsonPrimitive("android"),
                 "port" to JsonPrimitive(listenPort),
                 "bindAddress" to JsonPrimitive("0.0.0.0"),
-                ).forEach { (key, value) -> put(key, value) }
-            }
-            withContext(Dispatchers.IO) {
-                nativeLock.withLock {
+            ).forEach { (key, value) -> put(key, value) }
+        }
+        withContext(Dispatchers.IO) {
+            nativeGate.readAndCommit(read = {
+                runCatching {
                     if (!coldStartCleaned) {
                         runCatching { OutgoingFileStore.clearAbandoned(File(context.cacheDir, "outgoing")) }
                         coldStartCleaned = true
@@ -62,29 +62,45 @@ object ConnectionRepository {
                     DeviceIdentityVault.load(context).use { identity ->
                         val response = wireJson.parseToJsonElement(NativeBridge.startWithIdentity(config.toString(), identity.certificate, identity.privateKey)).jsonObject
                         response["error"]?.jsonPrimitive?.contentOrNull?.let { error(it) }
-                        owner = serviceOwner
+                        wireJson.decodeFromJsonElement<Snapshot>(response.getValue("result"))
                     }
                 }
-            }
-            mutable.update { it.copy(running = true, error = null) }
-            refresh()
-        } catch (error: Throwable) {
-            mutable.update { it.copy(running = false, error = error.message ?: "Could not start connections.") }
-            throw error
+            }, commit = { result ->
+                result.onSuccess { snapshot ->
+                    owner = serviceOwner
+                    mutable.update { it.copy(running = true, snapshot = snapshot, error = null) }
+                    staged.completeFrom(snapshot.transfers)
+                }.onFailure { error ->
+                    if (error !is kotlinx.coroutines.CancellationException) {
+                        mutable.update { it.copy(error = error.message ?: "Could not start connections.") }
+                    }
+                    throw error
+                }
+            })
         }
     }
 
-    suspend fun refresh() {
-        runCatching {
-            val snapshot = wireJson.decodeFromJsonElement<Snapshot>(call("snapshot"))
-            mutable.update { if (it.running) it.copy(snapshot = snapshot) else it }
-            staged.completeFrom(snapshot.transfers)
-        }.onFailure { error -> mutable.update { it.copy(error = error.message ?: "Connection interrupted.") } }
+    suspend fun refresh() = withContext(Dispatchers.IO) {
+        nativeGate.readAndCommit(read = {
+            runCatching {
+                if (mutable.value.running) wireJson.decodeFromJsonElement<Snapshot>(callLocked("snapshot")) else null
+            }
+        }, commit = { result ->
+            result.onSuccess { snapshot ->
+                if (snapshot != null) {
+                    mutable.update { it.copy(snapshot = snapshot) }
+                    staged.completeFrom(snapshot.transfers)
+                }
+            }.onFailure { error ->
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                mutable.update { it.copy(error = error.message ?: "Connection interrupted.") }
+            }
+        })
     }
 
     suspend fun stop(serviceOwner: String? = null) = withContext(Dispatchers.IO) {
-        nativeLock.withLock {
-            if (serviceOwner != null && owner != serviceOwner) return@withLock
+        nativeGate.transaction {
+            if (serviceOwner != null && owner != serviceOwner) return@transaction
             runCatching { NativeBridge.transact("{\"action\":\"stop\"}") }
             owner = null
             staged.engineStopped()
@@ -152,7 +168,7 @@ object ConnectionRepository {
                 } ?: error("This file could not be opened. Choose it again.")
                 val caller = coroutineContext
                 withContext(NonCancellable) {
-                    nativeLock.withLock {
+                    nativeGate.transaction {
                         caller.ensureActive()
                         val request = buildJsonObject { put("action", "sendFile"); put("peerId", peerId); put("path", file.absolutePath) }
                         val response = wireJson.parseToJsonElement(NativeBridge.transact(request.toString())).jsonObject
