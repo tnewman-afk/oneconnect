@@ -29,6 +29,8 @@ The architecture bounds stream buffers, jobs, snapshots and history, and pauses 
 
 A generated 64 MiB file passed a real TLS transfer between two disposable Windows daemons at `7ed0395`, with independent received SHA-256 verification: 0.876 seconds, 73.05 MiB/s. [Receipt](benchmarks/windows-loopback-transfer.json) and [reproducible script](benchmarks/loopback-transfer.mjs) identify hardware, exact daemon hash and measurement boundaries. This single warm IPv4-loopback sample includes sender prehash and receiver flush/publication. It does not measure real LAN speed, cold disk, Android throughput or performance against another product.
 
+A separate paired-idle sample used one online, mutually approved peer after a hash-verified transfer: 30.43 seconds, 8.643 MiB average and 8.672 MiB peak working set ([receipt](benchmarks/windows-paired-idle.json)). Both endpoints remained online at the end. Windows recorded no CPU counter increase during this window; its quantized counters do not establish zero CPU work. This loopback-only scenario disables discovery and excludes the UI, so it does not complete the paired LAN or desktop process-tree performance gates. Reproduce with `node docs/benchmarks/loopback-transfer.mjs --paired-idle` after building the release daemon.
+
 ## Release gates still open
 
 Full KDE parity, QR pairing, persistent resume/directories, photo browsing, remote relays, grants for additional features, system integrations, compatibility adapter, signed installers/updates, security review, accessibility/localization, Linux installation/servicing and physical-device validation remain open. Development artifacts are alpha builds, not a consumer release.

@@ -88,6 +88,17 @@ try {
   assert.equal(received?.status, 'complete');
   assert.equal(received.totalBytes, bytes);
   assert.equal(await digest(path.join(receiver.inbox, received.fileName)), expectedHash);
+  let pairedIdle;
+  if (process.argv.includes('--paired-idle')) {
+    assert.equal(process.platform, 'win32', 'The current paired-idle sampler uses Windows process counters.');
+    console.log('Sampling one owned, paired release daemon for 30 seconds; UI and discovery are off.');
+    const sampled = await promisify(execFile)('powershell.exe', ['-NoProfile', '-File',
+      path.join(root, 'docs/benchmarks/windows-process-sample.ps1'), '-ProcessId', String(processes[0].pid),
+      '-ExpectedExecutable', daemonPath, '-Seconds', '30'], { windowsHide: true, timeout: 45_000 });
+    pairedIdle = JSON.parse(sampled.stdout);
+    const snapshots = await Promise.all(peers.map(async peer => (await peer.rpc({ action: 'snapshot' })).snapshot));
+    assert(snapshots.every(snapshot => snapshot.peers.some(peer => peer.paired && peer.online)), 'The measured endpoints must remain paired and online.');
+  }
   const revision = (await promisify(execFile)('git', ['rev-parse', 'HEAD'], { cwd: root, windowsHide: true })).stdout.trim();
   const report = { passed: true, commit: revision, at: new Date().toISOString(), platform: process.platform, osRelease: release(),
     cpu: cpus()[0]?.model, daemonSha256: await digest(daemonPath), bytes, seconds, mebibytesPerSecond: bytes / 1024 / 1024 / seconds,
@@ -95,6 +106,15 @@ try {
     measurement: 'One 64 MiB transfer, including sender prehash, TLS, receiver flush/publication and 50 ms completion polling; fixture generation and independent verification excluded.',
     limitations: 'Single warm local sample. Disk cache, same-host networking and hardware affect the result; no real-LAN, Android throughput, cold-disk or comparative claim.' };
   await writeFile(output, `${JSON.stringify(report, null, 2)}\n`);
+  if (pairedIdle) {
+    const idleReport = { passed: true, commit: revision, at: new Date().toISOString(), platform: process.platform,
+      osRelease: release(), cpu: cpus()[0]?.model, daemonSha256: report.daemonSha256,
+      scenario: 'One release daemon with one mutually approved online peer, UI closed, after a generated file transfer; loopback-only listener, mDNS disabled.',
+      ...pairedIdle, limitations: 'Single warm same-host sample with discovery disabled. CPU counters are quantized; a zero observed delta does not establish zero CPU work. Excludes desktop/WebView, LAN discovery, physical devices and Android battery.' };
+    const idleOutput = path.join(path.dirname(output), 'windows-paired-idle.json');
+    await writeFile(idleOutput, `${JSON.stringify(idleReport, null, 2)}\n`);
+    console.log(`Paired idle: ${pairedIdle.averageWorkingSetMiB.toFixed(2)} MiB average, ${pairedIdle.cpuPercentOfOneCore.toFixed(4)}% of one CPU core. Report: ${idleOutput}`);
+  }
   console.log(`PASS: 64 MiB real TLS transfer, exact SHA-256, ${seconds.toFixed(3)} s (${report.mebibytesPerSecond.toFixed(2)} MiB/s).`);
   console.log(`Report: ${output}`);
 } finally {
