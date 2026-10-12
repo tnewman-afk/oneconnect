@@ -103,9 +103,55 @@ jobs:
           ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:bundleRelease :app:testDebugUnitTest :app:lintDebug
       - name: Build real desktop integration peer
         run: cargo build --locked --release -p oneconnect-daemon
+      - name: Save Android development artifacts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: oneconnect-android-${{ github.sha }}
+          path: |
+            apps/android/app/build/outputs/apk/debug/*.apk
+            apps/android/app/build/outputs/bundle/release/*.aab
+            apps/android/app/build/reports/lint-results-debug.html
+            apps/android/app/build/outputs/apk/androidTest/debug/*.apk
+            target/release/oneconnect-daemon
+          if-no-files-found: error
+          retention-days: 14
+
+  android-integration:
+    name: Android UI and encrypted desktop integration
+    needs: android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Reserve disk space on this disposable Linux runner
+        run: |
+          df -h /
+          # These preinstalled SDKs are unused by prebuilt APK instrumentation.
+          # Exact paths are removed only on this ephemeral GitHub Linux runner.
+          sudo rm -rf -- /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift
+          sudo rm -rf -- /usr/local/lib/android/sdk/ndk /usr/local/lib/android/sdk/system-images
+          df -h /
+      - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        with:
+          distribution: temurin
+          java-version: '21'
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
+      - name: Install Android command-line tools for the emulator
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools emulator'
+          log-accepted-android-sdk-licenses: false
+      - name: Download the matching prebuilt Android app and desktop peer
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: oneconnect-android-${{ github.sha }}
+          path: .
+      - name: Restore executable permission on the desktop peer
+        run: chmod +x target/release/oneconnect-daemon
       - name: Enable emulator acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -120,24 +166,20 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: |
-            (cd apps/android && ./gradlew --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=app.oneconnect.android.InterfaceTest,app.oneconnect.android.IdentityVaultTest,app.oneconnect.android.ReceivedFilesTest,app.oneconnect.android.ScreenshotTest)
-            mkdir -p .artifacts/android-screens
-            adb -s emulator-5554 exec-out run-as app.oneconnect.android cat files/test-screens/android-main-dark.png > .artifacts/android-screens/android-main-dark.png
-            adb -s emulator-5554 exec-out run-as app.oneconnect.android cat files/test-screens/android-main-light.png > .artifacts/android-screens/android-main-light.png
+            node scripts/test-android-ui.mjs --serial emulator-5554 --disposable-device
             node scripts/test-android-peer.mjs --serial emulator-5554 --disposable-device
-      - name: Save Android development artifacts
+      - name: Save emulator test reports and actual app screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: oneconnect-android-${{ github.sha }}
+          name: oneconnect-android-integration-${{ github.sha }}
           path: |
-            apps/android/app/build/outputs/apk/debug/*.apk
-            apps/android/app/build/outputs/bundle/release/*.aab
-            apps/android/app/build/reports/lint-results-debug.html
-            apps/android/app/build/outputs/apk/androidTest/debug/*.apk
-            apps/android/app/build/reports/androidTests/connected/**
+            .artifacts/android-ui/result.json
+            .artifacts/android-ui/instrumentation.txt
+            .artifacts/android-ui/failure.txt
             .artifacts/android-integration/result.json
             .artifacts/android-integration/failure.txt
             .artifacts/android-screens/*.png
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 14

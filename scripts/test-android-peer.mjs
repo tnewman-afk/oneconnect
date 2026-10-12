@@ -5,7 +5,8 @@ import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
 import { connect } from 'node:net';
-import { mkdir, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -24,7 +25,12 @@ const testApk = option('--test-apk', path.join(root, 'apps/android/app/build/out
 const daemonExe = option('--daemon', path.join(root, 'target/release', `oneconnect-daemon${process.platform === 'win32' ? '.exe' : ''}`));
 const artifacts = path.join(root, '.artifacts', 'android-integration');
 const fixture = path.join(artifacts, `fixture-${Date.now()}`);
-const storage = path.join(fixture, 'desktop-state');
+// Unix socket addresses are capped near 108 bytes; hosted workspace paths are
+// already long. Keep only this disposable IPC state in a short private temp dir.
+const temporaryRoot = path.resolve(tmpdir());
+const storage = process.platform === 'win32'
+  ? path.join(fixture, 'desktop-state')
+  : await mkdtemp(path.join(temporaryRoot, 'oc-peer-'));
 const inbox = path.join(fixture, 'desktop-inbox');
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -154,6 +160,11 @@ try {
   await runAdb('reverse', '--remove', 'tcp:45454').catch(() => {});
   await runAdb('shell', 'am', 'force-stop', 'app.oneconnect.android').catch(() => {});
   await delay(500);
+  if (process.platform !== 'win32') {
+    assert(path.dirname(path.resolve(storage)) === temporaryRoot);
+    assert(path.basename(storage).startsWith('oc-peer-'));
+    await rm(storage, { recursive: true, force: true, maxRetries: 3, retryDelay: 250 });
+  }
   // Check the exact resolved target before removing generated identities and test content.
   assert(path.dirname(path.resolve(fixture)) === path.resolve(artifacts));
   await rm(fixture, { recursive: true, force: true, maxRetries: 3, retryDelay: 250 });

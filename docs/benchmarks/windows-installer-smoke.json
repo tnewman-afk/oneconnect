@@ -1,0 +1,11 @@
+{
+  "installExit": 0,
+  "upgradeExit": 0,
+  "uninstallExit": 0,
+  "installedDaemonHash": "EE13E969A201948DD55BEB70FAEBAF12684F764177E134BC0A2F0D00FD3B8D7D",
+  "upgradeStoppedInstalledDaemon": true,
+  "uninstallStoppedInstalledDaemon": true,
+  "unrelatedDaemonSurvivedBoth": true,
+  "installedExecutableRemoved": true,
+  "installationRegistrationRemoved": true
+}
