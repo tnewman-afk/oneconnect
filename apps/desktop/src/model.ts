@@ -1,0 +1,81 @@
+export interface Peer {
+  id: string;
+  name: string;
+  platform: string;
+  address: string;
+  paired: boolean;
+  online: boolean;
+  lastSeen: number;
+}
+export interface PairingRequest {
+  id: string;
+  peerId: string;
+  peerName: string;
+  verificationCode: string;
+  approvedLocally: boolean;
+}
+export interface Transfer {
+  id: string;
+  peerId: string;
+  fileName: string;
+  totalBytes: number;
+  transferredBytes: number;
+  direction: string;
+  status: string;
+  error?: string | null;
+}
+export interface Message {
+  id: string;
+  peerId: string;
+  text: string;
+  kind: string;
+  receivedAt: number;
+}
+export interface Snapshot {
+  localDevice: { id: string; name: string; platform: string; port: number };
+  peers: Peer[];
+  pairingRequests: PairingRequest[];
+  transfers: Transfer[];
+  messages: Message[];
+  discoveryRunning: boolean;
+  receiveDirectory: string;
+}
+export interface ServiceResponse { ok: boolean; snapshot?: Snapshot; result?: string | null; error?: string }
+export type Action =
+  | { action: 'connect'; address: string }
+  | { action: 'approve_pairing' | 'reject_pairing'; requestId: string }
+  | { action: 'unpair'; peerId: string }
+  | { action: 'send_text'; peerId: string; text: string; kind: 'text' | 'clipboard' | 'link' }
+  | { action: 'cancel_transfer'; transferId: string }
+  | { action: 'rename_local'; name: string };
+
+export const MAX_SHARED_TEXT_BYTES = 32_768;
+export function shareableText(text: string): boolean {
+  return text.trim().length > 0 && new TextEncoder().encode(text).byteLength <= MAX_SHARED_TEXT_BYTES;
+}
+
+export function canSend(available: boolean, peer?: Peer): boolean {
+  return available && peer?.paired === true && peer.online;
+}
+export function canApprovePairing(available: boolean, request: PairingRequest | undefined, compared: boolean): boolean {
+  return available && Boolean(request && !request.approvedLocally) && compared;
+}
+export function readableBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const exponent = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), 4);
+  return `${(bytes / 1024 ** exponent).toFixed(exponent > 0 ? 1 : 0)} ${units[exponent]}`;
+}
+export function progressOf(transfer: Transfer): number {
+  if (isComplete(transfer)) return 100;
+  if (!transfer.totalBytes) return 0;
+  return Math.min(100, Math.max(0, transfer.transferredBytes / transfer.totalBytes * 100));
+}
+export function isComplete(transfer: Transfer): boolean { return ['complete', 'completed'].includes(transfer.status); }
+export function isActive(transfer: Transfer): boolean { return ['hashing', 'pending', 'queued', 'transferring', 'sending', 'receiving'].includes(transfer.status); }
+export function isOutgoing(transfer: Transfer): boolean { return ['send', 'outgoing'].includes(transfer.direction); }
+export function friendlyError(error: unknown): string {
+  if (typeof error === 'string') return error;
+  if (error instanceof Error) return error.message;
+  return 'That didn’t work. Please try again.';
+}

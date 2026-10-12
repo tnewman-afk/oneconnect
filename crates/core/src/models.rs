@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: GPL-3.0-only
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+#[derive(Debug, Clone)]
+pub struct EngineConfig {
+    pub storage_dir: PathBuf,
+    pub receive_dir: PathBuf,
+    pub name: String,
+    pub platform: String,
+    pub port: u16,
+    pub bind_address: String,
+}
+impl Default for EngineConfig {
+    fn default() -> Self {
+        Self {
+            storage_dir: PathBuf::from(".oneconnect"),
+            receive_dir: PathBuf::from("OneConnect"),
+            name: "My device".into(),
+            platform: std::env::consts::OS.into(),
+            port: 0,
+            bind_address: "0.0.0.0".into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalDevice {
+    pub id: String,
+    pub name: String,
+    pub platform: String,
+    pub port: u16,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Peer {
+    pub id: String,
+    pub name: String,
+    pub platform: String,
+    pub address: String,
+    pub paired: bool,
+    pub online: bool,
+    pub last_seen: u64,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PairingRequest {
+    pub id: String,
+    pub peer_id: String,
+    pub peer_name: String,
+    pub verification_code: String,
+    pub approved_locally: bool,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Transfer {
+    pub id: String,
+    pub peer_id: String,
+    pub file_name: String,
+    pub total_bytes: u64,
+    pub transferred_bytes: u64,
+    pub direction: String,
+    pub status: String,
+    pub error: Option<String>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Message {
+    pub id: String,
+    pub peer_id: String,
+    pub text: String,
+    pub kind: String,
+    pub received_at: u64,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Snapshot {
+    pub local_device: LocalDevice,
+    pub peers: Vec<Peer>,
+    pub pairing_requests: Vec<PairingRequest>,
+    pub transfers: Vec<Transfer>,
+    pub messages: Vec<Message>,
+    pub discovery_running: bool,
+    pub receive_directory: String,
+}

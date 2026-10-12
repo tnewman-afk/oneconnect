@@ -1,0 +1,169 @@
+package app.oneconnect.android
+
+import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.*
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
+import java.io.File
+import kotlin.coroutines.coroutineContext
+
+data class PendingShare(val text: String? = null, val files: List<Uri> = emptyList())
+
+class MainActivity : ComponentActivity() {
+    private var pendingShare by mutableStateOf<PendingShare?>(null)
+    private var fileRecipient: String? = null
+    private var fileToSave: File? = null
+    private var exporting by mutableStateOf(false)
+    private val saveFilePicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val uri = result.data?.data
+        val source = fileToSave
+        fileToSave = null
+        if (result.resultCode == RESULT_OK && uri != null && source != null) lifecycleScope.launch {
+            exporting = true
+            try {
+                withContext(Dispatchers.IO) {
+                    source.inputStream().use { input ->
+                        contentResolver.openOutputStream(uri, "w")?.use { output ->
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) {
+                                coroutineContext.ensureActive()
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                output.write(buffer, 0, count)
+                            }
+                        } ?: error("This folder could not be opened.")
+                    }
+                }
+                android.widget.Toast.makeText(this@MainActivity, "File saved", android.widget.Toast.LENGTH_SHORT).show()
+            } catch (error: Exception) {
+                android.widget.Toast.makeText(this@MainActivity, error.message ?: "Could not save file", android.widget.Toast.LENGTH_LONG).show()
+            } finally { exporting = false }
+        }
+    }
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    private val filePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val peer = fileRecipient
+        if (uri != null && peer != null) lifecycleScope.launch { ConnectionRepository.sendFile(this@MainActivity, peer, uri) }
+        fileRecipient = null
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        fileRecipient = savedInstanceState?.getString("file_recipient")
+        fileToSave = savedInstanceState?.getString("file_to_save")?.let { value ->
+            File(value).canonicalFile.takeIf { it.parentFile == File(filesDir, "received").canonicalFile && it.isFile }
+        }
+        readShare(intent)
+        setContent {
+            val state by ConnectionRepository.state.collectAsStateWithLifecycle()
+            val prefs = remember { getSharedPreferences("oneconnect", Context.MODE_PRIVATE) }
+            var dark by remember { mutableStateOf(prefs.getBoolean("dark_theme", true)) }
+            var motion by remember { mutableStateOf(prefs.getBoolean("motion", true)) }
+            SideEffect {
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
+            }
+            OneConnectTheme(dark) {
+                OneConnectScreen(
+                    state = state.copy(busy = state.busy || exporting), dark = dark, motion = motion, pendingShare = pendingShare,
+                    onCommand = { action, fields -> lifecycleScope.launch { ConnectionRepository.command(action, *fields.toTypedArray()) } },
+                    onSendText = { peer, text -> lifecycleScope.launch { ConnectionRepository.sendText(peer, text) } },
+                    onPickFile = { peer -> fileRecipient = peer; filePicker.launch(arrayOf("*/*")) },
+                    onClipboard = {
+                        val clipboard = getSystemService(ClipboardManager::class.java)
+                        clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+                    },
+                    onCopy = { text -> getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("OneConnect", text)) },
+                    onReceivedFile = { transfer -> shareReceived(state.snapshot, transfer) },
+                    onSaveReceivedFile = { transfer ->
+                        runCatching {
+                            fileToSave = receivedFile(state.snapshot, transfer)
+                            val type = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(fileToSave!!.extension.lowercase()) ?: "application/octet-stream"
+                            saveFilePicker.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type).putExtra(Intent.EXTRA_TITLE, transfer.fileName))
+                        }.onFailure { android.widget.Toast.makeText(this, it.message ?: "Could not open file", android.widget.Toast.LENGTH_LONG).show() }
+                    },
+                    onRename = { name -> lifecycleScope.launch { ConnectionRepository.rename(this@MainActivity, name) } },
+                    onRunningChange = { if (it) startConnections() else startService(Intent(this, ConnectionService::class.java).setAction(ConnectionService.STOP)) },
+                    onNotifications = { askNotifications() },
+                    onThemeChange = { dark = it; prefs.edit().putBoolean("dark_theme", it).apply() },
+                    onMotionChange = { motion = it; prefs.edit().putBoolean("motion", it).apply() },
+                    onShareTo = { peer ->
+                        val share = pendingShare
+                        pendingShare = null
+                        setIntent(Intent(this@MainActivity, MainActivity::class.java).setAction(Intent.ACTION_MAIN))
+                        if (share != null) lifecycleScope.launch {
+                            share.text?.let { ConnectionRepository.sendText(peer, it) }
+                            share.files.forEach { ConnectionRepository.sendFile(this@MainActivity, peer, it) }
+                        }
+                    },
+                    onDiscardShare = { pendingShare = null; setIntent(Intent(this@MainActivity, MainActivity::class.java).setAction(Intent.ACTION_MAIN)) },
+                    onClearMessage = { ConnectionRepository.clearMessage() },
+                )
+            }
+        }
+        if (!ConnectionRepository.state.value.running) startConnections()
+    }
+
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); readShare(intent) }
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("file_recipient", fileRecipient)
+        outState.putString("file_to_save", fileToSave?.absolutePath)
+        super.onSaveInstanceState(outState)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun readShare(intent: Intent?) {
+        if (intent?.action !in setOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)) return
+        val files = if (intent?.action == Intent.ACTION_SEND_MULTIPLE) {
+            if (Build.VERSION.SDK_INT >= 33) intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+            else intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+        } else {
+            listOfNotNull(if (Build.VERSION.SDK_INT >= 33) intent?.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) else intent?.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+        }
+        // Never interpret incoming share text as an instruction or execute it.
+        pendingShare = PendingShare(intent?.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString(), files.filter { it.scheme == "content" })
+    }
+
+    private fun startConnections() { ContextCompat.startForegroundService(this, Intent(this, ConnectionService::class.java)) }
+    private fun askNotifications() {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        else startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName))
+    }
+
+    private fun shareReceived(snapshot: Snapshot, transfer: Transfer) {
+        runCatching {
+            val file = receivedFile(snapshot, transfer)
+            val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(contentResolver.getType(uri) ?: "application/octet-stream")
+                .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Save or share file"))
+        }.onFailure { android.widget.Toast.makeText(this, it.message ?: "Could not open file", android.widget.Toast.LENGTH_LONG).show() }
+    }
+
+    private fun receivedFile(snapshot: Snapshot, transfer: Transfer): File {
+        val directory = File(snapshot.receiveDirectory).canonicalFile
+        return File(directory, transfer.fileName).canonicalFile.also { require(it.parentFile == directory && it.isFile) { "This file is no longer available." } }
+    }
+}

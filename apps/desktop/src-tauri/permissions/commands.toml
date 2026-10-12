@@ -1,0 +1,24 @@
+[[permission]]
+identifier = "allow-service-snapshot"
+description = "Read the same-user background service snapshot."
+commands.allow = ["service_snapshot"]
+
+[[permission]]
+identifier = "allow-service-action"
+description = "Manage pairings and share text through an explicit command allowlist."
+commands.allow = ["service_action"]
+
+[[permission]]
+identifier = "allow-pick-and-send"
+description = "Send a user-selected local file to a verified device."
+commands.allow = ["pick_and_send"]
+
+[[permission]]
+identifier = "allow-read-clipboard"
+description = "Read text on an explicit clipboard action."
+commands.allow = ["read_clipboard"]
+
+[[permission]]
+identifier = "allow-write-clipboard"
+description = "Copy received text on an explicit action."
+commands.allow = ["write_clipboard"]

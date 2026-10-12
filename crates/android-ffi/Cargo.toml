@@ -1,0 +1,16 @@
+[package]
+name = "oneconnect-android-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "oneconnect_android"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+oneconnect-core = { path = "../core" }
+jni = "=0.21.1"
+anyhow.workspace = true
+serde_json.workspace = true

@@ -1,0 +1,211 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Private Android JNI boundary. The service is the sole owner of the engine.
+//! JSON carries small control messages; file bytes stay in bounded Rust streams.
+use anyhow::{anyhow, bail, Context, Result};
+use jni::{
+    objects::{JByteArray, JObject, JString},
+    sys::{jobjectArray, jstring},
+    JNIEnv,
+};
+use oneconnect_core::{create_identity, Engine, EngineConfig};
+use serde_json::{json, Value};
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex, OnceLock},
+};
+
+static ENGINE: OnceLock<Mutex<Option<Arc<Engine>>>> = OnceLock::new();
+
+fn string<'a>(request: &'a Value, key: &str) -> Result<&'a str> {
+    request[key]
+        .as_str()
+        .with_context(|| format!("Missing {key}"))
+}
+
+fn dispatch(
+    engine: &mut Option<Arc<Engine>>,
+    request: &Value,
+    identity: Option<(Vec<u8>, Vec<u8>)>,
+) -> Result<Value> {
+    let action = string(request, "action")?;
+    if action == "start" {
+        if let Some(engine) = engine.as_ref() {
+            return Ok(serde_json::to_value(engine.snapshot())?);
+        }
+        let port = request["port"].as_u64().unwrap_or(45454);
+        let config = EngineConfig {
+            storage_dir: PathBuf::from(string(request, "storageDir")?),
+            receive_dir: PathBuf::from(string(request, "receiveDir")?),
+            name: string(request, "name")?.to_owned(),
+            platform: "android".into(),
+            port: u16::try_from(port).context("Invalid port")?,
+            bind_address: string(request, "bindAddress")?.to_owned(),
+        };
+        let (certificate, key) =
+            identity.context("Device identity must be unlocked by Android Keystore")?;
+        let started = Engine::start_with_identity(config, certificate, key)?;
+        let snapshot = serde_json::to_value(started.snapshot())?;
+        *engine = Some(started);
+        return Ok(snapshot);
+    }
+    if action == "stop" {
+        if let Some(engine) = engine.take() {
+            engine.stop();
+        }
+        return Ok(Value::Null);
+    }
+    let engine = engine
+        .as_ref()
+        .context("Connections are stopped. Tap Connect to start.")?;
+    match action {
+        "snapshot" => Ok(serde_json::to_value(engine.snapshot())?),
+        "connect" => {
+            engine.connect(string(request, "address")?)?;
+            Ok(Value::Null)
+        }
+        "approvePairing" => {
+            engine.approve_pairing(string(request, "requestId")?)?;
+            Ok(Value::Null)
+        }
+        "rejectPairing" => {
+            engine.reject_pairing(string(request, "requestId")?)?;
+            Ok(Value::Null)
+        }
+        "unpair" => {
+            engine.unpair(string(request, "peerId")?)?;
+            Ok(Value::Null)
+        }
+        "rename" => {
+            engine.rename_local(string(request, "name")?)?;
+            Ok(Value::Null)
+        }
+        "sendText" => Ok(json!(engine.send_text(
+            string(request, "peerId")?,
+            string(request, "text")?,
+            request["kind"].as_str().unwrap_or("text")
+        )?)),
+        "sendFile" => Ok(json!(engine.send_file(
+            string(request, "peerId")?,
+            &PathBuf::from(string(request, "path")?)
+        )?)),
+        "cancelTransfer" => {
+            engine.cancel_transfer(string(request, "transferId")?)?;
+            Ok(Value::Null)
+        }
+        _ => bail!("Unknown action"),
+    }
+}
+
+fn transact_with_identity(request: &str, identity: Option<(Vec<u8>, Vec<u8>)>) -> String {
+    let result = (|| -> Result<Value> {
+        if request.len() > 128 * 1024 {
+            bail!("Request is too large")
+        }
+        let request: Value = serde_json::from_str(request).context("Invalid request")?;
+        let mut engine = ENGINE
+            .get_or_init(|| Mutex::new(None))
+            .lock()
+            .map_err(|_| anyhow!("Connection service needs to restart"))?;
+        dispatch(&mut engine, &request, identity)
+    })();
+    match result {
+        Ok(value) => json!({"result": value}).to_string(),
+        Err(error) => json!({"error": error.to_string()}).to_string(),
+    }
+}
+fn transact(request: &str) -> String {
+    transact_with_identity(request, None)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_oneconnect_android_NativeBridge_generateIdentity(
+    mut env: JNIEnv,
+    _: JObject,
+) -> jobjectArray {
+    let result = (|| -> Result<jobjectArray> {
+        let identity = create_identity()?;
+        let array = env.new_object_array(2, "[B", JObject::null())?;
+        let certificate = env.byte_array_from_slice(&identity.certificate_der)?;
+        let key = env.byte_array_from_slice(&identity.private_key_pkcs8)?;
+        env.set_object_array_element(&array, 0, certificate)?;
+        env.set_object_array_element(&array, 1, key)?;
+        Ok(array.into_raw())
+    })();
+    match result {
+        Ok(value) => value,
+        Err(_) => {
+            let _ = env.throw_new(
+                "java/lang/IllegalStateException",
+                "Could not create device identity",
+            );
+            std::ptr::null_mut()
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_oneconnect_android_NativeBridge_startWithIdentity(
+    mut env: JNIEnv,
+    _: JObject,
+    request: JString,
+    certificate: JByteArray,
+    key: JByteArray,
+) -> jstring {
+    let response = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<String> {
+        let request = String::from(env.get_string(&request)?);
+        let certificate = env.convert_byte_array(&certificate)?;
+        let key = env.convert_byte_array(&key)?;
+        Ok(transact_with_identity(&request, Some((certificate, key))))
+    }))
+    .ok()
+    .and_then(Result::ok)
+    .unwrap_or_else(|| json!({"error":"Could not unlock device identity"}).to_string());
+    env.new_string(response)
+        .map(|value| value.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}
+
+/// Never unwind across the JNI boundary; errors return a small structured result.
+#[no_mangle]
+pub extern "system" fn Java_app_oneconnect_android_NativeBridge_transact(
+    mut env: JNIEnv,
+    _: JObject,
+    request: JString,
+) -> jstring {
+    let response = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        match env.get_string(&request) {
+            Ok(value) => transact(&String::from(value)),
+            Err(_) => json!({"error": "Could not read request"}).to_string(),
+        }
+    }))
+    .unwrap_or_else(|_| json!({"error": "Connection service needs to restart"}).to_string());
+    match env.new_string(response) {
+        Ok(value) => value.into_raw(),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn malformed_or_oversized_requests_stay_inside_boundary() {
+        assert!(serde_json::from_str::<Value>(&transact("not json")).unwrap()["error"].is_string());
+        assert!(
+            serde_json::from_str::<Value>(&transact(&"x".repeat(129 * 1024))).unwrap()["error"]
+                .is_string()
+        );
+    }
+    #[test]
+    fn stopped_engine_cannot_dispatch_privileged_actions() {
+        let mut engine = None;
+        let error = dispatch(
+            &mut engine,
+            &json!({"action":"sendText","peerId":"missing","text":"secret"}),
+            None,
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("stopped"));
+        assert!(dispatch(&mut engine, &json!({"action":"stop"}), None).is_ok());
+    }
+}

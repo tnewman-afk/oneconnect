@@ -1,0 +1,104 @@
+# Feature ledger
+
+Status at the first development alpha. **Implemented** means real source paths exist; validation is recorded separately in [VALIDATION.md](VALIDATION.md). **Partial** lists the implemented subset. **Planned** means no consumer implementation is claimed. Platform restrictions are recorded before enabling a feature.
+
+## OneConnect alpha
+
+| Capability | Windows / Linux | Android | Remaining acceptance work |
+| --- | --- | --- | --- |
+| Discovery and manual numeric address | Implemented mDNS + address | Implemented mDNS + address | Real home/guest network, firewall/refused permission tests. |
+| Code comparison, both-side pairing, trust and forgetting | Implemented | Implemented | Physical-device usability; QR invitations; granular grants. |
+| Reconnect after trusted peer restart | Implemented shared engine | Implemented shared engine | Wi-Fi changes, NAT/tailnet endpoints, service lifecycle tests. |
+| File and selected-photo sending | Implemented single regular file, progress/cancel, hash check | Implemented SAF/share action and private receipt/share | Directories, batches, restart resume, quotas, open-folder preference. |
+| Text and URL sharing | Implemented explicit send / Inbox copy | Implemented share/send / Inbox copy | Delivery acknowledgement and durable opt-in history. |
+| Clipboard | Partial: explicit read/send/copy | Partial: foreground read/send/copy | Approved desktop automatic provider; respect Android restrictions. |
+| Background connection | Independent per-user daemon | Connected-device foreground service | Tray/autostart/service shutdown UX, manufacturer/battery tests. |
+| Appearance | Modern dark/light, vector artwork, transitions, reduced motion | Modern dark/light, spring/page motion, animation preference | Complete accessibility, zoom, contrast and low-end-device review. |
+| Connections across networks | Manual existing reachable/Tailscale address | Same | Built-in invitation, NAT traversal, relay, relay auth/revocation. |
+| Photo library / albums / backups | Planned; UI explains development status | Planned | Media grants, bounded thumbnails, large-library tests. |
+| KDE protocol interoperability | Planned adapter | Planned adapter | Pinned KDE protocol/authentication/downgrade compatibility tests. |
+
+## Audited KDE desktop plugin inventory
+
+Reference: [31 plugin directories at `98afc345`](https://github.com/KDE/kdeconnect-kde/tree/98afc3455afce3b1a79145975077f39ab78e4a63/plugins). Rows describe OneConnect's coverage, not claims about identical implementation or OS support. Each planned row needs an actual provider, grants and a direction-specific integration test before changing status.
+
+| Upstream plugin | OneConnect status | Provider / acceptance requirement |
+| --- | --- | --- |
+| battery | Planned | Native status events; charging changes, privacy and disconnected stale state. |
+| clipboard | Partial | Explicit text read/send/copy; automatic Windows/X11/Wayland providers and consent remain. |
+| connectivity-report | Planned | Phone signal/network provider; stale/denied status test. |
+| contacts | Planned | Scoped Android contact access; search/share and denied permission. |
+| digitizer | Planned | Pressure/input provider, Linux backend and supported Windows input path. |
+| findmyphone | Planned | User-initiated ring with cancellation, duration/volume limits. |
+| findthisdevice | Planned | Receive ring requests and stop them locally. |
+| lockdevice | Planned | Native desktop lock/state; platform-specific capability probing. |
+| mmtelephony | Planned | Linux ModemManager adapter and call events. |
+| mousepad | Planned | Consent-gated pointer/keyboard receiving; Windows input boundaries/Wayland portals. |
+| mpriscontrol | Planned | Media command receiver; Windows media-session and Linux MPRIS provider. |
+| mprisremote | Planned | Playback UI and live track metadata; disconnected player behavior. |
+| notifications | Planned | Notification receiver, identity-safe actions/replies, sensitive content tests. |
+| pausemusic | Planned | Call-state policy plus native media pause/resume with user control. |
+| ping | Partial | Engine heartbeat exists; consumer Ping action/notification absent. |
+| presenter | Planned | Scoped presentation commands, stop/revocation and native input tests. |
+| remotecommands | Planned | Send only locally configured command identifiers after separate grant. |
+| remotecontrol | Planned | Pointer sender with session controls and latency measurement. |
+| remotekeyboard | Planned | Keyboard sender; layouts, Unicode and modifier-release checks. |
+| remotesystemvolume | Planned | Peer volume UI and validated range/device selection. |
+| runcommand | Planned | Opt-in configured desktop commands; never arbitrary peer shell text. |
+| screensaver-inhibit | Planned | Linux D-Bus/portal and Windows power request; release on disconnect. |
+| sendnotifications | Planned | Native notification capture with app filters and consent. |
+| sftp | Planned | Approved remote file roots/browsing; traversal/link/symlink/rename tests. |
+| share | Partial | Single files/text/links; folders/batches and shell/browser integration remain. |
+| shareinputdevices | Planned | Cross-edge pointer sharing; compositor/OS capability and focus safety. |
+| shareinputdevicesremote | Planned | Receiver counterpart with grant/session/revocation. |
+| sms | Planned | Android provider/store policy review; conversation/send/denial tests. |
+| systemvolume | Planned | Native volume receiving and live changes. |
+| telephony | Planned | Android call events and platform restrictions. |
+| virtualmonitor | Planned | Native display/RDP adapter; session consent, teardown and host compatibility. |
+
+## Audited KDE Android plugin inventory
+
+Reference: [24 implementations at `7bd17a75`](https://github.com/KDE/kdeconnect-android/tree/7bd17a756ec25b566f14372f1462752a20d051e5/src/main/java/org/kde/kdeconnect/plugins). Distinct send/receive and permission boundaries remain separate rows.
+
+| Upstream plugin | OneConnect status | Android provider / acceptance requirement |
+| --- | --- | --- |
+| battery | Planned | Battery broadcasts; charging and permission-free status correctness. |
+| clipboard | Partial | Explicit foreground clipboard and copy; background limitations respected. |
+| connectivityreport | Planned | Telephony/network status with permission/redaction handling. |
+| contacts | Planned | Contacts permission, opt-in scope and denied access. |
+| digitizer | Planned | Drawing surface pressure data and peer capability. |
+| findmyphone | Planned | Ring receipt, local stop and bounded duration. |
+| findremotedevice | Planned | Send ring and show remote availability. |
+| inputdevicesreceiver | Planned | Explicit enabled input receiver and session boundary. |
+| mousepad | Planned | Touchpad/keyboard sender to granted desktop. |
+| mousereceiver | Planned | Optional Accessibility integration; user enablement and store review. |
+| mpris | Planned | Remote media controller and current player data. |
+| mprisreceiver | Planned | Android media-session receiver and permission-correct control. |
+| notifications | Planned | Notification listener consent, app filters, redacted/private notifications. |
+| ping | Partial | Transport keepalive only; consumer Ping absent. |
+| presenter | Planned | Presentation control with visible active destination. |
+| receivenotifications | Planned | Notification permission, remote content and safe reply routing. |
+| remotekeyboard | Planned | Keyboard sending and layouts/modifiers. |
+| remotekeyboardime | Planned | Optional input method enabled by user; clear active sender and teardown. |
+| runcommand | Planned | Send approved desktop shortcut identifiers only. |
+| sftp | Planned | User-granted roots/content provider streams without broad storage grants. |
+| share | Partial | SAF/share text/link/single-file/photo; batch/folders/resume remain. |
+| sms | Planned | Runtime permission and Google Play exception review; fallback behavior. |
+| systemvolume | Planned | Android stream volume and safe range/ringer restrictions. |
+| telephony | Planned | Call events under platform permissions and policy. |
+
+## Additions and release gates
+
+| Addition | Status | Gate |
+| --- | --- | --- |
+| Durable verified resume and queues | Planned | Process/network interruption with retained block checks and no duplication. |
+| Gallery, album access, selective backup | Planned | Scope grant, 50,000-item browse, original hashes and restart-safe backup. |
+| Device groups and routing | Planned | Explicit destination membership and revoked-device exclusion. |
+| Built-in secure remote transport | Planned | Invitation auth, trusted identities, direct/relay tests and optional self-hosting. |
+| Screen sessions and remote control | Planned | Per-session Android MediaProjection/desktop portal consent and visible stop. |
+| Safe two-way sync | Planned | Conflict copies, case collisions, deletions and version recovery. |
+| CLI and browser workflows | Partial | Real redacted diagnostics/smoke CLI; consumer send automation/browser extension absent. |
+| Signed distribution and updates | Planned | Installer signatures, authenticated updates/rollback and install/uninstall testing. |
+| Performance and accessibility | In validation | Publish real measurements and keyboard/screen-reader/contrast results. |
+
+Android's normal background clipboard, sensitive-notification redaction, SMS store policy, MediaProjection consent and Wayland compositor differences are constraints, not completed features. See the accepted plan's primary-source references for the platform rules.

@@ -1,0 +1,12 @@
+[package]
+name = "oneconnect-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+oneconnect-core = { path = "../core" }
+oneconnect-daemon = { path = "../daemon" }
+anyhow.workspace = true
+serde_json.workspace = true
+uuid.workspace = true

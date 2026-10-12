@@ -1,1 +1,62 @@
-# oneconnect
+# OneConnect
+
+Your devices, a little closer.
+
+OneConnect is a Windows, Linux and Android device hub built with a shared Rust engine, Tauri/React desktop apps and a native Kotlin/Compose Android app. Charcoal surfaces, mint and lime accents, local typography and purposeful motion give both apps the same identity.
+
+**Development alpha:** real encrypted pairing, file transfers and explicit text/clipboard sharing are implemented. The broader KDE Connect feature set, photo browsing and built-in remote connections are still being developed. See the [feature ledger](docs/FEATURES.md) for precise coverage.
+
+![OneConnect native Windows app, dark appearance](docs/images/windows-dark.jpg)
+
+## First connection
+
+1. Open OneConnect on both devices on a reachable network.
+2. Choose **Pair a device**, then select a nearby device. If discovery is unavailable, enter its numeric IP address and connection port from Settings.
+3. Compare the complete verification code on both screens and approve on each device.
+4. Choose a paired device and send a file, text or your current clipboard. Received text stays in Inbox until you choose to copy it.
+
+An existing Tailscale network can provide reachability through a manual address. OneConnect still verifies its own device identities. No account or hosted service is required for local connections.
+
+## Build and run
+
+Desktop prerequisites: Rust **1.99.0**, Node **24**, and the [Tauri platform prerequisites](https://v2.tauri.app/start/prerequisites/). Windows requires MSVC and WebView2; Linux requires WebKitGTK 4.1 and GTK 3.
+
+```powershell
+npm ci --prefix apps/desktop
+npm --prefix apps/desktop run native:dev
+```
+
+The native command builds the Rust background service before starting the app. Closing the window leaves the service running. A browser preview (`npm --prefix apps/desktop run dev`) is for layout work and shows that the native app is required for connections.
+
+Android prerequisites: JDK **21**, SDK **36**, build-tools **36.0.0**, NDK **28.2.13676358**. Android 10 or later; arm64 and x86_64.
+
+```powershell
+./scripts/build-android-native.ps1
+./apps/android/gradlew.bat -p apps/android :app:assembleDebug
+```
+
+On Linux, use `bash scripts/build-android-native.sh` and `./apps/android/gradlew -p apps/android :app:assembleDebug`. Both native libraries must exist before packaging. See [development instructions](docs/DEVELOPMENT.md), [desktop details](apps/desktop/README.md) and [Android details](apps/android/README.md).
+
+## Verification and builds
+
+```powershell
+cargo fmt --all -- --check
+cargo clippy --workspace --exclude oneconnect-desktop --all-targets -- -D warnings
+cargo test --workspace --exclude oneconnect-desktop
+cargo run -p oneconnect-cli -- smoke
+npm --prefix apps/desktop test
+npm --prefix apps/desktop run build
+```
+
+[GitHub Actions](https://github.com/tnewman-afk/oneconnect/actions) checks Rust on Windows/Linux and builds Windows NSIS installers, Linux DEB/RPM/AppImage packages, Android debug APKs and unsigned release AABs. Android instrumentation exercises the interface, Keystore storage and a real desktop peer in an emulator. Development artifacts are retained for 14 days; they are not signed consumer releases.
+
+## Project documents
+
+- [Accepted implementation plan](docs/IMPLEMENTATION_PLAN.md) and [feature coverage](docs/FEATURES.md)
+- [Architecture and protocol](docs/ARCHITECTURE.md)
+- [Interface and motion](docs/DESIGN.md)
+- [Security and current limits](SECURITY.md)
+- [Competitor review and comparison tasks](docs/COMPETITORS.md)
+- [Validation record](docs/VALIDATION.md)
+
+Original implementation, licensed **GPL-3.0-only**. KDE Connect is a research and feature reference; this build does not speak KDE Connect's protocol. Apple platforms are outside the current target set. Dependency licenses remain with their respective authors.

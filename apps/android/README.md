@@ -1,0 +1,48 @@
+# OneConnect for Android
+
+Native Kotlin and Jetpack Compose interface backed by the same Rust engine as Windows and Linux. Android 10 (API 29) or later, arm64 and x86_64. The first alpha targets API 36; migration to API 37 includes Android 17's local-network permission flow and remains tracked separately.
+
+## What works
+
+- Local discovery and manual IP/port connections, including an existing private network such as Tailscale.
+- Pairing requires matching TLS-bound verification codes and approval on both devices. Forgetting a device removes trust.
+- Encrypted file transfer with progress/cancellation and SHA-256 verification; file selection uses Android's document picker without broad storage permission.
+- Share text, links, files and photos through Android's share menu. Explicit clipboard sending while the app is open; received snippets stay in the Inbox until copied by the user.
+- A user-visible connected-device foreground service, with a Disconnect action. Android can stop it; reopening or tapping Connect starts it again.
+- Mint/lime dark and light appearance, moving connection artwork, page transitions, spring device cards and an animations switch.
+
+The app does not claim automatic background clipboard access, notification mirroring, photo-library browsing, remote control or built-in relays. Those require later platform integrations.
+
+## Identity and storage
+
+Android Keystore holds an AES-256-GCM wrapping key. The app persists an authenticated encrypted TLS private key in private storage; signing bytes are decrypted into process memory and passed over JNI, without a plaintext key file. Android Keystore may use hardware or software according to the device; OneConnect does not promise hardware-backed signing. App backup is disabled. Pairing records remain private app files.
+
+Incoming files are stored in the app's private internal received folder, where the engine can publish verified files atomically without replacing an existing file. **Save or share** offers **Save a copy** through Android's document picker and **Share** through Android's share chooser. The newest 200 saved files remain accessible after restarting connections. Android document providers may not expose a filesystem path, so outgoing files are staged in a unique private-cache directory through a 64 KiB buffer, with free-space checks. Staging costs disk space up to the selected file's size; temporary files are deleted after an explicit transfer completion/cancellation event or engine stop. Activity cancellation after dispatch leaves the Rust-owned source intact. Cold process startup clears bounded generated UUID staging directories before starting the native engine, without recursing or following symlinks. Transfers interrupted by process termination need to be selected again.
+
+## Build
+
+Use JDK 21, Android SDK platform 36/build-tools 36.0.0 and NDK 28.2.13676358. Gradle 8.13 distribution checksum, AGP 8.13.2, Kotlin 2.2.21 and Compose BOM 2025.12.01 are pinned. Run the repository Android build script to compile `oneconnect-android-ffi` for aarch64-linux-android and x86_64-linux-android and put `liboneconnect_android.so` into `app/src/main/jniLibs/<ABI>/` before assembling the app. Native libraries use 16 KiB ELF page alignment, and modern uncompressed packaging.
+
+From this directory:
+
+```powershell
+.\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :app:lintDebug :app:bundleRelease
+```
+
+Linux uses `./gradlew`. Release AABs are unsigned; supply private signing credentials through release infrastructure, never commit them.
+
+## Real-device integration test
+
+`app.oneconnect.android.NativeIntegrationTest#localPeerRoundTrip` runs only with a `peerAddress` instrumentation argument. It starts the real Rust engine, connects to a real desktop peer, logs a comparison code, and waits for the operator to verify both devices. The debug test's approval file is consumed only by instrumentation; the production app exposes no automation receiver.
+
+```powershell
+adb shell am instrument -w -e class app.oneconnect.android.NativeIntegrationTest#localPeerRoundTrip -e peerAddress 192.168.1.5:45454 -e bidirectional true app.oneconnect.android.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Read `ONECONNECT_PAIRING` from logcat. Compare its code with the desktop engine's pairing request. Only after it matches, approve desktop and write that exact code into the test app's private `files/test-approved-code` with `adb shell run-as app.oneconnect.android`. The test approves Android, sends deterministic text and a 256 KiB file, and waits for the desktop to send back a file and text when `bidirectional=true`. It writes `files/integration-result.json` containing statuses, sizes and hashes without message contents. Pairing waits up to 3 minutes; transfers wait up to 2 minutes.
+
+`InterfaceTest` separately verifies that pairing never approves itself and an empty device list reports zero connected devices. `IdentityVaultTest` verifies identity stability across reloads and that stored bytes do not include the plaintext signing key. JVM tests cover snapshot defaults, file-name sanitation, manual address validation and transfer state cleanup. Gradle refuses to package the app when either native architecture is missing; committed dependency locks keep resolved libraries reproducible.
+
+`ScreenshotTest` launches the actual MainActivity and native service and captures dark/light appearance into private `files/test-screens/android-main-dark.png` and `android-main-light.png`. Run `adb shell am instrument -w -e class app.oneconnect.android.ScreenshotTest app.oneconnect.android.test/androidx.test.runner.AndroidJUnitRunner` on a disposable emulator, then retrieve those files with `adb exec-out run-as app.oneconnect.android cat files/test-screens/<name>`. The screenshots show real discovery state, without invented peers. [AtomicFile's API 29 implementation](https://android.googlesource.com/platform/frameworks/base/+/android-10.0.0_r1/core/java/android/util/AtomicFile.java) and [current implementation](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/util/AtomicFile.java) explain the identity vault's legacy backup recovery.
+
+References: [foreground service types](https://developer.android.com/develop/background-work/services/fgs/service-types), [Android Keystore](https://developer.android.com/privacy-and-security/keystore), [storage access framework](https://developer.android.com/training/data-storage/shared/documents-files), [16 KiB page sizes](https://developer.android.com/guide/practices/page-sizes), [AGP compatibility](https://developer.android.com/build/releases/agp-8-13-0-release-notes).

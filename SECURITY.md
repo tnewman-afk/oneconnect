@@ -1,0 +1,40 @@
+# Security
+
+OneConnect is an early development alpha. These are implemented controls and current boundaries, not a completed independent security audit.
+
+## Connections and pairing
+
+TLS 1.3 is mandatory, with mutual certificate-key verification, persistent certificate fingerprints and early data disabled. Unknown identities have a restricted comparison-code pairing session. Codes are bound to the current TLS session and both device fingerprints; approving on only one device does not authorize content. Both users must compare the full code before approval. Stale approvals, repeated identities, incompatible protocol versions, oversized frames and unpaired protected actions fail closed.
+
+Discovery broadcasts a device name, platform, identifier and connection endpoint on the local network. Those labels are unauthenticated hints until verified through TLS. An existing Tailscale route supplies reachability; it does not replace OneConnect pairing. This build has no public control API, hosted relay or account service.
+
+Trust is saved atomically before a session becomes authorized. Forgetting a device revokes protected actions and closes its session. Trusted automatic reconnect checks the expected certificate fingerprint before exchanging application identity. Device certificate/key corruption causes an error rather than silently generating a replacement identity.
+
+## Local storage and IPC
+
+Windows signing keys are protected using current-user DPAPI and private storage ACLs. Startup explicitly protects existing state files as well as the directory, using validated no-follow handles; foreign owners, reparse points and multiply linked state files fail closed. Android stores an AES-256-GCM wrapped key using Android Keystore, with certificate data authenticated as associated data and backup disabled. Decrypted signing bytes remain in process memory. Hardware-backed key storage depends on the device; it is not promised.
+
+Linux signing keys are currently private files in a current-user directory (0700 directory, 0600 key). Secret Service wrapping and key rotation/recovery are unfinished. Encryption in transit does not provide encryption of received files or protection from a compromised logged-in user.
+
+Desktop IPC uses a private same-user Unix socket or a local named pipe with an explicit user DACL and remote clients rejected. Rust clients verify the server's user before sending a request. A file lock prevents multiple daemons using one identity. The UI exposes a typed command allowlist and local assets with CSP; arbitrary file paths come only from the native file picker.
+
+## Content limits
+
+- Text: 32 KiB per message; session inbox bounded by 200 items and 256 KiB of text. Contents are session memory, not a persistent clipboard archive.
+- Files: 10 GiB per file; 64 KiB stream chunks, 32 queued frames, four incoming files per connection and 16 active transfers globally.
+- Devices: 16 concurrent sessions and 256 discovered peer records; IPC has 16 concurrent clients.
+- Connection and pairing timeouts limit stalled work. Pairing approvals expire with their session.
+- Cross-platform names reject traversal, control characters and Windows reserved names. Received files are hash-checked before publication and never overwrite an existing destination.
+- Diagnostics redact file names, comparison codes and shared message contents. Tests use generated content and temporary identities.
+
+Pairing currently grants file and text receipt for that peer while connected; the UI explains this. Granular file/clipboard permissions, receive prompts, quotas and permission audit history are later work. Do not open or execute files from a peer you do not trust. Received files are not automatically opened or executed.
+
+## Known unfinished work
+
+Signed distribution/update validation, dependency vulnerability/SBOM gates, external cryptographic review, fuzzing, per-capability consent, persistent resume, disk quotas, secure Linux key wrapping, certificate rotation and formal remote-relay review remain release gates. A crash may leave an unverified `.oneconnect-*.part` file in the receive directory; it is never presented as completed content. A receive filesystem must support same-directory hard links in this alpha.
+
+Notifications, SMS, screen capture, input control and remote command execution have not been enabled, so their planned permission models are not claimed as implemented. Android targets API 36; API 37 local-network permission support is a tracked migration.
+
+## Reporting
+
+Use the repository's private vulnerability reporting channel when available, or contact its maintainer privately. Avoid posting device keys, pairing codes, personal transferred content or local filesystem paths in a public issue. Include the commit, platform, reproducible steps and a generated-content proof when possible.

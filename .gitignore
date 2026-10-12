@@ -1,0 +1,36 @@
+# Local development tools and downloaded installers
+.tools/
+.artifacts/
+
+# Rust and JavaScript
+target/
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Android
+.gradle/
+.kotlin/
+build/
+local.properties
+apps/android/app/src/main/jniLibs/
+*.jks
+*.keystore
+
+# Generated native desktop resources
+apps/desktop/src-tauri/binaries/
+
+# Editors and operating systems
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
+
+# Local keys and runtime state
+.env
+.env.*
+!.env.example
+*.pem
+*.key

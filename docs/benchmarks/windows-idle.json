@@ -1,0 +1,13 @@
+{
+  "scenario": "Release daemon, UI closed, mDNS enabled, no paired peers, otherwise idle",
+  "durationSeconds": 30.35,
+  "cpuPercentOfOneCore": 0.1545,
+  "averageWorkingSetMiB": 9.533,
+  "peakWorkingSetMiB": 9.551,
+  "samples": 30,
+  "binarySha256": "ee13e969a201948dd55beb70faebaf12684f764177e134bc0a2f0d00fd3b8d7d",
+  "os": "Microsoft Windows 11 Home",
+  "cpu": "Intel(R) Core(TM) i7-10700KF CPU @ 3.80GHz",
+  "atUtc": "2026-10-12T10:56:43.0546651Z",
+  "limitations": "Single Windows machine, no paired peers; excludes desktop/WebView, transfer load, LAN throughput and Android battery."
+}

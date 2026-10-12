@@ -1,0 +1,299 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use oneconnect_daemon::Client;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::{
+    path::PathBuf,
+    process::{Command, Stdio},
+    sync::Mutex,
+    time::{Duration, Instant},
+};
+use tauri::{Manager, State};
+use tauri_plugin_dialog::DialogExt;
+
+struct ServiceState {
+    storage: PathBuf,
+    receive: PathBuf,
+    binary: PathBuf,
+    last_launch: Mutex<Option<Instant>>,
+}
+struct ClipboardState(Mutex<Option<arboard::Clipboard>>);
+
+/// An explicit allowlist keeps arbitrary daemon operations and filesystem paths
+/// out of the webview command surface. File paths come only from the native picker.
+#[derive(Deserialize, serde::Serialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+enum ServiceAction {
+    Connect {
+        address: String,
+    },
+    ApprovePairing {
+        #[serde(rename = "requestId")]
+        request_id: String,
+    },
+    RejectPairing {
+        #[serde(rename = "requestId")]
+        request_id: String,
+    },
+    Unpair {
+        #[serde(rename = "peerId")]
+        peer_id: String,
+    },
+    SendText {
+        #[serde(rename = "peerId")]
+        peer_id: String,
+        text: String,
+        kind: String,
+    },
+    CancelTransfer {
+        #[serde(rename = "transferId")]
+        transfer_id: String,
+    },
+    RenameLocal {
+        name: String,
+    },
+}
+
+fn launch_service(state: &ServiceState) -> Result<(), String> {
+    let mut last = state
+        .last_launch
+        .lock()
+        .map_err(|_| "Please restart OneConnect.")?;
+    if last.is_some_and(|time| time.elapsed() < Duration::from_secs(10)) {
+        return Ok(());
+    }
+    if !state.binary.is_file() {
+        return Err("The connection service is missing. Reinstall OneConnect, or run the native development build.".into());
+    }
+    let mut command = Command::new(&state.binary);
+    command
+        .arg("--storage-dir")
+        .arg(&state.storage)
+        .arg("--receive-dir")
+        .arg(&state.receive)
+        .arg("--name")
+        .arg("My computer")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000 | 0x00000200); // CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
+    }
+    let mut child = command.spawn().map_err(|_| {
+        "Couldn’t start the connection service. Please restart OneConnect.".to_owned()
+    })?;
+    // Reap the child without coupling the daemon's lifetime to the UI.
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    *last = Some(Instant::now());
+    Ok(())
+}
+
+#[tauri::command]
+async fn service_snapshot(app: tauri::AppHandle) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<ServiceState>();
+        if let Ok(response) = Client::request(&state.storage, json!({ "action": "snapshot" })) {
+            return Ok(response);
+        }
+        launch_service(&state)?;
+        for _ in 0..40 {
+            std::thread::sleep(Duration::from_millis(125));
+            if let Ok(response) = Client::request(&state.storage, json!({ "action": "snapshot" })) {
+                return Ok(response);
+            }
+        }
+        Err("The connection service hasn’t responded yet. Try again, or restart OneConnect.".into())
+    })
+    .await
+    .map_err(|_| "Couldn’t reach the connection service.".to_owned())?
+}
+
+#[tauri::command]
+async fn service_action(
+    state: State<'_, ServiceState>,
+    request: ServiceAction,
+) -> Result<Value, String> {
+    let storage = state.storage.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let value =
+            serde_json::to_value(request).map_err(|_| "Couldn’t read that request.".to_owned())?;
+        Client::request(&storage, value).map_err(|_| {
+            "Couldn’t reach the connection service. Check your connection and try again.".to_owned()
+        })
+    })
+    .await
+    .map_err(|_| "Couldn’t finish that request.".to_owned())?
+}
+
+#[tauri::command]
+async fn pick_and_send(app: tauri::AppHandle, peer_id: String) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<ServiceState>();
+        let snapshot = Client::request(&state.storage, json!({ "action": "snapshot" }))
+            .map_err(|_| "The connection service is unavailable.".to_owned())?;
+        let allowed = snapshot
+            .pointer("/snapshot/peers")
+            .and_then(Value::as_array)
+            .is_some_and(|peers| {
+                peers.iter().any(|peer| {
+                    peer["id"] == peer_id && peer["paired"] == true && peer["online"] == true
+                })
+            });
+        if !allowed {
+            return Err("Choose an online, paired device to send a file.".into());
+        }
+        let Some(file) = app
+            .dialog()
+            .file()
+            .set_title("Send a file with OneConnect")
+            .blocking_pick_file()
+        else {
+            return Ok(snapshot);
+        };
+        let path = file
+            .into_path()
+            .map_err(|_| "Choose a file stored on this computer.".to_owned())?;
+        let mut response = Client::request(
+            &state.storage,
+            json!({ "action": "send_file", "peerId": peer_id, "path": path }),
+        )
+        .map_err(|_| "Couldn’t start the transfer. Please try again.".to_owned())?;
+        if response["ok"] == true {
+            response["result"] = json!("Your file is on its way.");
+        }
+        Ok(response)
+    })
+    .await
+    .map_err(|_| "Couldn’t open the file chooser.".to_owned())?
+}
+
+#[tauri::command]
+async fn read_clipboard(app: tauri::AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<ClipboardState>();
+        let mut guard = state
+            .0
+            .lock()
+            .map_err(|_| "Please restart OneConnect.".to_owned())?;
+        if guard.is_none() {
+            *guard =
+                Some(arboard::Clipboard::new().map_err(|_| {
+                    "This desktop session doesn’t allow clipboard access.".to_owned()
+                })?);
+        }
+        let clipboard = guard
+            .as_mut()
+            .ok_or_else(|| "Couldn’t open the clipboard.".to_owned())?;
+        match clipboard.get_text() {
+            Ok(text) if text.len() <= 32_768 => Ok(text),
+            Ok(_) => {
+                Err("That clipboard is too large to share. Choose a smaller piece of text.".into())
+            }
+            Err(arboard::Error::ContentNotAvailable) => Ok(String::new()),
+            Err(_) => Err("Couldn’t read the clipboard. Copy some text, then try again.".into()),
+        }
+    })
+    .await
+    .map_err(|_| "Couldn’t read the clipboard.".to_owned())?
+}
+
+#[tauri::command]
+async fn write_clipboard(app: tauri::AppHandle, text: String) -> Result<(), String> {
+    if text.len() > 32_768 {
+        return Err("That text is too large for this clipboard action.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<ClipboardState>();
+        let mut guard = state
+            .0
+            .lock()
+            .map_err(|_| "Please restart OneConnect.".to_owned())?;
+        if guard.is_none() {
+            *guard =
+                Some(arboard::Clipboard::new().map_err(|_| {
+                    "This desktop session doesn’t allow clipboard access.".to_owned()
+                })?);
+        }
+        let clipboard = guard
+            .as_mut()
+            .ok_or_else(|| "Couldn’t open the clipboard.".to_owned())?;
+        clipboard
+            .set_text(text)
+            .map_err(|_| "Couldn’t copy that text. Please try again.".to_owned())
+    })
+    .await
+    .map_err(|_| "Couldn’t copy that text.".to_owned())?
+}
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let storage = app.path().app_config_dir()?;
+            let receive = app
+                .path()
+                .download_dir()
+                .unwrap_or(app.path().home_dir()?)
+                .join("OneConnect");
+            let filename = if cfg!(windows) {
+                "oneconnect-daemon.exe"
+            } else {
+                "oneconnect-daemon"
+            };
+            let resource_binary = app.path().resource_dir()?.join("binaries").join(filename);
+            // Installed builds must use their packaged service, never a path
+            // captured from the developer's source checkout.
+            let binary = if cfg!(debug_assertions) && !resource_binary.is_file() {
+                PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                    .join("binaries")
+                    .join(filename)
+            } else {
+                resource_binary
+            };
+            app.manage(ServiceState {
+                storage,
+                receive,
+                binary,
+                last_launch: Mutex::new(None),
+            });
+            // Keep ownership alive for Linux clipboard sessions without a manager.
+            // Creation and text access stay lazy, behind explicit user actions.
+            app.manage(ClipboardState(Mutex::new(None)));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            service_snapshot,
+            service_action,
+            pick_and_send,
+            read_clipboard,
+            write_clipboard
+        ])
+        .run(tauri::generate_context!())
+        .expect("OneConnect could not start");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn webview_cannot_supply_arbitrary_file_paths_or_privileged_actions() {
+        assert!(serde_json::from_value::<ServiceAction>(
+            json!({"action":"send_file","peerId":"peer","path":"/private/key"})
+        )
+        .is_err());
+        assert!(serde_json::from_value::<ServiceAction>(
+            json!({"action":"connect","address":"127.0.0.1:1","path":"/private/key"})
+        )
+        .is_err());
+        assert!(serde_json::from_value::<ServiceAction>(
+            json!({"action":"send_text","peerId":"peer","text":"hello","kind":"text"})
+        )
+        .is_ok());
+    }
+}

@@ -1,0 +1,46 @@
+package app.oneconnect.android
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+internal val wireJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+@Serializable data class LocalDevice(val id: String = "", val name: String = "This phone", val platform: String = "android", val port: Int = 45454)
+@Serializable data class Peer(val id: String, val name: String, val platform: String = "", val address: String = "", val paired: Boolean = false, val online: Boolean = false, val lastSeen: Long = 0)
+@Serializable data class PairingRequest(val id: String, val peerId: String, val peerName: String, val verificationCode: String, val approvedLocally: Boolean = false)
+@Serializable data class Transfer(val id: String, val peerId: String, val fileName: String, val totalBytes: Long = 0, val transferredBytes: Long = 0, val direction: String = "", val status: String = "", val error: String? = null)
+@Serializable data class ReceivedMessage(val id: String, val peerId: String, val text: String, val kind: String = "text", val receivedAt: Long = 0)
+@Serializable data class Snapshot(val localDevice: LocalDevice = LocalDevice(), val peers: List<Peer> = emptyList(), val pairingRequests: List<PairingRequest> = emptyList(), val transfers: List<Transfer> = emptyList(), val messages: List<ReceivedMessage> = emptyList(), val discoveryRunning: Boolean = false, val receiveDirectory: String = "")
+
+data class AppState(val snapshot: Snapshot = Snapshot(), val running: Boolean = false, val busy: Boolean = false, val error: String? = null, val notice: String? = null)
+
+fun formatBytes(bytes: Long): String = when {
+    bytes < 1024 -> "$bytes B"
+    bytes < 1024 * 1024 -> "${bytes / 1024} KB"
+    bytes < 1024 * 1024 * 1024 -> String.format(java.util.Locale.ROOT, "%.1f MB", bytes / 1048576.0)
+    else -> String.format(java.util.Locale.ROOT, "%.1f GB", bytes / 1073741824.0)
+}
+
+fun safeFileName(value: String): String {
+    var name = value.substringAfterLast('/').substringAfterLast('\\')
+        .replace(Regex("[\\p{Cntrl}<>:\"|?*]"), "_").trim().trim('.').ifBlank { "Shared file" }
+    while (name.toByteArray(Charsets.UTF_8).size > 220) name = name.dropLast(1)
+    if (name.lastOrNull()?.isHighSurrogate() == true) name = name.dropLast(1)
+    if (name.substringBefore('.').uppercase(java.util.Locale.ROOT).matches(Regex("CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]"))) name = "_$name"
+    return name.trimEnd('.', ' ').ifBlank { "Shared file" }
+}
+
+fun Transfer.isFinished(): Boolean = status.lowercase() in setOf("completed", "complete", "failed", "cancelled", "canceled")
+
+fun requireManualAddress(value: String): String {
+    val input = value.trim()
+    require(input.isNotBlank() && !input.any { it.isWhitespace() } && !input.contains('/')) { "Enter an IP address and port, for example 192.168.1.5:45454." }
+    val port = input.substringAfterLast(':', "").toIntOrNull()
+    require(port != null && port in 1..65535) { "Include a port between 1 and 65535." }
+    require(input.substringBeforeLast(':').isNotBlank()) { "Enter an IP address before the port." }
+    val host = input.substringBeforeLast(':')
+    val ipv4 = host.split('.').let { parts -> parts.size == 4 && parts.all { part -> part.isNotEmpty() && part.all(Char::isDigit) && part.toIntOrNull() in 0..255 } }
+    val ipv6 = host.startsWith('[') && host.endsWith(']') && host.substring(1, host.length - 1).let { ':' in it && it.matches(Regex("[0-9a-fA-F:.]+")) }
+    require(ipv4 || ipv6) { "Use a numeric IP address. Put IPv6 addresses in brackets." }
+    return input
+}

@@ -1,0 +1,1357 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! OneConnect's local device engine. Unknown TLS identities can only pair.
+mod models;
+mod protocol;
+pub mod security;
+#[cfg(test)]
+mod security_tests;
+pub use models::*;
+pub use protocol::validate_file_name;
+pub use security::{create_identity, IdentityMaterial};
+
+use anyhow::{bail, ensure, Context, Result};
+use protocol::{Control, Frame};
+use security::{fingerprint, Identity};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    net::SocketAddr,
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, TcpStream},
+    runtime::Runtime,
+    sync::{mpsc, Semaphore},
+    task::AbortHandle,
+};
+use tokio_rustls::{TlsAcceptor, TlsConnector, TlsStream};
+
+const SERVICE_TYPE: &str = "_oneconnect._tcp.local.";
+const HISTORY_LIMIT: usize = 200;
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
+}
+fn valid_label(s: &str) -> bool {
+    !s.trim().is_empty() && s.len() <= 80 && !s.chars().any(char::is_control)
+}
+
+// The final Engine reference may be released by one of its own async tasks.
+// Runtime shutdown must never block that worker thread.
+struct EngineRuntime(Option<Runtime>);
+impl std::ops::Deref for EngineRuntime {
+    type Target = Runtime;
+    fn deref(&self) -> &Runtime {
+        self.0.as_ref().expect("live engine runtime")
+    }
+}
+impl Drop for EngineRuntime {
+    fn drop(&mut self) {
+        if let Some(runtime) = self.0.take() {
+            runtime.shutdown_background();
+        }
+    }
+}
+
+struct Session {
+    id: String,
+    tx: mpsc::Sender<Frame>,
+    authorized: AtomicBool,
+    local_approved: AtomicBool,
+    remote_approved: AtomicBool,
+    abort: Mutex<Vec<AbortHandle>>,
+}
+struct State {
+    snapshot: Snapshot,
+    trusted: BTreeMap<String, Peer>,
+    sessions: HashMap<String, Arc<Session>>,
+}
+pub struct Engine {
+    config: EngineConfig,
+    identity: Identity,
+    state: Mutex<State>,
+    runtime: Arc<EngineRuntime>,
+    tasks: Mutex<Vec<AbortHandle>>,
+    stopped: AtomicBool,
+    mdns: Mutex<Option<mdns_sd::ServiceDaemon>>,
+}
+
+impl Engine {
+    pub fn start(config: EngineConfig) -> Result<Arc<Self>> {
+        let identity = Identity::load(&config.storage_dir)?;
+        Self::start_identity(config, identity)
+    }
+    /// Platforms such as Android can wrap identity bytes in their own keystore.
+    /// This path never writes private-key bytes to the filesystem.
+    pub fn start_with_identity(
+        config: EngineConfig,
+        certificate_der: Vec<u8>,
+        private_key_pkcs8: Vec<u8>,
+    ) -> Result<Arc<Self>> {
+        security::secure_directory(&config.storage_dir)?;
+        Self::start_identity(
+            config,
+            Identity::from_material(certificate_der, private_key_pkcs8)?,
+        )
+    }
+    fn start_identity(config: EngineConfig, identity: Identity) -> Result<Arc<Self>> {
+        ensure!(
+            valid_label(&config.name),
+            "Use a device name between 1 and 80 characters"
+        );
+        ensure!(valid_label(&config.platform), "Invalid platform name");
+        std::fs::create_dir_all(&config.receive_dir)?;
+        ensure!(
+            !std::fs::symlink_metadata(&config.receive_dir)?
+                .file_type()
+                .is_symlink(),
+            "Receive directory cannot be a symlink"
+        );
+        let runtime = Arc::new(EngineRuntime(Some(
+            tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .enable_all()
+                .build()?,
+        )));
+        let listener = runtime.block_on(TcpListener::bind(format!(
+            "{}:{}",
+            config.bind_address, config.port
+        )))?;
+        let port = listener.local_addr()?.port();
+        let trusted: BTreeMap<String, Peer> =
+            match std::fs::read(config.storage_dir.join("trusted.json")) {
+                Ok(v) => serde_json::from_slice(&v).context("Read paired devices")?,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
+                Err(e) => return Err(e.into()),
+            };
+        let stored_name = std::fs::read_to_string(config.storage_dir.join("name.txt"))
+            .ok()
+            .filter(|v| valid_label(v))
+            .unwrap_or_else(|| config.name.clone());
+        let snapshot = Snapshot {
+            local_device: LocalDevice {
+                id: identity.id.clone(),
+                name: stored_name,
+                platform: config.platform.clone(),
+                port,
+            },
+            peers: trusted
+                .values()
+                .cloned()
+                .map(|mut p| {
+                    p.online = false;
+                    p
+                })
+                .collect(),
+            pairing_requests: vec![],
+            transfers: vec![],
+            messages: vec![],
+            discovery_running: false,
+            receive_directory: config.receive_dir.display().to_string(),
+        };
+        let engine = Arc::new(Self {
+            config,
+            identity,
+            state: Mutex::new(State {
+                snapshot,
+                trusted,
+                sessions: HashMap::new(),
+            }),
+            runtime,
+            tasks: Mutex::new(vec![]),
+            stopped: AtomicBool::new(false),
+            mdns: Mutex::new(None),
+        });
+        let acceptor = TlsAcceptor::from(engine.identity.server()?);
+        let weak = Arc::downgrade(&engine);
+        let handle = engine.runtime.spawn(async move {
+            let semaphore = Arc::new(Semaphore::new(16));
+            loop {
+                let Ok((stream, address)) = listener.accept().await else {
+                    break;
+                };
+                let Ok(permit) = semaphore.clone().try_acquire_owned() else {
+                    continue;
+                };
+                let Some(e) = weak.upgrade() else { break };
+                if e.stopped.load(Ordering::SeqCst) {
+                    break;
+                }
+                let a = acceptor.clone();
+                let runtime = e.runtime.clone();
+                let task = runtime.spawn(async move {
+                    let _permit = permit;
+                    if let Ok(Ok(stream)) =
+                        tokio::time::timeout(Duration::from_secs(10), a.accept(stream)).await
+                    {
+                        let _ = e.run_session(TlsStream::Server(stream), address).await;
+                    }
+                });
+                if let Some(e) = weak.upgrade() {
+                    e.track_task(task.abort_handle());
+                }
+            }
+        });
+        engine.track_task(handle.abort_handle());
+        engine.start_discovery();
+        engine.start_reconnect();
+        Ok(engine)
+    }
+    pub fn snapshot(&self) -> Snapshot {
+        lock(&self.state).snapshot.clone()
+    }
+    pub fn connect(self: &Arc<Self>, address: &str) -> Result<()> {
+        ensure!(
+            !self.stopped.load(Ordering::SeqCst),
+            "OneConnect is stopped"
+        );
+        // Numeric endpoints avoid hidden DNS/network fallbacks and work over a tailnet.
+        let address: SocketAddr = address
+            .parse()
+            .context("Enter an address such as 192.168.1.20:53317")?;
+        self.runtime
+            .block_on(self.clone().connect_async(address, None))
+    }
+    async fn connect_async(
+        self: Arc<Self>,
+        address: SocketAddr,
+        expected_peer: Option<String>,
+    ) -> Result<()> {
+        let config = self.identity.client()?;
+        let stream = tokio::time::timeout(Duration::from_secs(8), TcpStream::connect(address))
+            .await
+            .context("Connection timed out")??;
+        stream.set_nodelay(true)?;
+        let stream = tokio::time::timeout(
+            Duration::from_secs(10),
+            TlsConnector::from(config).connect("oneconnect.local".try_into()?, stream),
+        )
+        .await
+        .context("Secure connection timed out")??;
+        if let Some(expected) = expected_peer {
+            let certificate = stream
+                .get_ref()
+                .1
+                .peer_certificates()
+                .and_then(|c| c.first())
+                .context("Missing peer identity")?;
+            ensure!(
+                fingerprint(certificate.as_ref()) == expected,
+                "Paired device identity changed"
+            );
+        }
+        let task = self.runtime.spawn({
+            let e = self.clone();
+            async move {
+                let _ = e.run_session(TlsStream::Client(stream), address).await;
+            }
+        });
+        self.track_task(task.abort_handle());
+        Ok(())
+    }
+    pub fn approve_pairing(&self, request_id: &str) -> Result<()> {
+        let (peer, session) = {
+            let mut state = lock(&self.state);
+            let request = state
+                .snapshot
+                .pairing_requests
+                .iter_mut()
+                .find(|r| r.id == request_id)
+                .context("Pairing request expired")?;
+            request.approved_locally = true;
+            let peer = request.peer_id.clone();
+            let session = state
+                .sessions
+                .get(&peer)
+                .context("Device disconnected")?
+                .clone();
+            (peer, session)
+        };
+        session.local_approved.store(true, Ordering::SeqCst);
+        session
+            .tx
+            .try_send(Frame::Control(Control::PairApprove {
+                session: session.id.clone(),
+            }))
+            .context("Device is busy or disconnected")?;
+        self.complete_pairing(&peer, &session)
+    }
+    pub fn reject_pairing(&self, request_id: &str) -> Result<()> {
+        let session = {
+            let mut s = lock(&self.state);
+            let r = s
+                .snapshot
+                .pairing_requests
+                .iter()
+                .find(|r| r.id == request_id)
+                .context("Pairing request expired")?
+                .clone();
+            s.snapshot.pairing_requests.retain(|r| r.id != request_id);
+            s.sessions
+                .get(&r.peer_id)
+                .cloned()
+                .context("Device disconnected")?
+        };
+        session.tx.try_send(Frame::Control(Control::PairReject {
+            session: session.id.clone(),
+        }))?;
+        for h in lock(&session.abort).drain(..) {
+            h.abort();
+        }
+        self.disconnect_session(&session.id);
+        Ok(())
+    }
+    pub fn unpair(&self, peer: &str) -> Result<()> {
+        let (session, persisted) = {
+            let mut s = lock(&self.state);
+            s.trusted.remove(peer);
+            if let Some(p) = s.snapshot.peers.iter_mut().find(|p| p.id == peer) {
+                p.paired = false;
+            }
+            (s.sessions.get(peer).cloned(), self.save_trust(&s))
+        };
+        if let Some(session) = session {
+            session.authorized.store(false, Ordering::SeqCst);
+            let _ = session.tx.try_send(Frame::Control(Control::Unpair));
+            for h in lock(&session.abort).drain(..) {
+                h.abort();
+            }
+            self.disconnect_session(&session.id);
+        }
+        persisted
+    }
+    pub fn rename_local(&self, name: &str) -> Result<()> {
+        ensure!(
+            valid_label(name),
+            "Use a device name between 1 and 80 characters"
+        );
+        security::atomic_write(&self.config.storage_dir.join("name.txt"), name.as_bytes())?;
+        lock(&self.state).snapshot.local_device.name = name.into();
+        if let Some(daemon) = lock(&self.mdns).as_ref() {
+            let local = self.snapshot().local_device;
+            let properties = [
+                ("id", local.id.as_str()),
+                ("name", local.name.as_str()),
+                ("platform", local.platform.as_str()),
+                ("version", "1"),
+            ];
+            let service = mdns_sd::ServiceInfo::new(
+                SERVICE_TYPE,
+                &format!("OneConnect-{}", &local.id[..12]),
+                &format!("oneconnect-{}.local.", &local.id[..12]),
+                "",
+                local.port,
+                &properties[..],
+            )?;
+            daemon.register(service.enable_addr_auto())?;
+        }
+        Ok(())
+    }
+    pub fn send_text(&self, peer: &str, text: &str, kind: &str) -> Result<String> {
+        ensure!(
+            !text.is_empty() && text.len() <= protocol::MAX_TEXT,
+            "Text must contain 1–32768 bytes"
+        );
+        ensure!(
+            ["text", "clipboard", "link"].contains(&kind),
+            "Unsupported message kind"
+        );
+        let s = self.authorized_session(peer)?;
+        let id = uuid::Uuid::new_v4().to_string();
+        let control = Control::Text {
+            id: id.clone(),
+            text: text.into(),
+            kind: kind.into(),
+        };
+        ensure!(
+            serde_json::to_vec(&control)?.len() < protocol::CHUNK_SIZE,
+            "Text is too large after encoding"
+        );
+        s.tx.try_send(Frame::Control(control))
+            .context("Device is busy or disconnected")?;
+        Ok(id)
+    }
+    pub fn send_file(self: &Arc<Self>, peer: &str, path: &Path) -> Result<String> {
+        let session = self.authorized_session(peer)?;
+        let metadata = std::fs::metadata(path).context("Read selected file")?;
+        ensure!(metadata.is_file(), "Select a regular file");
+        ensure!(
+            metadata.len() <= protocol::MAX_FILE_SIZE,
+            "File exceeds the 10 GiB transfer limit"
+        );
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .context("File name must be valid Unicode")?
+            .to_string();
+        protocol::validate_file_name(&name)?;
+        let id = uuid::Uuid::new_v4();
+        let id_text = id.to_string();
+        self.add_transfer(Transfer {
+            id: id_text.clone(),
+            peer_id: peer.into(),
+            file_name: name.clone(),
+            total_bytes: metadata.len(),
+            transferred_bytes: 0,
+            direction: "send".into(),
+            status: "hashing".into(),
+            error: None,
+        })?;
+        let e = self.clone();
+        let path = path.to_path_buf();
+        let peer = peer.to_string();
+        let task = self.runtime.spawn(async move {
+            let sender = session.tx.clone();
+            if let Err(err) = e
+                .send_file_async(&peer, session, id, &path, &name, metadata.len())
+                .await
+            {
+                e.update_transfer(&id.to_string(), "failed", None, Some(err.to_string()));
+                let _ = sender
+                    .send(Frame::Control(Control::Cancel { id: id.to_string() }))
+                    .await;
+            }
+        });
+        self.track_task(task.abort_handle());
+        Ok(id_text)
+    }
+    pub fn cancel_transfer(&self, id: &str) -> Result<()> {
+        let peer = {
+            let mut s = lock(&self.state);
+            let t = s
+                .snapshot
+                .transfers
+                .iter_mut()
+                .find(|t| t.id == id)
+                .context("Transfer not found")?;
+            ensure!(
+                !["complete", "failed", "cancelled"].contains(&t.status.as_str()),
+                "Transfer already finished"
+            );
+            t.status = "cancelled".into();
+            t.peer_id.clone()
+        };
+        if let Some(s) = lock(&self.state).sessions.get(&peer) {
+            let _ =
+                s.tx.try_send(Frame::Control(Control::Cancel { id: id.into() }));
+        }
+        Ok(())
+    }
+    pub fn stop(&self) {
+        if self.stopped.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        if let Some(m) = lock(&self.mdns).take() {
+            let _ = m.shutdown();
+        }
+        for session in lock(&self.state).sessions.values() {
+            for h in lock(&session.abort).drain(..) {
+                h.abort();
+            }
+        }
+        for h in lock(&self.tasks).drain(..) {
+            h.abort();
+        }
+        let mut state = lock(&self.state);
+        state.sessions.clear();
+        state.snapshot.discovery_running = false;
+        state.snapshot.pairing_requests.clear();
+        for p in &mut state.snapshot.peers {
+            p.online = false;
+        }
+        for t in &mut state.snapshot.transfers {
+            if !["complete", "failed", "cancelled"].contains(&t.status.as_str()) {
+                t.status = "failed".into();
+                t.error = Some("OneConnect stopped".into());
+            }
+        }
+    }
+    fn authorized_session(&self, peer: &str) -> Result<Arc<Session>> {
+        let state = lock(&self.state);
+        let s = state.sessions.get(peer).context("Device is offline")?;
+        ensure!(
+            state.trusted.contains_key(peer) && s.authorized.load(Ordering::SeqCst),
+            "Pair this device and verify the code on both screens first"
+        );
+        Ok(s.clone())
+    }
+    fn save_trust(&self, state: &State) -> Result<()> {
+        self.save_trust_map(&state.trusted)
+    }
+    fn save_trust_map(&self, trusted: &BTreeMap<String, Peer>) -> Result<()> {
+        security::atomic_write(
+            &self.config.storage_dir.join("trusted.json"),
+            &serde_json::to_vec(trusted)?,
+        )
+    }
+    fn complete_pairing(&self, peer: &str, session: &Session) -> Result<()> {
+        if !session.local_approved.load(Ordering::SeqCst)
+            || !session.remote_approved.load(Ordering::SeqCst)
+        {
+            return Ok(());
+        }
+        let mut state = lock(&self.state);
+        let p = state
+            .snapshot
+            .peers
+            .iter()
+            .find(|p| p.id == peer)
+            .context("Device disconnected")?;
+        let mut p = p.clone();
+        p.paired = true;
+        let mut trusted = state.trusted.clone();
+        trusted.insert(peer.into(), p);
+        self.save_trust_map(&trusted)?;
+        state.trusted = trusted;
+        if let Some(p) = state.snapshot.peers.iter_mut().find(|p| p.id == peer) {
+            p.paired = true;
+        }
+        state
+            .snapshot
+            .pairing_requests
+            .retain(|r| r.peer_id != peer);
+        session.authorized.store(true, Ordering::SeqCst);
+        Ok(())
+    }
+    fn add_transfer(&self, t: Transfer) -> Result<()> {
+        let mut s = lock(&self.state);
+        ensure!(
+            !s.snapshot
+                .transfers
+                .iter()
+                .any(|existing| existing.id == t.id),
+            "Transfer identifier already exists"
+        );
+        ensure!(
+            s.snapshot
+                .transfers
+                .iter()
+                .filter(
+                    |t| ["hashing", "queued", "sending", "receiving"].contains(&t.status.as_str())
+                )
+                .count()
+                < 16,
+            "Too many active transfers"
+        );
+        if s.snapshot.transfers.len() >= HISTORY_LIMIT {
+            if let Some(i) = s
+                .snapshot
+                .transfers
+                .iter()
+                .position(|t| ["complete", "failed", "cancelled"].contains(&t.status.as_str()))
+            {
+                s.snapshot.transfers.remove(i);
+            }
+        }
+        s.snapshot.transfers.push(t);
+        Ok(())
+    }
+    fn track_task(&self, handle: AbortHandle) {
+        let mut tasks = lock(&self.tasks);
+        tasks.retain(|t| !t.is_finished());
+        tasks.push(handle);
+    }
+    fn update_transfer(&self, id: &str, status: &str, bytes: Option<u64>, error: Option<String>) {
+        if let Some(t) = lock(&self.state)
+            .snapshot
+            .transfers
+            .iter_mut()
+            .find(|t| t.id == id)
+        {
+            if t.status == "cancelled" {
+                return;
+            }
+            t.status = status.into();
+            if let Some(b) = bytes {
+                t.transferred_bytes = b;
+            }
+            t.error = error;
+        }
+    }
+    fn transfer_status(&self, id: &str) -> String {
+        lock(&self.state)
+            .snapshot
+            .transfers
+            .iter()
+            .find(|t| t.id == id)
+            .map(|t| t.status.clone())
+            .unwrap_or_else(|| "cancelled".into())
+    }
+    fn disconnect_session(&self, id: &str) {
+        let mut s = lock(&self.state);
+        let peer = s
+            .sessions
+            .iter()
+            .find(|(_, v)| v.id == id)
+            .map(|(p, _)| p.clone());
+        if let Some(peer) = peer {
+            s.sessions.remove(&peer);
+            s.snapshot.pairing_requests.retain(|r| r.peer_id != peer);
+            if let Some(p) = s.snapshot.peers.iter_mut().find(|p| p.id == peer) {
+                p.online = false;
+            }
+            for t in &mut s.snapshot.transfers {
+                if t.peer_id == peer
+                    && !["complete", "failed", "cancelled"].contains(&t.status.as_str())
+                {
+                    t.status = "failed".into();
+                    t.error = Some("Device disconnected".into());
+                }
+            }
+        }
+    }
+}
+
+struct Incoming {
+    file: tokio::fs::File,
+    temp: PathBuf,
+    name: String,
+    size: u64,
+    bytes: u64,
+    expected_hash: String,
+    hasher: Sha256,
+}
+impl Drop for Incoming {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.temp);
+    }
+}
+impl Engine {
+    async fn run_session(
+        self: Arc<Self>,
+        mut stream: TlsStream<TcpStream>,
+        address: SocketAddr,
+    ) -> Result<()> {
+        let (cert, exporter) = match &stream {
+            TlsStream::Client(s) => (
+                s.get_ref()
+                    .1
+                    .peer_certificates()
+                    .and_then(|v| v.first())
+                    .context("Missing peer certificate")?
+                    .to_vec(),
+                s.get_ref().1.export_keying_material(
+                    [0u8; 32],
+                    b"EXPORTER-OneConnect-Pair-v1",
+                    None,
+                )?,
+            ),
+            TlsStream::Server(s) => (
+                s.get_ref()
+                    .1
+                    .peer_certificates()
+                    .and_then(|v| v.first())
+                    .context("Missing peer certificate")?
+                    .to_vec(),
+                s.get_ref().1.export_keying_material(
+                    [0u8; 32],
+                    b"EXPORTER-OneConnect-Pair-v1",
+                    None,
+                )?,
+            ),
+        };
+        let peer_id = fingerprint(&cert);
+        ensure!(
+            peer_id != self.identity.id,
+            "Cannot connect a device to itself"
+        );
+        let local = self.snapshot().local_device;
+        let trusted = lock(&self.state).trusted.contains_key(&peer_id);
+        protocol::write_frame(
+            &mut stream,
+            Frame::Control(Control::Hello {
+                version: protocol::VERSION,
+                id: local.id.clone(),
+                name: local.name,
+                platform: local.platform,
+                port: local.port,
+                paired: trusted,
+            }),
+        )
+        .await?;
+        let hello =
+            tokio::time::timeout(Duration::from_secs(10), protocol::read_frame(&mut stream))
+                .await??;
+        let Frame::Control(Control::Hello {
+            version,
+            id,
+            name,
+            platform,
+            port,
+            paired,
+        }) = hello
+        else {
+            bail!("Expected device identity");
+        };
+        ensure!(version == protocol::VERSION, "Unsupported protocol version");
+        ensure!(
+            id == peer_id,
+            "Device identity does not match its certificate"
+        );
+        ensure!(
+            valid_label(&name) && valid_label(&platform) && port != 0,
+            "Invalid device identity"
+        );
+        let session_id = hex::encode(exporter);
+        let mut transcript = Sha256::new();
+        transcript.update(b"oneconnect-pair-v1");
+        let mut ids = [local.id.as_str(), peer_id.as_str()];
+        ids.sort_unstable();
+        for id in ids {
+            transcript.update(id.as_bytes());
+        }
+        transcript.update(exporter);
+        let hash = transcript.finalize();
+        let code = u64::from_be_bytes(hash[..8].try_into()?) % 10_000_000_000;
+        let code = format!("{:05} {:05}", code / 100_000, code % 100_000);
+        let (tx, mut rx) = mpsc::channel(32);
+        let session = Arc::new(Session {
+            id: session_id.clone(),
+            tx,
+            authorized: AtomicBool::new(trusted && paired),
+            local_approved: AtomicBool::new(false),
+            remote_approved: AtomicBool::new(false),
+            abort: Mutex::new(vec![]),
+        });
+        {
+            let mut state = lock(&self.state);
+            ensure!(state.sessions.len() < 16, "Too many device sessions");
+            ensure!(
+                !state.sessions.contains_key(&peer_id),
+                "Device already connected"
+            );
+            if trusted && !paired {
+                state.trusted.remove(&peer_id);
+                self.save_trust(&state)?;
+            }
+            let peer = Peer {
+                id: peer_id.clone(),
+                name: name.clone(),
+                platform,
+                address: SocketAddr::new(address.ip(), port).to_string(),
+                paired: trusted && paired,
+                online: true,
+                last_seen: now(),
+            };
+            if let Some(p) = state.snapshot.peers.iter_mut().find(|p| p.id == peer_id) {
+                *p = peer;
+            } else {
+                ensure!(
+                    state.snapshot.peers.len() < 256,
+                    "Too many discovered devices"
+                );
+                state.snapshot.peers.push(peer);
+            }
+            if !session.authorized.load(Ordering::SeqCst) {
+                state.snapshot.pairing_requests.push(PairingRequest {
+                    id: session_id.clone(),
+                    peer_id: peer_id.clone(),
+                    peer_name: name,
+                    verification_code: code,
+                    approved_locally: false,
+                });
+            }
+            state.sessions.insert(peer_id.clone(), session.clone());
+        }
+        let (read, mut write) = tokio::io::split(stream);
+        let writer = tokio::spawn(async move {
+            while let Some(frame) = rx.recv().await {
+                if protocol::write_frame(&mut write, frame).await.is_err() {
+                    break;
+                }
+            }
+        });
+        let ping_tx = session.tx.clone();
+        let heartbeat = tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(25)).await;
+                if ping_tx.send(Frame::Control(Control::Ping)).await.is_err() {
+                    break;
+                }
+            }
+        });
+        let e = self.clone();
+        let p = peer_id.clone();
+        let s = session.clone();
+        let reader = tokio::spawn(async move { e.read_session(read, &p, s).await });
+        lock(&session.abort).extend([
+            reader.abort_handle(),
+            writer.abort_handle(),
+            heartbeat.abort_handle(),
+        ]);
+        let outcome = reader.await;
+        writer.abort();
+        heartbeat.abort();
+        self.disconnect_session(&session_id);
+        outcome.context("Device session ended")?
+    }
+    async fn read_session<R: tokio::io::AsyncRead + Unpin>(
+        &self,
+        mut read: R,
+        peer: &str,
+        session: Arc<Session>,
+    ) -> Result<()> {
+        let started = now();
+        let mut incoming: HashMap<String, Incoming> = HashMap::new();
+        let mut seen = HashSet::new();
+        loop {
+            ensure!(!self.stopped.load(Ordering::SeqCst), "OneConnect stopped");
+            ensure!(
+                session.authorized.load(Ordering::SeqCst) || now().saturating_sub(started) < 120,
+                "Pairing expired"
+            );
+            let frame =
+                tokio::time::timeout(Duration::from_secs(75), protocol::read_frame(&mut read))
+                    .await
+                    .context("Device timed out")??;
+            if let Some(p) = lock(&self.state)
+                .snapshot
+                .peers
+                .iter_mut()
+                .find(|p| p.id == peer)
+            {
+                p.last_seen = now();
+            }
+            match frame {
+                Frame::Control(Control::Ping) => {
+                    session.tx.send(Frame::Control(Control::Pong)).await?;
+                }
+                Frame::Control(Control::Pong) => {}
+                Frame::Control(Control::PairApprove { session: id }) => {
+                    ensure!(id == session.id, "Stale pairing approval");
+                    ensure!(
+                        !session.authorized.load(Ordering::SeqCst),
+                        "Unexpected pairing approval"
+                    );
+                    session.remote_approved.store(true, Ordering::SeqCst);
+                    self.complete_pairing(peer, &session)?;
+                }
+                Frame::Control(Control::PairReject { session: id }) => {
+                    ensure!(id == session.id, "Stale pairing rejection");
+                    bail!("Pairing rejected");
+                }
+                Frame::Control(Control::Unpair) => {
+                    let mut s = lock(&self.state);
+                    s.trusted.remove(peer);
+                    if let Some(p) = s.snapshot.peers.iter_mut().find(|p| p.id == peer) {
+                        p.paired = false;
+                    }
+                    self.save_trust(&s)?;
+                    session.authorized.store(false, Ordering::SeqCst);
+                    bail!("Device removed pairing");
+                }
+                Frame::Control(Control::Hello { .. }) => bail!("Repeated identity message"),
+                frame => {
+                    ensure!(
+                        session.authorized.load(Ordering::SeqCst)
+                            && lock(&self.state).trusted.contains_key(peer),
+                        "Unpaired device attempted a protected action"
+                    );
+                    match frame {
+                        Frame::Control(Control::Text { id, text, kind }) => {
+                            uuid::Uuid::parse_str(&id)?;
+                            ensure!(
+                                seen.len() < 4096 && seen.insert(id.clone()),
+                                "Repeated message identifier"
+                            );
+                            ensure!(
+                                !text.is_empty()
+                                    && text.len() <= protocol::MAX_TEXT
+                                    && ["text", "clipboard", "link"].contains(&kind.as_str()),
+                                "Invalid shared text"
+                            );
+                            let mut s = lock(&self.state);
+                            while !s.snapshot.messages.is_empty()
+                                && (s.snapshot.messages.len() >= HISTORY_LIMIT
+                                    || s.snapshot
+                                        .messages
+                                        .iter()
+                                        .map(|m| m.text.len())
+                                        .sum::<usize>()
+                                        + text.len()
+                                        > 256 * 1024)
+                            {
+                                s.snapshot.messages.remove(0);
+                            }
+                            s.snapshot.messages.push(Message {
+                                id,
+                                peer_id: peer.into(),
+                                text,
+                                kind,
+                                received_at: now(),
+                            });
+                        }
+                        Frame::Control(Control::FileOffer {
+                            id,
+                            name,
+                            size,
+                            sha256,
+                        }) => {
+                            uuid::Uuid::parse_str(&id)?;
+                            ensure!(
+                                seen.len() < 4096 && seen.insert(id.clone()),
+                                "Repeated transfer identifier"
+                            );
+                            protocol::validate_file_name(&name)?;
+                            ensure!(
+                                size <= protocol::MAX_FILE_SIZE
+                                    && sha256.len() == 64
+                                    && hex::decode(&sha256)?.len() == 32,
+                                "Invalid file manifest"
+                            );
+                            ensure!(incoming.len() < 4, "Too many incoming files");
+                            ensure!(
+                                lock(&self.state)
+                                    .snapshot
+                                    .transfers
+                                    .iter()
+                                    .filter(|t| ["hashing", "queued", "sending", "receiving"]
+                                        .contains(&t.status.as_str()))
+                                    .count()
+                                    < 16,
+                                "Too many active transfers"
+                            );
+                            let temp = self
+                                .config
+                                .receive_dir
+                                .join(format!(".oneconnect-{}.part", uuid::Uuid::new_v4()));
+                            let file = tokio::fs::OpenOptions::new()
+                                .write(true)
+                                .create_new(true)
+                                .open(&temp)
+                                .await?;
+                            let pending = Incoming {
+                                file,
+                                temp,
+                                name: name.clone(),
+                                size,
+                                bytes: 0,
+                                expected_hash: sha256,
+                                hasher: Sha256::new(),
+                            };
+                            self.add_transfer(Transfer {
+                                id: id.clone(),
+                                peer_id: peer.into(),
+                                file_name: name.clone(),
+                                total_bytes: size,
+                                transferred_bytes: 0,
+                                direction: "receive".into(),
+                                status: "receiving".into(),
+                                error: None,
+                            })?;
+                            incoming.insert(id.clone(), pending);
+                            session
+                                .tx
+                                .send(Frame::Control(Control::FileAccept { id }))
+                                .await?;
+                        }
+                        Frame::Control(Control::FileAccept { id }) => {
+                            let s = lock(&self.state);
+                            ensure!(
+                                s.snapshot.transfers.iter().any(|t| t.id == id
+                                    && t.peer_id == peer
+                                    && t.direction == "send"
+                                    && t.status == "queued"),
+                                "Unexpected file acceptance"
+                            );
+                            drop(s);
+                            self.update_transfer(&id, "sending", None, None);
+                        }
+                        Frame::Chunk { id, data } => {
+                            let id = id.to_string();
+                            if self.transfer_status(&id) == "cancelled" {
+                                incoming.remove(&id);
+                                continue;
+                            }
+                            let file = incoming
+                                .get_mut(&id)
+                                .context("Chunk has no accepted file")?;
+                            ensure!(
+                                !data.is_empty()
+                                    && data.len() <= protocol::CHUNK_SIZE
+                                    && file.bytes + data.len() as u64 <= file.size,
+                                "Invalid file chunk size"
+                            );
+                            file.file.write_all(&data).await?;
+                            file.hasher.update(&data);
+                            file.bytes += data.len() as u64;
+                            self.update_transfer(&id, "receiving", Some(file.bytes), None);
+                        }
+                        Frame::Control(Control::FileEnd { id }) => {
+                            if self.transfer_status(&id) == "cancelled" {
+                                incoming.remove(&id);
+                                continue;
+                            }
+                            let mut file =
+                                incoming.remove(&id).context("Unexpected file completion")?;
+                            let valid = file.bytes == file.size
+                                && hex::encode(file.hasher.clone().finalize())
+                                    == file.expected_hash;
+                            if valid {
+                                file.file.flush().await?;
+                                file.file.sync_all().await?;
+                                let name = self.publish_file(&file.temp, &file.name).await?;
+                                self.update_transfer(&id, "complete", Some(file.bytes), None);
+                                if let Some(t) = lock(&self.state)
+                                    .snapshot
+                                    .transfers
+                                    .iter_mut()
+                                    .find(|t| t.id == id)
+                                {
+                                    t.file_name = name;
+                                }
+                            } else {
+                                self.update_transfer(
+                                    &id,
+                                    "failed",
+                                    None,
+                                    Some("File integrity check failed".into()),
+                                );
+                            }
+                            session
+                                .tx
+                                .send(Frame::Control(Control::FileResult {
+                                    id,
+                                    ok: valid,
+                                    error: if valid {
+                                        None
+                                    } else {
+                                        Some("File integrity check failed".into())
+                                    },
+                                }))
+                                .await?;
+                        }
+                        Frame::Control(Control::FileResult { id, ok, error }) => {
+                            let s = lock(&self.state);
+                            ensure!(
+                                s.snapshot.transfers.iter().any(|t| t.id == id
+                                    && t.peer_id == peer
+                                    && t.direction == "send"
+                                    && ["sending", "cancelled"].contains(&t.status.as_str())),
+                                "Unexpected file result"
+                            );
+                            drop(s);
+                            let error = error.map(|_| {
+                                "Receiving device could not verify or save the file".into()
+                            });
+                            self.update_transfer(
+                                &id,
+                                if ok { "complete" } else { "failed" },
+                                None,
+                                error,
+                            );
+                        }
+                        Frame::Control(Control::Cancel { id }) => {
+                            incoming.remove(&id);
+                            if let Some(t) =
+                                lock(&self.state).snapshot.transfers.iter_mut().find(|t| {
+                                    t.id == id
+                                        && t.peer_id == peer
+                                        && ["hashing", "queued", "sending", "receiving"]
+                                            .contains(&t.status.as_str())
+                                })
+                            {
+                                t.status = "cancelled".into();
+                            }
+                        }
+                        _ => bail!("Unexpected protocol message"),
+                    }
+                }
+            }
+        }
+    }
+    async fn publish_file(&self, temp: &Path, name: &str) -> Result<String> {
+        // A hard link publishes the verified file atomically without overwriting
+        // an existing file. Both locations are in the same receive directory.
+        let source = Path::new(name);
+        let stem = source
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("file");
+        let extension = source.extension().and_then(|s| s.to_str());
+        for i in 0..1000 {
+            let name = if i == 0 {
+                name.to_string()
+            } else {
+                match extension {
+                    Some(ext) => format!("{stem} ({i}).{ext}"),
+                    None => format!("{stem} ({i})"),
+                }
+            };
+            let path = self.config.receive_dir.join(&name);
+            match tokio::fs::hard_link(temp, path).await {
+                Ok(()) => {
+                    return Ok(name);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e).context("Publish received file"),
+            }
+        }
+        bail!("Too many files with this name")
+    }
+    async fn send_file_async(
+        &self,
+        peer: &str,
+        session: Arc<Session>,
+        id: uuid::Uuid,
+        path: &Path,
+        name: &str,
+        size: u64,
+    ) -> Result<()> {
+        let id_text = id.to_string();
+        let mut file = tokio::fs::File::open(path).await?;
+        let mut hasher = Sha256::new();
+        let mut buffer = vec![0; protocol::CHUNK_SIZE];
+        loop {
+            ensure!(
+                self.transfer_status(&id_text) != "cancelled",
+                "Transfer cancelled"
+            );
+            let n = file.read(&mut buffer).await?;
+            if n == 0 {
+                break;
+            }
+            hasher.update(&buffer[..n]);
+        }
+        let hash = hex::encode(hasher.finalize());
+        self.authorized_session(peer)?;
+        self.update_transfer(&id_text, "queued", None, None);
+        session
+            .tx
+            .send(Frame::Control(Control::FileOffer {
+                id: id_text.clone(),
+                name: name.into(),
+                size,
+                sha256: hash,
+            }))
+            .await?;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+        while self.transfer_status(&id_text) == "queued" {
+            ensure!(
+                tokio::time::Instant::now() < deadline,
+                "Receiving device did not accept this file"
+            );
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+        ensure!(
+            self.transfer_status(&id_text) == "sending",
+            "Transfer stopped"
+        );
+        file = tokio::fs::File::open(path).await?;
+        let mut sent = 0;
+        loop {
+            ensure!(
+                self.transfer_status(&id_text) == "sending",
+                "Transfer stopped"
+            );
+            self.authorized_session(peer)?;
+            let n = file.read(&mut buffer).await?;
+            if n == 0 {
+                break;
+            }
+            sent += n as u64;
+            ensure!(sent <= size, "Selected file changed during transfer");
+            session
+                .tx
+                .send(Frame::Chunk {
+                    id,
+                    data: buffer[..n].to_vec(),
+                })
+                .await?;
+            self.update_transfer(&id_text, "sending", Some(sent), None);
+        }
+        ensure!(sent == size, "Selected file changed during transfer");
+        session
+            .tx
+            .send(Frame::Control(Control::FileEnd {
+                id: id_text.clone(),
+            }))
+            .await?;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+        while self.transfer_status(&id_text) == "sending" {
+            ensure!(
+                tokio::time::Instant::now() < deadline,
+                "Receiving device did not confirm this file"
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        Ok(())
+    }
+    fn start_discovery(self: &Arc<Self>) {
+        // A loopback-only listener is a diagnostic peer, never a LAN service.
+        if self
+            .config
+            .bind_address
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
+        {
+            return;
+        }
+        let Ok(daemon) = mdns_sd::ServiceDaemon::new() else {
+            return;
+        };
+        let local = self.snapshot().local_device;
+        let properties = [
+            ("id", local.id.as_str()),
+            ("name", local.name.as_str()),
+            ("platform", local.platform.as_str()),
+            ("version", "1"),
+        ];
+        let Ok(service) = mdns_sd::ServiceInfo::new(
+            SERVICE_TYPE,
+            &format!("OneConnect-{}", &local.id[..12]),
+            &format!("oneconnect-{}.local.", &local.id[..12]),
+            "",
+            local.port,
+            &properties[..],
+        ) else {
+            let _ = daemon.shutdown();
+            return;
+        };
+        if daemon.register(service.enable_addr_auto()).is_err() {
+            let _ = daemon.shutdown();
+            return;
+        }
+        let Ok(receiver) = daemon.browse(SERVICE_TYPE) else {
+            let _ = daemon.shutdown();
+            return;
+        };
+        lock(&self.state).snapshot.discovery_running = true;
+        *lock(&self.mdns) = Some(daemon);
+        let weak = Arc::downgrade(self);
+        let task = self.runtime.spawn(async move {
+            loop {
+                let Ok(event) = receiver.recv_async().await else {
+                    break;
+                };
+                let Some(e) = weak.upgrade() else {
+                    break;
+                };
+                if e.stopped.load(Ordering::SeqCst) {
+                    break;
+                }
+                if let mdns_sd::ServiceEvent::ServiceResolved(info) = event {
+                    let Some(id) = info.get_property_val_str("id") else {
+                        continue;
+                    };
+                    if id == e.identity.id || id.len() != 64 || hex::decode(id).is_err() {
+                        continue;
+                    }
+                    let name = info.get_property_val_str("name").unwrap_or("Nearby device");
+                    let platform = info.get_property_val_str("platform").unwrap_or("unknown");
+                    if !valid_label(name) || !valid_label(platform) {
+                        continue;
+                    }
+                    let Some(ip) = info
+                        .get_addresses()
+                        .iter()
+                        .find(|ip| ip.is_ipv4())
+                        .or_else(|| info.get_addresses().iter().next())
+                    else {
+                        continue;
+                    };
+                    let address = SocketAddr::new(ip.to_ip_addr(), info.get_port()).to_string();
+                    let mut state = lock(&e.state);
+                    if let Some(p) = state.snapshot.peers.iter_mut().find(|p| p.id == id) {
+                        if !p.online {
+                            p.address = address;
+                            p.last_seen = now();
+                        }
+                    } else if state.snapshot.peers.len() < 256 {
+                        state.snapshot.peers.push(Peer {
+                            id: id.into(),
+                            name: name.into(),
+                            platform: platform.into(),
+                            address,
+                            paired: false,
+                            online: false,
+                            last_seen: now(),
+                        });
+                    }
+                }
+            }
+        });
+        self.track_task(task.abort_handle());
+    }
+    fn start_reconnect(self: &Arc<Self>) {
+        let weak = Arc::downgrade(self);
+        let in_flight = Arc::new(Mutex::new(HashSet::<String>::new()));
+        let task = self.runtime.spawn(async move {
+            let mut interval = tokio::time::interval(Duration::from_secs(5));
+            interval.tick().await;
+            loop {
+                interval.tick().await;
+                let Some(engine) = weak.upgrade() else {
+                    break;
+                };
+                if engine.stopped.load(Ordering::SeqCst) {
+                    break;
+                }
+                let candidates = {
+                    let state = lock(&engine.state);
+                    state
+                        .snapshot
+                        .peers
+                        .iter()
+                        .filter(|p| {
+                            !p.online
+                                && state.trusted.contains_key(&p.id)
+                                && engine.identity.id < p.id
+                        })
+                        .filter_map(|p| {
+                            p.address
+                                .parse::<SocketAddr>()
+                                .ok()
+                                .map(|address| (p.id.clone(), address))
+                        })
+                        .collect::<Vec<_>>()
+                };
+                for (peer, address) in candidates {
+                    {
+                        let mut pending = lock(&in_flight);
+                        if pending.len() >= 4 {
+                            break;
+                        }
+                        if !pending.insert(peer.clone()) {
+                            continue;
+                        }
+                    }
+                    let e = engine.clone();
+                    let pending = in_flight.clone();
+                    let runtime = engine.runtime.clone();
+                    let task = runtime.spawn(async move {
+                        if e.clone()
+                            .connect_async(address, Some(peer.clone()))
+                            .await
+                            .is_ok()
+                        {
+                            let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+                            loop {
+                                if lock(&e.state).sessions.contains_key(&peer)
+                                    || tokio::time::Instant::now() >= deadline
+                                {
+                                    break;
+                                }
+                                tokio::time::sleep(Duration::from_millis(50)).await;
+                            }
+                        }
+                        lock(&pending).remove(&peer);
+                    });
+                    engine.track_task(task.abort_handle());
+                }
+            }
+        });
+        self.track_task(task.abort_handle());
+    }
+}

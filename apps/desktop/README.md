@@ -1,0 +1,27 @@
+# OneConnect desktop
+
+Tauri 2 hosts a local React/TypeScript interface. An independent Rust background service performs discovery, authenticated pairing, file streaming and text sharing. Closing the window leaves that service running.
+
+## Run
+
+From this directory, run `npm ci`, then `npm run native:dev`. Use the repository's pinned Rust 1.99.0 toolchain, Node 24 and the platform's Tauri prerequisites. The native command builds and packages the daemon automatically. `npm run dev` runs the browser interface for design work; it deliberately shows an unavailable native service and cannot pair devices or access the clipboard.
+
+Run `npm test` and `npm run build` for frontend checks. `npm run native:build` creates installers for the current platform. Windows uses WebView2 and MSVC; Linux requires WebKitGTK 4.1, GTK 3 and the documented Tauri build dependencies. Apple is outside the supported build matrix.
+
+## Current behaviour
+
+- Native discovery and a direct address fallback, including existing Tailscale endpoints.
+- Pairing requires comparing the code and approving on both devices.
+- Native file picker; streaming and cancellation happen outside the webview.
+- Explicit text/URL sends, explicit clipboard read/send, and explicit copy of received content.
+- Real connection, transfer and inbox state. Browser previews never invent online devices.
+- Light/dark themes, keyboard shortcuts, native modal focus management, reduced motion and contrast preferences.
+- Gallery browsing is labelled as in development. No account, hosted relay, automatic clipboard reads, notifications or remote-control features are claimed in this build.
+
+The webview has no arbitrary shell or filesystem command. Daemon actions are typed and allowlisted. Only the native picker supplies a file path. Same-user named-pipe/Unix-socket IPC is handled by `oneconnect-daemon`. Packaged assets are local and the CSP denies remote content.
+
+Installers include the repository's GPL 3 license. The embedded assets include the Manrope font's OFL license and Lucide's ISC license under `public/licenses`. Production builds load their connection service from the installed application resources; only debug builds can fall back to a development checkout.
+
+Windows upgrades and uninstallations use Restart Manager to stop the UI and background service at their exact installed paths before changing files. Development daemons and other installation directories are outside that check.
+
+The connection service stores data in Tauri's per-user application config directory (`org.oneconnect.app`). Files arrive in the user's `Downloads/OneConnect` directory. UI theme preferences contain no shared content. Text and clipboard content appears in the current service session's inbox; retention is defined by the engine implementation.

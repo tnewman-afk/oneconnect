@@ -1,0 +1,13 @@
+{
+  "name": "oneconnect",
+  "version": "0.1.0",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "scripts": {
+    "desktop:dev": "npm --prefix apps/desktop run native:dev",
+    "desktop:build": "npm --prefix apps/desktop run native:build",
+    "desktop:preview": "npm --prefix apps/desktop run dev",
+    "desktop:test": "npm --prefix apps/desktop test",
+    "check": "npm --prefix apps/desktop run build && npm --prefix apps/desktop test"
+  }
+}
