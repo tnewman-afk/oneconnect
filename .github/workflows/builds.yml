@@ -77,6 +77,12 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: gradle
+      - name: Install pinned Android command-line tools and packages
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools emulator platforms;android-36 build-tools;36.0.0 ndk;28.2.13676358'
+          log-accepted-android-sdk-licenses: false
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -85,16 +91,9 @@ jobs:
             target
           key: android-native-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
           restore-keys: android-native-
-      - name: Install pinned Rust and Android SDK
+      - name: Install pinned Rust for Android
         run: |
           rustup toolchain install 1.99.0 --profile minimal --target aarch64-linux-android --target x86_64-linux-android
-          if [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/android" ]; then
-            "$ANDROID_HOME/cmdline-tools/latest/bin/android" sdk install platforms/android-36
-            "$ANDROID_HOME/cmdline-tools/latest/bin/android" sdk install build-tools/36.0.0
-            "$ANDROID_HOME/cmdline-tools/latest/bin/android" sdk install ndk/28.2.13676358
-          else
-            sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
-          fi
       - name: Build shared Rust for both Android architectures
         run: bash scripts/build-android-native.sh
       - name: Build and verify Android app
