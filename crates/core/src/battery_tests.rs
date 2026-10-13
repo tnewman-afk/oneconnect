@@ -20,6 +20,7 @@ fn fixture() -> (State, Arc<Session>) {
     let (tx, _) = mpsc::channel(32);
     let session = Arc::new(Session {
         id: "session".into(),
+        pairing_deadline: Instant::now() + PAIRING_TIMEOUT,
         tx,
         authorized: AtomicBool::new(true),
         local_approved: AtomicBool::new(true),

@@ -47,6 +47,7 @@ const BATTERY_UPDATE_INTERVAL: Duration = Duration::from_secs(2);
 const BATTERY_FRESHNESS: Duration = Duration::from_secs(120);
 const LOCAL_BATTERY_FRESHNESS: Duration = Duration::from_secs(90);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+const PAIRING_TIMEOUT: Duration = Duration::from_secs(120);
 fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -79,6 +80,8 @@ impl Drop for EngineRuntime {
 
 struct Session {
     id: String,
+    // Runtime-only consent deadline. Wall-clock changes cannot extend it.
+    pairing_deadline: Instant,
     tx: mpsc::Sender<Frame>,
     authorized: AtomicBool,
     local_approved: AtomicBool,
@@ -554,6 +557,10 @@ impl Engine {
         let pairing_request_id = if paired {
             None
         } else {
+            ensure!(
+                Instant::now() < session.pairing_deadline,
+                "Pairing request expired before the connection was ready"
+            );
             Some(
                 state
                     .snapshot
@@ -593,6 +600,10 @@ impl Engine {
                 .filter(|session| session.id == request_id)
                 .context("Device disconnected")?
                 .clone();
+            ensure!(
+                Instant::now() < session.pairing_deadline,
+                "Pairing request expired"
+            );
             if !already_approved {
                 // Reserve before recording consent. A full or closed queue
                 // leaves the request retryable and never claims approval.
@@ -956,6 +967,10 @@ impl Engine {
             return Ok(());
         }
         ensure!(
+            Instant::now() < session.pairing_deadline,
+            "Pairing request expired"
+        );
+        ensure!(
             state
                 .snapshot
                 .pairing_requests
@@ -1219,6 +1234,7 @@ impl Engine {
         let (tx, mut rx) = mpsc::channel(32);
         let session = Arc::new(Session {
             id: session_id.clone(),
+            pairing_deadline: Instant::now() + PAIRING_TIMEOUT,
             tx,
             authorized: AtomicBool::new(false),
             local_approved: AtomicBool::new(false),
@@ -1373,25 +1389,39 @@ impl Engine {
         peer: &str,
         session: Arc<Session>,
     ) -> Result<()> {
-        let started = now();
         let mut incoming: HashMap<String, Incoming> = HashMap::new();
         let mut seen = HashSet::new();
         loop {
             ensure!(!self.stopped.load(Ordering::SeqCst), "OneConnect stopped");
             ensure!(
-                session.authorized.load(Ordering::SeqCst) || now().saturating_sub(started) < 120,
+                session.authorized.load(Ordering::SeqCst)
+                    || Instant::now() < session.pairing_deadline,
                 "Pairing expired"
             );
             // Preserve a partially read frame while reacting to local revocation.
             let pending =
                 tokio::time::timeout(Duration::from_secs(75), protocol::read_frame(&mut read));
             tokio::pin!(pending);
+            let pairing_expiry =
+                tokio::time::sleep_until(tokio::time::Instant::from_std(session.pairing_deadline));
+            tokio::pin!(pairing_expiry);
             let frame = loop {
                 tokio::select! {
                     result=&mut pending=>break result.context("Device timed out")??,
                     _=session.incoming_changed.notified()=>{incoming.retain(|id,_|self.transfer_status(id)!="cancelled");}
+                    _=&mut pairing_expiry, if !session.authorized.load(Ordering::SeqCst)=>{
+                        // Consent may have completed while this read was waiting.
+                        ensure!(session.authorized.load(Ordering::SeqCst), "Pairing expired");
+                    }
                 }
             };
+            // A frame and expiry can become ready together. Check again before
+            // applying any approval or protected operation from that frame.
+            ensure!(
+                session.authorized.load(Ordering::SeqCst)
+                    || Instant::now() < session.pairing_deadline,
+                "Pairing expired"
+            );
             if let Some(p) = lock(&self.state)
                 .snapshot
                 .peers

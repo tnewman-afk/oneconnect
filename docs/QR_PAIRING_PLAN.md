@@ -1,6 +1,6 @@
 # QR pairing implementation gate
 
-Reviewed 13 October 2026. This is the next implementation design, not a shipped feature. Windows/Linux display an invitation; Android scans it. Manual numeric addresses and explicit incoming requests remain available. The shared engine now provides exact connection receipts and session-bound consent as prerequisites.
+Reviewed 13 October 2026. This is the next implementation design, not a shipped feature. Windows/Linux display an invitation; Android scans it. Manual numeric addresses and explicit incoming requests remain available. The shared engine now provides exact connection receipts, session-bound consent and enforced monotonic consent expiry as prerequisites.
 
 ## Enrollment
 
@@ -10,7 +10,7 @@ Keep only one invitation in memory, with a 120-second monotonic deadline. Store 
 
 The scanning client pins the certificate fingerprint before sending its Hello or invitation secret. Add a versioned Hello claim and atomically consume the valid invitation under the engine state lock, binding it to the actual client certificate and TLS-exporter session. Simultaneous claims, replay, replacement, expiry, wrong fingerprints and wrong secrets fail. A failed/rejected/disconnected claim remains consumed. Creating an invitation or possessing its secret never sets either approval flag: compare the existing TLS-bound code and approve on both devices.
 
-A new Hello field requires a deliberate protocol/ALPN version update because current decoding rejects unknown fields. Pairing-consent expiry must also use a monotonic deadline and be checked in approval APIs. No downgrade or network-isolation bypass is implied by scanning.
+A new Hello field requires a deliberate protocol/ALPN version update because current decoding rejects unknown fields. The existing pairing-consent deadline is now monotonic and checked by approval, pending receipt and trust completion APIs, including idle/partial-read expiration. Invitations must use their own monotonic deadline as well. No downgrade or network-isolation bypass is implied by scanning.
 
 ## Native interface
 

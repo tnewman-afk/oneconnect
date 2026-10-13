@@ -413,10 +413,18 @@ fn delayed_pairing_completion_after_replacement_unpair_and_stop_cannot_restore_t
 }
 
 fn queued_pairing(local: &Arc<Engine>) -> (String, Arc<Session>, mpsc::Receiver<Frame>) {
+    queued_pairing_until(local, Instant::now() + PAIRING_TIMEOUT)
+}
+
+fn queued_pairing_until(
+    local: &Arc<Engine>,
+    pairing_deadline: Instant,
+) -> (String, Arc<Session>, mpsc::Receiver<Frame>) {
     let peer_id = "aa".repeat(32);
     let (tx, rx) = mpsc::channel(32);
     let session = Arc::new(Session {
         id: "bb".repeat(32),
+        pairing_deadline,
         tx,
         authorized: AtomicBool::new(false),
         local_approved: AtomicBool::new(false),
@@ -446,6 +454,121 @@ fn queued_pairing(local: &Arc<Engine>) -> (String, Arc<Session>, mpsc::Receiver<
     });
     state.sessions.insert(peer_id.clone(), session.clone());
     (peer_id, session, rx)
+}
+
+#[test]
+fn expired_request_cannot_record_local_approval_or_return_a_pending_receipt() {
+    let root = tempfile::tempdir().unwrap();
+    let local = engine(root.path(), "Local");
+    let (peer_id, session, rx) =
+        queued_pairing_until(&local, Instant::now() - Duration::from_secs(1));
+    assert!(local.approve_pairing(&session.id).is_err());
+    assert!(Engine::connect_receipt(&lock(&local.state), &peer_id, &session.id).is_err());
+    assert!(!session.local_approved.load(Ordering::SeqCst));
+    assert!(!local.snapshot().pairing_requests[0].approved_locally);
+    assert!(rx.is_empty());
+    assert!(lock(&local.state).trusted.is_empty());
+    assert!(!root.path().join("Local/state/trusted.json").exists());
+    local.stop();
+}
+
+#[test]
+fn expiry_rejects_a_retry_after_local_consent_without_authorizing_the_session() {
+    let root = tempfile::tempdir().unwrap();
+    let local = engine(root.path(), "Local");
+    let (_, session, rx) = queued_pairing_until(&local, Instant::now() - Duration::from_secs(1));
+    session.local_approved.store(true, Ordering::SeqCst);
+    session.remote_approved.store(true, Ordering::SeqCst);
+    lock(&local.state).snapshot.pairing_requests[0].approved_locally = true;
+    assert!(local.approve_pairing(&session.id).is_err());
+    assert!(!session.authorized.load(Ordering::SeqCst));
+    assert!(rx.is_empty());
+    assert!(lock(&local.state).trusted.is_empty());
+    assert!(!root.path().join("Local/state/trusted.json").exists());
+    local.stop();
+}
+
+#[test]
+fn expired_both_approved_completion_cannot_persist_trust() {
+    let root = tempfile::tempdir().unwrap();
+    let local = engine(root.path(), "Local");
+    let (peer_id, session, _rx) =
+        queued_pairing_until(&local, Instant::now() - Duration::from_secs(1));
+    // Model a delayed callback which saw both approvals but did not acquire
+    // the commit lock until the consent deadline had passed.
+    session.local_approved.store(true, Ordering::SeqCst);
+    session.remote_approved.store(true, Ordering::SeqCst);
+    assert!(local.complete_pairing(&peer_id, &session).is_err());
+    assert!(!session.authorized.load(Ordering::SeqCst));
+    assert!(!local.snapshot().peers[0].paired);
+    assert!(lock(&local.state).trusted.is_empty());
+    assert!(!root.path().join("Local/state/trusted.json").exists());
+    local.stop();
+}
+
+#[test]
+fn pairing_deadline_interrupts_idle_and_partial_frame_reads() {
+    let runtime = runtime();
+    for partial in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let local = engine(root.path(), "Local");
+        let deadline = Instant::now() + Duration::from_secs(1);
+        let (peer_id, session, _rx) = queued_pairing_until(&local, deadline);
+        let (read, mut write) = tokio::io::duplex(64);
+        runtime.block_on(async {
+            if partial {
+                write.write_all(&[0, 0]).await.unwrap();
+            }
+            assert!(Instant::now() < deadline);
+            let cleanup = SessionCleanup {
+                engine: local.clone(),
+                session: session.clone(),
+            };
+            let result = tokio::time::timeout(
+                Duration::from_secs(2),
+                local.read_session(read, &peer_id, session.clone()),
+            )
+            .await
+            .expect("Consent expiry must wake an idle or incomplete frame read");
+            assert!(result.unwrap_err().to_string().contains("Pairing expired"));
+            assert!(Instant::now() >= deadline);
+            drop(cleanup);
+        });
+        assert!(lock(&local.state).sessions.is_empty());
+        assert!(local.snapshot().pairing_requests.is_empty());
+        assert!(local
+            .snapshot()
+            .peers
+            .iter()
+            .all(|peer| !peer.online && !peer.paired));
+        assert!(lock(&local.state).trusted.is_empty());
+        local.stop();
+    }
+}
+
+#[test]
+fn completed_pairing_survives_its_consent_deadline_and_preserves_grants() {
+    let root = tempfile::tempdir().unwrap();
+    let local = engine(root.path(), "Local");
+    let deadline = Instant::now() + Duration::from_secs(1);
+    let (peer_id, session, _rx) = queued_pairing_until(&local, deadline);
+    local.approve_pairing(&session.id).unwrap();
+    session.remote_approved.store(true, Ordering::SeqCst);
+    local.complete_pairing(&peer_id, &session).unwrap();
+    local.set_permission(&peer_id, "battery", "allow").unwrap();
+    std::thread::sleep(
+        deadline.saturating_duration_since(Instant::now()) + Duration::from_millis(10),
+    );
+    local.complete_pairing(&peer_id, &session).unwrap();
+    assert!(session.authorized.load(Ordering::SeqCst));
+    assert!(local.snapshot().peers[0].permissions.share_battery);
+    assert!(
+        Engine::connect_receipt(&lock(&local.state), &peer_id, &session.id)
+            .unwrap()
+            .paired
+    );
+    local.send_text(&peer_id, "Still paired", "text").unwrap();
+    local.stop();
 }
 
 #[test]

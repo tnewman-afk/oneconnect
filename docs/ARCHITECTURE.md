@@ -29,6 +29,8 @@ An outgoing connection now returns a typed receipt only after the peer's Hello i
 
 Before receipt delivery, cancellation owns and aborts only that connection task. Session cleanup matches the exporter identifier before removing state, so old cleanup cannot remove a newer connection. Pairing completion, rejection and forgetting validate/invalidate the exact current session and pending request under the same state lock. A delayed approval cannot restore trust after revocation or clear a replacement's request. Approval reserves a bounded writer slot before recording local consent, leaving a full/closed queue retryable; rejection closes its session even when its best-effort rejection frame cannot enqueue. Concurrent completion of the same authorized session is idempotent and retains saved grants.
 
+Each validated Hello starts a 120-second runtime-only monotonic pairing deadline. Pending receipt delivery and approval/trust commit enforce it. A dedicated reader timer expires an unapproved session even during an idle or partial frame read; a post-read check covers simultaneous frame/expiry readiness. Already authorized sessions remain valid. The deadline does not add fields to protocol v2 or persisted trust.
+
 Paired records carry local incoming file and text permissions. The engine enforces them independently of either UI; peer-supplied discovery/Hello data cannot change them. A permission change persists before taking effect. File revocation cancels active incoming jobs and shares a lock with final file publication, preventing publication after revocation succeeds. Older alpha trust records retain their original file/text allowance during migration. Text permission also covers links and explicit clipboard shares.
 
 ## Protocol v2
