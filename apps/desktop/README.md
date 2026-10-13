@@ -15,12 +15,15 @@ Run `npm test` and `npm run build` for frontend checks. `npm run native:build` c
 - Native selection of up to 32 files, a sequential queue, per-file results and cancellation. Selected paths stay in Rust; the webview receives metadata and opaque batch IDs.
 - Explicit text/URL sends, explicit clipboard read/send, and explicit copy of received content.
 - Real connection, transfer and inbox state. Browser previews never invent online devices.
+- Native battery readings from Windows and Linux, plus fresh remote battery gauges. **Battery level** in device details is an outgoing grant, off by default for each peer; it can be configured while that peer is offline.
 - Light/dark themes, keyboard shortcuts, native modal focus management, reduced motion and contrast preferences.
 - Gallery browsing is labelled as in development. No account, hosted relay, automatic clipboard reads, notifications or remote-control features are claimed in this build.
 
 The webview has no arbitrary shell or filesystem command. Daemon actions are typed and allowlisted. Only the native picker supplies a file path. Same-user named-pipe/Unix-socket IPC is handled by `oneconnect-daemon`. Packaged assets are local and the CSP denies remote content.
 
 Keep the desktop window open until queued files finish. An already dispatched transfer runs in the independent daemon; pending selections disappear when the desktop process exits. Unreadable selected files are reported and skipped. Device/native transfer failures stop remaining files; an uncertain dispatch reply is reported without retrying automatically. Cancel one transfer to skip it, or Cancel batch to stop its active transfer and remaining selections. Persistent queues, folders and restart-safe resume remain in development.
+
+The background daemon reads system battery data every 30 seconds. Windows uses [GetSystemPowerStatus](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getsystempowerstatus); Linux uses the kernel's [power-supply ABI](https://github.com/torvalds/linux/blob/master/Documentation/ABI/testing/sysfs-class-power), excludes peripheral batteries, and combines system packs only when comparable energy capacities are available. Missing or invalid hardware data stays unknown. Closing the window keeps an enabled grant active in the daemon; turn it off in device details to stop sharing. Both endpoints require the v2 alpha protocol.
 
 Installers include the repository's GPL 3 license. The embedded assets include the Manrope font's OFL license and Lucide's ISC license under `public/licenses`. Production builds load their connection service from the installed application resources; only debug builds can fall back to a development checkout.
 

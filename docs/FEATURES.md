@@ -8,7 +8,8 @@ Status at the first development alpha. **Implemented** means real source paths e
 | --- | --- | --- | --- |
 | Discovery and manual numeric address | Implemented mDNS + address | Implemented mDNS + address | Real home/guest network, firewall/refused permission tests. |
 | Code comparison, both-side pairing, trust and forgetting | Implemented | Implemented | Physical-device usability; QR invitations; granular grants. |
-| Per-device incoming sharing controls | Implemented file/text controls, persisted and enforced in Rust | Same, native switches | Separate grants for future notifications, photos, input and commands; permission audit history. |
+| Per-device sharing controls | Implemented incoming file/text controls and outgoing battery opt-in, persisted and enforced in Rust | Same, native switches | Separate grants for future notifications, photos, input and commands; permission audit history. |
+| Battery level and charging | Implemented Windows/Linux native providers and fresh remote gauges | Implemented system broadcasts and fresh remote gauges | New source awaits full CI; physical laptops/phones, sleep/charging transitions and privacy usability. |
 | Reconnect after trusted peer restart | Implemented shared engine | Implemented shared engine | Wi-Fi changes, NAT/tailnet endpoints, service lifecycle tests. |
 | File and selected-photo sending | Implemented native selection of up to 32 regular files, sequential queue, progress/cancel, hash check | Implemented SAF/share selections, one-at-a-time preparation, queue and private receipt/share | Directories, restart resume/persistent queues, quotas, open-folder preference, physical picker/lifecycle tests. |
 | Text and URL sharing | Implemented explicit send / Inbox copy | Implemented share/send / Inbox copy | Delivery acknowledgement and durable opt-in history. |
@@ -25,7 +26,7 @@ Reference: [31 plugin directories at `98afc345`](https://github.com/KDE/kdeconne
 
 | Upstream plugin | OneConnect status | Provider / acceptance requirement |
 | --- | --- | --- |
-| battery | Planned | Native status events; charging changes, privacy and disconnected stale state. |
+| battery | Implemented | Windows/Linux native readings, per-peer opt-in, charging badges and stale-state expiry; physical hardware validation remains. |
 | clipboard | Partial | Explicit text read/send/copy; automatic Windows/X11/Wayland providers and consent remain. |
 | connectivity-report | Planned | Phone signal/network provider; stale/denied status test. |
 | contacts | Planned | Scoped Android contact access; search/share and denied permission. |
@@ -63,7 +64,7 @@ Reference: [24 implementations at `7bd17a75`](https://github.com/KDE/kdeconnect-
 
 | Upstream plugin | OneConnect status | Android provider / acceptance requirement |
 | --- | --- | --- |
-| battery | Planned | Battery broadcasts; charging and permission-free status correctness. |
+| battery | Implemented | Protected system battery broadcasts, owner-gated provider lifecycle and default-off disclosure; physical/OEM validation remains. |
 | clipboard | Partial | Explicit foreground clipboard and copy; background limitations respected. |
 | connectivityreport | Planned | Telephony/network status with permission/redaction handling. |
 | contacts | Planned | Contacts permission, opt-in scope and denied access. |

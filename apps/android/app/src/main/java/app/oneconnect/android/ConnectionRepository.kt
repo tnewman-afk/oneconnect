@@ -116,6 +116,25 @@ object ConnectionRepository {
         })
     }
 
+    /** A previous service cannot publish readings into a replacement service's engine. */
+    internal suspend fun updateLocalBattery(status: BatteryStatus?, serviceOwner: String): Boolean = withContext(Dispatchers.IO) {
+        nativeGate.transaction {
+            if (!mutable.value.running || owner != serviceOwner) return@transaction false
+            try {
+                callLocked("updateBattery", mapOf("status" to (status?.let { wireJson.encodeToJsonElement(it) } ?: JsonNull)))
+                val snapshot = wireJson.decodeFromJsonElement<Snapshot>(callLocked("snapshot"))
+                mutable.update { it.copy(snapshot = snapshot) }
+                staged.completeFrom(snapshot.transfers)
+                true
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                // A failed native update does not turn the previous reading into current data.
+                mutable.update { it.copy(snapshot = it.snapshot.copy(localBattery = null)) }
+                false
+            }
+        }
+    }
+
     suspend fun stop(serviceOwner: String? = null): Boolean = withContext(Dispatchers.IO) {
         nativeGate.transaction {
             if (serviceOwner != null && owner != serviceOwner) return@transaction true
@@ -124,7 +143,7 @@ object ConnectionRepository {
                     fileQueue.cancel()
                     owner = null
                     staged.engineStopped()
-                    mutable.update { it.copy(running = false, snapshot = it.snapshot.copy(discoveryRunning = false, peers = it.snapshot.peers.map { peer -> peer.copy(online = false) })) }
+                    mutable.update { it.copy(running = false, snapshot = it.snapshot.copy(discoveryRunning = false, localBattery = null, peers = it.snapshot.peers.map { peer -> peer.copy(online = false, battery = null) })) }
                 }
                 true
             } catch (error: Throwable) {

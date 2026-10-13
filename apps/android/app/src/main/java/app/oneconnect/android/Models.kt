@@ -6,12 +6,14 @@ import kotlinx.serialization.json.Json
 internal val wireJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
 @Serializable data class LocalDevice(val id: String = "", val name: String = "This phone", val platform: String = "android", val port: Int = 45454)
-@Serializable data class PeerPermissions(val receiveFiles: Boolean = true, val receiveText: Boolean = true)
-@Serializable data class Peer(val id: String, val name: String, val platform: String = "", val address: String = "", val paired: Boolean = false, val online: Boolean = false, val lastSeen: Long = 0, val permissions: PeerPermissions = PeerPermissions())
+@Serializable data class BatteryStatus(val level: Int, val charging: Boolean)
+@Serializable data class RemoteBattery(val level: Int, val charging: Boolean, val updatedAt: Long = 0)
+@Serializable data class PeerPermissions(val receiveFiles: Boolean = true, val receiveText: Boolean = true, val shareBattery: Boolean = false)
+@Serializable data class Peer(val id: String, val name: String, val platform: String = "", val address: String = "", val paired: Boolean = false, val online: Boolean = false, val lastSeen: Long = 0, val permissions: PeerPermissions = PeerPermissions(), val battery: RemoteBattery? = null)
 @Serializable data class PairingRequest(val id: String, val peerId: String, val peerName: String, val verificationCode: String, val approvedLocally: Boolean = false)
 @Serializable data class Transfer(val id: String, val peerId: String, val fileName: String, val totalBytes: Long = 0, val transferredBytes: Long = 0, val direction: String = "", val status: String = "", val error: String? = null)
 @Serializable data class ReceivedMessage(val id: String, val peerId: String, val text: String, val kind: String = "text", val receivedAt: Long = 0)
-@Serializable data class Snapshot(val localDevice: LocalDevice = LocalDevice(), val peers: List<Peer> = emptyList(), val pairingRequests: List<PairingRequest> = emptyList(), val transfers: List<Transfer> = emptyList(), val messages: List<ReceivedMessage> = emptyList(), val discoveryRunning: Boolean = false, val receiveDirectory: String = "")
+@Serializable data class Snapshot(val localDevice: LocalDevice = LocalDevice(), val peers: List<Peer> = emptyList(), val pairingRequests: List<PairingRequest> = emptyList(), val transfers: List<Transfer> = emptyList(), val messages: List<ReceivedMessage> = emptyList(), val discoveryRunning: Boolean = false, val receiveDirectory: String = "", val localBattery: BatteryStatus? = null)
 
 data class QueuedFile(val id: String, val peerId: String, val peerName: String, val fileName: String, val status: String = "queued",
     val preparedBytes: Long = 0, val totalBytes: Long? = null, val transferId: String? = null, val error: String? = null)

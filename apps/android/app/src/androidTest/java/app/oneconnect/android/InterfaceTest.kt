@@ -77,10 +77,41 @@ class InterfaceTest {
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Other transfer.bin"))
         compose.onNodeWithContentDescription("Cancel transfer").performClick()
         assertEquals("cancelTransfer" to mapOf("transferId" to "unrelated"), actions.single())
-        compose.onNodeWithContentDescription("Devices").performClick()
+        val devicesTab = hasText("Devices") and hasClickAction()
+        compose.onNode(devicesTab).assertIsDisplayed().assertIsNotSelected().performClick()
+        compose.onNode(devicesTab).assertIsSelected()
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Laptop"))
         compose.onNodeWithText("Laptop").performClick()
         compose.onNodeWithText("Send files").performScrollTo().assertIsNotEnabled()
         compose.onNodeWithContentDescription("Files and photos").performScrollTo().assertIsEnabled()
+    }
+
+    @Test fun batterySharingStartsPrivateAndWaitsForTheSavedOfflineGrant() {
+        val peer = Peer("battery-peer", "Laptop", paired = true, online = false)
+        val state = mutableStateOf(AppState(snapshot = Snapshot(peers = listOf(peer)), running = true))
+        val actions = mutableListOf<Pair<String, Map<String, String>>>()
+        compose.setContent { OneConnectTheme { ScreenFixture(state.value) { action, fields -> actions += action to fields.toMap() } } }
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Laptop"))
+        compose.onNodeWithText("Laptop").performClick()
+        compose.onNodeWithText("Share from this phone").assertExists()
+        compose.onNodeWithContentDescription("Share my battery").performScrollTo().assertIsOff().assertIsEnabled().performClick()
+        assertEquals("setPermission" to mapOf("peerId" to "battery-peer", "permission" to "battery", "value" to "allow"), actions.single())
+        compose.onNodeWithContentDescription("Share my battery").assertIsOff()
+        compose.runOnIdle { state.value = state.value.copy(snapshot = Snapshot(peers = listOf(peer.copy(permissions = PeerPermissions(shareBattery = true))))) }
+        compose.onNodeWithContentDescription("Share my battery").assertIsOn().performClick()
+        assertEquals("setPermission" to mapOf("peerId" to "battery-peer", "permission" to "battery", "value" to "block"), actions.last())
+        compose.runOnIdle { state.value = state.value.copy(busy = true) }
+        compose.onNodeWithContentDescription("Share my battery").assertIsNotEnabled()
+    }
+
+    @Test fun batteryReadingDisappearsWhenItsDeviceDisconnects() {
+        val peer = Peer("battery-peer", "Laptop", paired = true, online = true,
+            battery = RemoteBattery(72, true, System.currentTimeMillis() / 1000))
+        val state = mutableStateOf(AppState(snapshot = Snapshot(peers = listOf(peer)), running = true))
+        compose.setContent { OneConnectTheme { ScreenFixture(state.value) { _, _ -> } } }
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Laptop"))
+        compose.onNodeWithContentDescription("Charging 72 percent").assertExists()
+        compose.runOnIdle { state.value = state.value.copy(snapshot = Snapshot(peers = listOf(peer.copy(online = false)))) }
+        compose.onNodeWithContentDescription("Charging 72 percent").assertDoesNotExist()
     }
 }

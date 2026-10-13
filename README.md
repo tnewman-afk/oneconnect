@@ -4,7 +4,7 @@ Your devices, a little closer.
 
 OneConnect is a Windows, Linux and Android device hub built with a shared Rust engine, Tauri/React desktop apps and a native Kotlin/Compose Android app. Charcoal surfaces, mint and lime accents, local typography and purposeful motion give both apps the same identity.
 
-**Development alpha:** real encrypted pairing, file transfers and explicit text/clipboard sharing are implemented. The broader KDE Connect feature set, photo browsing and built-in remote connections are still being developed. See the [feature ledger](docs/FEATURES.md) for precise coverage.
+**Development alpha:** real encrypted pairing, file transfers, explicit text/clipboard sharing and opt-in battery status are implemented. The broader KDE Connect feature set, photo browsing and built-in remote connections are still being developed. See the [feature ledger](docs/FEATURES.md) for precise coverage.
 
 ![OneConnect native Windows app, dark appearance](docs/images/windows-dark.jpg)
 
@@ -17,10 +17,13 @@ OneConnect is a Windows, Linux and Android device hub built with a shared Rust e
 3. Compare the complete verification code on both screens and approve on each device.
 4. Choose a paired device and send files, text or your current clipboard. Select up to 32 files and follow the queue in Transfers. Received text stays in Inbox until you choose to copy it.
 5. In device details, choose whether that device may send you files and photos or text and links. These choices also apply to clipboard shares and remain after restart.
+6. To show your battery on another device, enable **Battery level** on desktop or **Share my battery** on Android. Battery sharing starts off for each paired device.
 
 An existing Tailscale network can provide reachability through a manual address. OneConnect still verifies its own device identities. No account or hosted service is required for local connections.
 
 File queues send one selected file at a time. You can stop the current file and remaining queue, or cancel one transfer to skip it. Keep the desktop window open for queued files; on Android, keep the connection service running. Queues do not survive process exit or restart. Original selected files remain intact.
+
+Battery gauges use native readings and show charging or low-battery states. Offline, missing or expired readings stay hidden. This development revision uses protocol v2; update both devices together because earlier v1 alpha builds cannot connect to it. The latest local changes still require the build and runtime checks recorded in [validation](docs/VALIDATION.md).
 
 ## Build and run
 

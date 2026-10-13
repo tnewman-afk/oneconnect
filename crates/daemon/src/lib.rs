@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Same-user IPC for the desktop background process. No TCP control endpoint.
+pub mod battery;
 use anyhow::{ensure, Context, Result};
 use oneconnect_core::Engine;
 use serde_json::{json, Value};

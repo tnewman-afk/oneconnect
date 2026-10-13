@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
+use crate::BatteryStatus;
 use anyhow::{bail, ensure, Result};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
-pub const VERSION: u16 = 1;
+pub const VERSION: u16 = 2;
 pub const CHUNK_SIZE: usize = 64 * 1024;
 pub const MAX_FRAME: usize = CHUNK_SIZE + 17;
 pub const MAX_FILE_SIZE: u64 = 10 * 1024 * 1024 * 1024;
@@ -31,6 +32,9 @@ pub(crate) enum Control {
         id: String,
         text: String,
         kind: String,
+    },
+    Battery {
+        status: Option<BatteryStatus>,
     },
     FileOffer {
         id: String,

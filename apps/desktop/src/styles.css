@@ -138,6 +138,13 @@ h1 { font-size: clamp(26px, 2.8vw, 37px); line-height: 1.25; letter-spacing: -1.
 .device-state.online .status-dot { background: var(--accent); }
 .device-card > strong { display: block; font-size: 15px; overflow: hidden; text-overflow: ellipsis; }
 .device-platform { display: block; color: var(--subtle); font-size: 11px; margin-top: 5px; text-transform: capitalize; }
+.battery-status { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); font-size: 11px; font-weight: 700; margin-top: 12px; font-variant-numeric: tabular-nums; }
+.battery-status.low { color: var(--danger); }
+.battery-gauge { display: inline-flex; position: relative; width: 24px; height: 12px; padding: 2px; border: 1px solid currentColor; border-radius: 3px; }
+.battery-gauge::after { position: absolute; content: ''; width: 2px; height: 5px; right: -3px; top: 3px; border-radius: 0 1px 1px 0; background: currentColor; }
+.battery-fill { background: currentColor; border-radius: 1px; transition: width .3s ease; }
+.battery-status.detail { display: flex; width: fit-content; margin: 0 auto 15px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 100px; background: var(--surface-soft); }
+.battery-description { font-weight: 500; margin-left: 2px; }
 .device-card-footer { display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--muted); border-top: 1px solid var(--border); margin-top: 17px; padding-top: 13px; }
 .device-card-footer > svg:last-child { margin-left: auto; color: var(--accent); }
 .empty-device-card { border: 1px dashed var(--border); border-radius: 18px; padding: 27px 20px; display: flex; gap: 20px; align-items: center; background: var(--surface-soft); }

@@ -1,4 +1,6 @@
-export interface PeerPermissions { receiveFiles: boolean; receiveText: boolean }
+export interface PeerPermissions { receiveFiles: boolean; receiveText: boolean; shareBattery?: boolean }
+export interface LocalBattery { level: number; charging: boolean }
+export interface PeerBattery extends LocalBattery { updatedAt: number }
 export interface Peer {
   id: string;
   name: string;
@@ -8,6 +10,7 @@ export interface Peer {
   online: boolean;
   lastSeen: number;
   permissions: PeerPermissions;
+  battery?: PeerBattery | null;
 }
 export interface PairingRequest {
   id: string;
@@ -41,6 +44,7 @@ export interface Snapshot {
   messages: Message[];
   discoveryRunning: boolean;
   receiveDirectory: string;
+  localBattery?: LocalBattery | null;
 }
 export interface ServiceResponse { ok: boolean; snapshot?: Snapshot; result?: string | null; error?: string }
 export type BatchStatus = 'running' | 'waiting' | 'complete' | 'partial' | 'stopped' | 'cancelled' | 'interrupted';
@@ -67,7 +71,7 @@ export type Action =
   | { action: 'connect'; address: string }
   | { action: 'approve_pairing' | 'reject_pairing'; requestId: string }
   | { action: 'unpair'; peerId: string }
-  | { action: 'set_permission'; peerId: string; permission: 'files' | 'text'; value: 'allow' | 'block' }
+  | { action: 'set_permission'; peerId: string; permission: 'files' | 'text' | 'battery'; value: 'allow' | 'block' }
   | { action: 'send_text'; peerId: string; text: string; kind: 'text' | 'clipboard' | 'link' }
   | { action: 'cancel_transfer'; transferId: string }
   | { action: 'rename_local'; name: string };
@@ -79,6 +83,11 @@ export function shareableText(text: string): boolean {
 
 export function canSend(available: boolean, peer?: Peer): boolean {
   return available && peer?.paired === true && peer.online;
+}
+export function currentBattery(available: boolean, peer: Peer, now = Date.now() / 1000): PeerBattery | null {
+  const battery = peer.battery;
+  if (!canSend(available, peer) || !battery || !Number.isInteger(battery.level) || battery.level < 0 || battery.level > 100 || typeof battery.charging !== 'boolean' || !Number.isInteger(battery.updatedAt) || battery.updatedAt < 0 || battery.updatedAt > now || now - battery.updatedAt > 120) return null;
+  return battery;
 }
 export function canApprovePairing(available: boolean, request: PairingRequest | undefined, compared: boolean): boolean {
   return available && Boolean(request && !request.approvedLocally) && compared;

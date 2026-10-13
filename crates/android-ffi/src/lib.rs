@@ -7,7 +7,7 @@ use jni::{
     sys::{jobjectArray, jstring},
     JNIEnv,
 };
-use oneconnect_core::{create_identity, Engine, EngineConfig};
+use oneconnect_core::{create_identity, BatteryStatus, Engine, EngineConfig};
 use serde_json::{json, Value};
 use std::{
     path::PathBuf,
@@ -20,6 +20,16 @@ fn string<'a>(request: &'a Value, key: &str) -> Result<&'a str> {
     request[key]
         .as_str()
         .with_context(|| format!("Missing {key}"))
+}
+
+fn battery_status(request: &Value) -> Result<Option<BatteryStatus>> {
+    serde_json::from_value(
+        request
+            .get("status")
+            .context("Missing battery status")?
+            .clone(),
+    )
+    .context("Invalid battery status")
 }
 
 fn dispatch(
@@ -59,6 +69,10 @@ fn dispatch(
         .context("Connections are stopped. Tap Connect to start.")?;
     match action {
         "snapshot" => Ok(serde_json::to_value(engine.snapshot())?),
+        "updateBattery" => {
+            engine.update_local_battery(battery_status(request)?)?;
+            Ok(Value::Null)
+        }
         "connect" => {
             engine.connect(string(request, "address")?)?;
             Ok(Value::Null)
@@ -196,6 +210,27 @@ pub extern "system" fn Java_app_oneconnect_android_NativeBridge_transact(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn battery_provider_requires_an_explicit_well_typed_reading_or_withdrawal() {
+        assert_eq!(battery_status(&json!({"status":null})).unwrap(), None);
+        assert_eq!(
+            battery_status(&json!({"status":{"level":0,"charging":false}})).unwrap(),
+            Some(BatteryStatus {
+                level: 0,
+                charging: false
+            })
+        );
+        for request in [
+            json!({}),
+            json!({"status":{}}),
+            json!({"status":{"level":-1,"charging":false}}),
+            json!({"status":{"level":256,"charging":false}}),
+            json!({"status":{"level":50,"charging":"false"}}),
+            json!({"status":{"level":50,"charging":false,"extra":"ignored"}}),
+        ] {
+            assert!(battery_status(&request).is_err());
+        }
+    }
     #[test]
     fn malformed_or_oversized_requests_stay_inside_boundary() {
         assert!(serde_json::from_str::<Value>(&transact("not json")).unwrap()["error"].is_string());

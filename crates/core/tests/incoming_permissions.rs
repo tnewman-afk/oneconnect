@@ -168,7 +168,8 @@ fn blocked_settings_survive_restart_reconnect_and_offline_updates() {
         permissions(&b, &aid),
         PeerPermissions {
             receive_files: false,
-            receive_text: false
+            receive_text: false,
+            share_battery: false
         }
     );
     b.set_permission(&aid, "files", "allow").unwrap();
@@ -192,7 +193,8 @@ fn blocked_settings_survive_restart_reconnect_and_offline_updates() {
         permissions(&b, &aid),
         PeerPermissions {
             receive_files: false,
-            receive_text: false
+            receive_text: false,
+            share_battery: false
         }
     );
     assert!(b.snapshot().pairing_requests.is_empty());
@@ -253,7 +255,8 @@ fn legacy_records_default_to_allow_and_invalid_updates_do_not_mutate() {
         partial,
         PeerPermissions {
             receive_files: false,
-            receive_text: true
+            receive_text: true,
+            share_battery: false
         }
     );
 }

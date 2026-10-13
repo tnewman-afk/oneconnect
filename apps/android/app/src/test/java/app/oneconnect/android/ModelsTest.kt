@@ -35,8 +35,18 @@ class ModelsTest {
         val legacy = wireJson.decodeFromJsonElement<Peer>(wireJson.parseToJsonElement("""{"id":"legacy","name":"Laptop","paired":true}"""))
         assertTrue(legacy.permissions.receiveFiles)
         assertTrue(legacy.permissions.receiveText)
+        assertFalse(legacy.permissions.shareBattery)
+        assertNull(legacy.battery)
         val blocked = wireJson.decodeFromJsonElement<Peer>(wireJson.parseToJsonElement("""{"id":"current","name":"Laptop","paired":true,"permissions":{"receiveFiles":false,"receiveText":false}}"""))
         assertFalse(blocked.permissions.receiveFiles)
         assertFalse(blocked.permissions.receiveText)
+    }
+    @Test fun batterySnapshotDecodesExplicitOptInAndOptionalReadings() {
+        val snapshot = wireJson.decodeFromJsonElement<Snapshot>(wireJson.parseToJsonElement("""{"localBattery":{"level":61,"charging":false},"peers":[{"id":"pc","name":"Laptop","paired":true,"online":true,"permissions":{"shareBattery":true},"battery":{"level":42,"charging":true,"updatedAt":12345}}]}"""))
+        assertEquals(BatteryStatus(61, false), snapshot.localBattery)
+        assertTrue(snapshot.peers.single().permissions.shareBattery)
+        assertEquals(RemoteBattery(42, true, 12345), snapshot.peers.single().visibleBattery(nowSeconds = 12350))
+        val empty = wireJson.decodeFromJsonElement<Snapshot>(wireJson.parseToJsonElement("""{}"""))
+        assertNull(empty.localBattery)
     }
 }

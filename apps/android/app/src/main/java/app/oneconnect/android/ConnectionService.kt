@@ -25,6 +25,8 @@ class ConnectionService : Service() {
     private var lastMessageId: String? = null
     private val completedFiles = mutableSetOf<String>()
     private val owner = java.util.UUID.randomUUID().toString()
+    private var batteryObserver: BatteryObserver? = null
+    private var destroyed = false
 
     override fun onCreate() {
         super.onCreate()
@@ -38,8 +40,12 @@ class ConnectionService : Service() {
         if (intent?.action == STOP) {
             scope.launch {
                 if (ConnectionRepository.stop(owner)) {
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
+                    withContext(Dispatchers.Main.immediate) {
+                        batteryObserver?.close()
+                        batteryObserver = null
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf()
+                    }
                 }
             }
             return START_NOT_STICKY
@@ -52,6 +58,11 @@ class ConnectionService : Service() {
                         multicast = wifi.createMulticastLock("oneconnect-discovery").apply { setReferenceCounted(false); acquire() }
                     }
                     ConnectionRepository.start(applicationContext, owner)
+                    withContext(Dispatchers.Main.immediate) {
+                        if (!destroyed && ConnectionRepository.state.value.running) {
+                            batteryObserver = BatteryObserver(applicationContext, scope, owner).also { it.start() }
+                        }
+                    }
                     lastMessageId = ConnectionRepository.state.value.snapshot.messages.lastOrNull()?.id
                     while (isActive) {
                         ConnectionRepository.refresh()
@@ -106,6 +117,9 @@ class ConnectionService : Service() {
     }
 
     override fun onDestroy() {
+        destroyed = true
+        batteryObserver?.close()
+        batteryObserver = null
         multicast?.let { if (it.isHeld) it.release() }
         scope.cancel()
         // Android may destroy a foreground service; release native sockets and runtime too.

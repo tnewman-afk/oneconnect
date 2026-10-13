@@ -75,7 +75,7 @@ impl Identity {
                 vec![self.cert.clone()],
                 PrivatePkcs8KeyDer::from(self.key.clone()).into(),
             )?;
-        cfg.alpn_protocols = vec![b"oneconnect/1".to_vec()];
+        cfg.alpn_protocols = vec![b"oneconnect/2".to_vec()];
         cfg.max_early_data_size = 0;
         Ok(Arc::new(cfg))
     }
@@ -89,7 +89,7 @@ impl Identity {
                 vec![self.cert.clone()],
                 PrivatePkcs8KeyDer::from(self.key.clone()).into(),
             )?;
-        cfg.alpn_protocols = vec![b"oneconnect/1".to_vec()];
+        cfg.alpn_protocols = vec![b"oneconnect/2".to_vec()];
         cfg.enable_early_data = false;
         Ok(Arc::new(cfg))
     }

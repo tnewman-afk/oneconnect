@@ -6,6 +6,11 @@ import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.withContext
 import androidx.core.content.FileProvider
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -27,13 +32,20 @@ class NativeIntegrationTest {
         val approval = File(context.filesDir, "test-approved-code").apply { delete() }
         val output = File(context.filesDir, "integration-result.json").apply { delete() }
         val controllerComplete = File(context.filesDir, "test-controller-complete").apply { delete() }
+        val batteryGrant = File(context.filesDir, "test-battery-grant").apply { delete() }
+        val batteryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val batteryOwner = java.util.UUID.randomUUID().toString()
+        var batteryObserver: BatteryObserver? = null
         val bidirectional = args.getString("bidirectional") == "true"
         val sentinelBytes = "OneConnect generated collision fixture".toByteArray(Charsets.UTF_8)
         var sentinel: File? = null
         val outgoingSources = mutableListOf<File>()
         try {
             // adb reverse reserves the fixture's port; this phone listens on its own ephemeral port.
-            ConnectionRepository.start(context, listenPort = 0)
+            ConnectionRepository.start(context, serviceOwner = batteryOwner, listenPort = 0)
+            withContext(Dispatchers.Main) {
+                batteryObserver = BatteryObserver(context, batteryScope, batteryOwner).also { it.start() }
+            }
             rpc("connect", "address" to address!!)
             val request = waitFor(90_000) { snapshot().pairingRequests.firstOrNull() }
             Log.i("ONECONNECT_TEST", "ONECONNECT_PAIRING ${buildJsonObject { put("code", request.verificationCode); put("peerId", request.peerId) }}")
@@ -50,6 +62,28 @@ class NativeIntegrationTest {
                 stream.use { it.write(sentinelBytes) }
             }
             Log.i("ONECONNECT_TEST", "ONECONNECT_READY")
+            // Use the actual system battery provider, not a synthetic percentage.
+            // The controller first verifies no reading was disclosed, then
+            // verifies the explicitly granted reading and its withdrawal.
+            val batteryDefaultOff = !peer.permissions.shareBattery
+            assertTrue("Fresh pairing must not enable battery sharing", batteryDefaultOff)
+            var batteryConsentVerified = false
+            if (bidirectional) {
+                waitForRepository(30_000) { ConnectionRepository.state.value.snapshot.localBattery }
+                waitFor(60_000) { if (batteryGrant.isFile && batteryGrant.readText().trim() == "allow") true else null }
+                ConnectionRepository.command("setPermission", "peerId" to peer.id, "permission" to "battery", "value" to "allow")
+                val sharedBattery = waitForRepository(30_000) {
+                    val state = ConnectionRepository.state.value.snapshot
+                    state.localBattery.takeIf { state.peers.any { it.id == peer.id && it.permissions.shareBattery } }
+                }
+                Log.i("ONECONNECT_TEST", "ONECONNECT_BATTERY_SHARED ${wireJson.encodeToJsonElement(sharedBattery)}")
+                waitFor(60_000) { if (batteryGrant.isFile && batteryGrant.readText().trim() == "block") true else null }
+                ConnectionRepository.command("setPermission", "peerId" to peer.id, "permission" to "battery", "value" to "block")
+                waitForRepository(30_000) {
+                    ConnectionRepository.state.value.snapshot.peers.firstOrNull { it.id == peer.id && !it.permissions.shareBattery }
+                }
+                batteryConsentVerified = true
+            }
             val data = ByteArray(256 * 1024) { (it % 251).toByte() }
             val selected = listOf("android-roundtrip.bin", "android-second.bin").map { name ->
                 val source = File(before.receiveDirectory, name)
@@ -89,6 +123,8 @@ class NativeIntegrationTest {
             val result = buildJsonObject {
                 put("paired", peer.paired)
                 put("peerId", peer.id)
+                put("batteryDefaultOff", batteryDefaultOff)
+                put("batteryConsentVerified", batteryConsentVerified)
                 put("outboundStatus", sent.status)
                 put("outboundBytes", sent.totalBytes)
                 put("outboundSha256", sha256(data))
@@ -131,8 +167,11 @@ class NativeIntegrationTest {
         } finally {
             approval.delete()
             controllerComplete.delete()
+            batteryGrant.delete()
+            withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) { batteryObserver?.close() }
+            batteryScope.cancel()
             sentinel?.delete()
-            ConnectionRepository.stop()
+            assertTrue("The fixture engine must confirm stopping", ConnectionRepository.stop(batteryOwner))
             outgoingSources.forEach { it.delete() }
         }
     }

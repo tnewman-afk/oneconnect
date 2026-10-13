@@ -20,7 +20,7 @@ async fn paired_wire(engine: &Engine, identity: &Identity) -> Wire {
     protocol::write_frame(
         &mut wire,
         Frame::Control(Control::Hello {
-            version: 1,
+            version: protocol::VERSION,
             id: identity.id.clone(),
             name: "Controlled peer".into(),
             platform: "test".into(),
@@ -112,7 +112,7 @@ fn revocation_cancels_active_receive_mid_frame_without_losing_framing() {
         protocol::write_frame(
             &mut wire,
             Frame::Control(Control::Hello {
-                version: 1,
+                version: protocol::VERSION,
                 id: identity.id.clone(),
                 name: "Controlled sender".into(),
                 platform: "test".into(),

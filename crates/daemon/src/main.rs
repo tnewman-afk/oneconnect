@@ -23,7 +23,18 @@ fn main() -> Result<()> {
         .worker_threads(2)
         .enable_all()
         .build()?;
-    let outcome=runtime.block_on(async {tokio::select!{result=oneconnect_daemon::serve(engine.clone(),&storage)=>result,_=tokio::signal::ctrl_c()=>Ok(())}});
+    let outcome = runtime.block_on(async {
+        let battery = tokio::spawn(oneconnect_daemon::battery::monitor(
+            std::sync::Arc::downgrade(&engine),
+        ));
+        let result = tokio::select! {
+            result = oneconnect_daemon::serve(engine.clone(), &storage) => result,
+            _ = tokio::signal::ctrl_c() => Ok(()),
+        };
+        battery.abort();
+        let _ = battery.await;
+        result
+    });
     engine.stop();
     outcome
 }

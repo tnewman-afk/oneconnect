@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! OneConnect's local device engine. Unknown TLS identities can only pair.
+#[cfg(test)]
+mod battery_tests;
 mod models;
 #[cfg(test)]
 mod permissions_tests;
@@ -24,7 +26,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
     },
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -38,6 +40,10 @@ use tokio_rustls::{TlsAcceptor, TlsConnector, TlsStream};
 const SERVICE_TYPE: &str = "_oneconnect._tcp.local.";
 const HISTORY_LIMIT: usize = 200;
 const FILE_PERMISSION_DENIED: &str = "File sharing is blocked on the receiving device";
+const BATTERY_HEARTBEAT: Duration = Duration::from_secs(30);
+const BATTERY_UPDATE_INTERVAL: Duration = Duration::from_secs(2);
+const BATTERY_FRESHNESS: Duration = Duration::from_secs(120);
+const LOCAL_BATTERY_FRESHNESS: Duration = Duration::from_secs(90);
 fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -76,11 +82,92 @@ struct Session {
     remote_approved: AtomicBool,
     abort: Mutex<Vec<AbortHandle>>,
     incoming_changed: tokio::sync::Notify,
+    // Notify coalesces provider events without retaining battery values in the
+    // transfer queue. The writer reads the current persisted grant at dispatch.
+    battery_changed: tokio::sync::Notify,
+}
+#[derive(Default)]
+struct BatteryDispatch {
+    previous: Option<Option<BatteryStatus>>,
+    sent_at: Option<Instant>,
+}
+impl BatteryDispatch {
+    /// Called only at writer dispatch, under the state lock. No battery value
+    /// enters a queue, so a pending provider event cannot outlive revocation.
+    fn prepare(
+        &mut self,
+        state: &mut State,
+        peer: &str,
+        session: &Session,
+        instant: Instant,
+    ) -> (Option<Frame>, Duration) {
+        Engine::expire_batteries(state, instant);
+        let freshness_wait = state
+            .local_battery_received
+            .map(|received| {
+                LOCAL_BATTERY_FRESHNESS.saturating_sub(instant.saturating_duration_since(received))
+            })
+            .unwrap_or(BATTERY_HEARTBEAT);
+        let next_heartbeat = BATTERY_HEARTBEAT.min(freshness_wait);
+        let authorized = session.authorized.load(Ordering::SeqCst)
+            && state.sessions.get(peer).is_some_and(|s| s.id == session.id)
+            && state.trusted.get(peer).is_some_and(|p| p.paired)
+            && state
+                .snapshot
+                .peers
+                .iter()
+                .any(|p| p.id == peer && p.online && p.paired);
+        if !authorized {
+            return (None, next_heartbeat);
+        }
+        let allowed = state
+            .trusted
+            .get(peer)
+            .is_some_and(|p| p.permissions.share_battery);
+        let status = if allowed {
+            state.snapshot.local_battery
+        } else {
+            None
+        };
+        if !allowed && !matches!(self.previous, Some(Some(_))) {
+            return (None, next_heartbeat);
+        }
+        let elapsed = self
+            .sent_at
+            .map(|sent| instant.saturating_duration_since(sent));
+        let changed = self.previous != Some(status);
+        if !changed {
+            if status.is_none() {
+                return (None, next_heartbeat);
+            }
+            if let Some(elapsed) = elapsed.filter(|v| *v < BATTERY_HEARTBEAT) {
+                return (None, (BATTERY_HEARTBEAT - elapsed).min(freshness_wait));
+            }
+        } else if status.is_some() && self.previous.is_some() {
+            if let Some(elapsed) = elapsed.filter(|v| *v < BATTERY_UPDATE_INTERVAL) {
+                return (
+                    None,
+                    (BATTERY_UPDATE_INTERVAL - elapsed).min(freshness_wait),
+                );
+            }
+        }
+        // This commits a frame to the writer before releasing the state lock.
+        // That one in-flight frame can reach the recipient after revocation;
+        // the next dispatch withdraws it. Pending events carry no old values.
+        self.previous = Some(status);
+        self.sent_at = Some(instant);
+        (
+            Some(Frame::Control(Control::Battery { status })),
+            next_heartbeat,
+        )
+    }
 }
 struct State {
     snapshot: Snapshot,
     trusted: BTreeMap<String, Peer>,
     sessions: HashMap<String, Arc<Session>>,
+    battery_received: HashMap<String, Instant>,
+    local_battery_received: Option<Instant>,
 }
 pub struct Engine {
     config: EngineConfig,
@@ -134,12 +221,18 @@ impl Engine {
             config.bind_address, config.port
         )))?;
         let port = listener.local_addr()?.port();
-        let trusted: BTreeMap<String, Peer> =
+        let mut trusted: BTreeMap<String, Peer> =
             match std::fs::read(config.storage_dir.join("trusted.json")) {
                 Ok(v) => serde_json::from_slice(&v).context("Read paired devices")?,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
                 Err(e) => return Err(e.into()),
             };
+        // Runtime readings must never survive a restart, including trust files
+        // produced by an older build or edited by another process.
+        for p in trusted.values_mut() {
+            p.battery = None;
+            p.online = false;
+        }
         let stored_name = std::fs::read_to_string(config.storage_dir.join("name.txt"))
             .ok()
             .filter(|v| valid_label(v))
@@ -164,6 +257,7 @@ impl Engine {
             messages: vec![],
             discovery_running: false,
             receive_directory: config.receive_dir.display().to_string(),
+            local_battery: None,
         };
         let engine = Arc::new(Self {
             config,
@@ -172,6 +266,8 @@ impl Engine {
                 snapshot,
                 trusted,
                 sessions: HashMap::new(),
+                battery_received: HashMap::new(),
+                local_battery_received: None,
             }),
             runtime,
             tasks: Mutex::new(vec![]),
@@ -214,7 +310,94 @@ impl Engine {
         Ok(engine)
     }
     pub fn snapshot(&self) -> Snapshot {
-        lock(&self.state).snapshot.clone()
+        let mut state = lock(&self.state);
+        Self::expire_batteries(&mut state, Instant::now());
+        state.snapshot.clone()
+    }
+    /// Update this device's battery reading. Publishing is opt-in for each
+    /// paired recipient; changes are coalesced and absent readings withdraw it.
+    pub fn update_local_battery(&self, status: Option<BatteryStatus>) -> Result<()> {
+        ensure!(
+            !self.stopped.load(Ordering::SeqCst),
+            "OneConnect is stopped"
+        );
+        if let Some(status) = status {
+            ensure!(
+                status.level <= 100,
+                "Battery percentage must be between 0 and 100"
+            );
+        }
+        let mut state = lock(&self.state);
+        ensure!(
+            !self.stopped.load(Ordering::SeqCst),
+            "OneConnect is stopped"
+        );
+        Self::record_local_battery(&mut state, status, Instant::now());
+        Ok(())
+    }
+    fn record_local_battery(state: &mut State, status: Option<BatteryStatus>, instant: Instant) {
+        // A valid unchanged provider read is still evidence of freshness. Only
+        // status changes wake writers; their heartbeat refreshes stable values.
+        state.local_battery_received = status.map(|_| instant);
+        if state.snapshot.local_battery != status {
+            state.snapshot.local_battery = status;
+            for session in state.sessions.values() {
+                session.battery_changed.notify_one();
+            }
+        }
+    }
+    fn expire_batteries(state: &mut State, instant: Instant) {
+        if state.snapshot.local_battery.is_none() {
+            state.local_battery_received = None;
+        } else if !state.local_battery_received.is_some_and(|received| {
+            instant.saturating_duration_since(received) < LOCAL_BATTERY_FRESHNESS
+        }) {
+            Self::record_local_battery(state, None, instant);
+        }
+        state.battery_received.retain(|peer, received| {
+            let fresh = instant.saturating_duration_since(*received) < BATTERY_FRESHNESS;
+            if !fresh {
+                if let Some(p) = state.snapshot.peers.iter_mut().find(|p| p.id == *peer) {
+                    p.battery = None;
+                }
+            }
+            fresh
+        });
+    }
+    fn record_battery(
+        state: &mut State,
+        peer: &str,
+        session: &Session,
+        status: Option<BatteryStatus>,
+        instant: Instant,
+        received_at: u64,
+    ) -> Result<()> {
+        if let Some(status) = status {
+            ensure!(status.level <= 100, "Invalid battery percentage");
+        }
+        ensure!(
+            session.authorized.load(Ordering::SeqCst)
+                && state.trusted.get(peer).is_some_and(|p| p.paired)
+                && state.sessions.get(peer).is_some_and(|s| s.id == session.id),
+            "Unpaired device attempted a protected action"
+        );
+        let p = state
+            .snapshot
+            .peers
+            .iter_mut()
+            .find(|p| p.id == peer)
+            .context("Device disconnected")?;
+        p.battery = status.map(|status| RemoteBattery {
+            level: status.level,
+            charging: status.charging,
+            updated_at: received_at,
+        });
+        if status.is_some() {
+            state.battery_received.insert(peer.into(), instant);
+        } else {
+            state.battery_received.remove(peer);
+        }
+        Ok(())
     }
     pub fn connect(self: &Arc<Self>, address: &str) -> Result<()> {
         ensure!(
@@ -323,7 +506,10 @@ impl Engine {
             s.trusted.remove(peer);
             if let Some(p) = s.snapshot.peers.iter_mut().find(|p| p.id == peer) {
                 p.paired = false;
+                p.battery = None;
+                p.permissions.share_battery = false;
             }
+            s.battery_received.remove(peer);
             (s.sessions.get(peer).cloned(), self.save_trust(&s))
         };
         if let Some(session) = session {
@@ -340,8 +526,8 @@ impl Engine {
     /// active transfers unchanged; callers receive an error and may retry.
     pub fn set_permission(&self, peer: &str, permission: &str, value: &str) -> Result<()> {
         ensure!(
-            ["files", "text"].contains(&permission),
-            "Permission must be files or text"
+            ["files", "text", "battery"].contains(&permission),
+            "Permission must be files, text or battery"
         );
         let allowed = match value {
             "allow" => true,
@@ -358,6 +544,7 @@ impl Engine {
             match permission {
                 "files" => paired.permissions.receive_files = allowed,
                 "text" => paired.permissions.receive_text = allowed,
+                "battery" => paired.permissions.share_battery = allowed,
                 _ => unreachable!(),
             }
             let permissions = paired.permissions.clone();
@@ -383,6 +570,9 @@ impl Engine {
             (state.sessions.get(peer).cloned(), cancelled)
         };
         if let Some(session) = session {
+            if permission == "battery" {
+                session.battery_changed.notify_one();
+            }
             if permission == "files" && !allowed {
                 session.incoming_changed.notify_one();
                 for id in cancelled {
@@ -415,7 +605,7 @@ impl Engine {
                 ("id", local.id.as_str()),
                 ("name", local.name.as_str()),
                 ("platform", local.platform.as_str()),
-                ("version", "1"),
+                ("version", "2"),
             ];
             let service = mdns_sd::ServiceInfo::new(
                 SERVICE_TYPE,
@@ -540,8 +730,12 @@ impl Engine {
         state.sessions.clear();
         state.snapshot.discovery_running = false;
         state.snapshot.pairing_requests.clear();
+        state.snapshot.local_battery = None;
+        state.local_battery_received = None;
+        state.battery_received.clear();
         for p in &mut state.snapshot.peers {
             p.online = false;
+            p.battery = None;
         }
         for t in &mut state.snapshot.transfers {
             if !["complete", "failed", "cancelled"].contains(&t.status.as_str()) {
@@ -565,8 +759,23 @@ impl Engine {
     fn save_trust_map(&self, trusted: &BTreeMap<String, Peer>) -> Result<()> {
         security::atomic_write(
             &self.config.storage_dir.join("trusted.json"),
-            &serde_json::to_vec(trusted)?,
+            &Self::encode_trust(trusted)?,
         )
+    }
+    fn encode_trust(trusted: &BTreeMap<String, Peer>) -> Result<Vec<u8>> {
+        let mut value = serde_json::to_value(trusted)?;
+        for peer in value
+            .as_object_mut()
+            .context("Invalid trust map")?
+            .values_mut()
+        {
+            // Peer is also the public snapshot model. Runtime telemetry must not
+            // be serialized into the persistent trust record.
+            peer.as_object_mut()
+                .context("Invalid paired device")?
+                .remove("battery");
+        }
+        Ok(serde_json::to_vec(&value)?)
     }
     fn complete_pairing(&self, peer: &str, session: &Session) -> Result<()> {
         if !session.local_approved.load(Ordering::SeqCst)
@@ -595,6 +804,7 @@ impl Engine {
             .pairing_requests
             .retain(|r| r.peer_id != peer);
         session.authorized.store(true, Ordering::SeqCst);
+        session.battery_changed.notify_one();
         Ok(())
     }
     fn add_transfer(&self, t: Transfer) -> Result<()> {
@@ -676,7 +886,9 @@ impl Engine {
             s.snapshot.pairing_requests.retain(|r| r.peer_id != peer);
             if let Some(p) = s.snapshot.peers.iter_mut().find(|p| p.id == peer) {
                 p.online = false;
+                p.battery = None;
             }
+            s.battery_received.remove(&peer);
             for t in &mut s.snapshot.transfers {
                 if t.peer_id == peer
                     && !["complete", "failed", "cancelled"].contains(&t.status.as_str())
@@ -800,6 +1012,7 @@ impl Engine {
             remote_approved: AtomicBool::new(false),
             abort: Mutex::new(vec![]),
             incoming_changed: tokio::sync::Notify::new(),
+            battery_changed: tokio::sync::Notify::new(),
         });
         {
             let mut state = lock(&self.state);
@@ -812,6 +1025,18 @@ impl Engine {
                 state.trusted.remove(&peer_id);
                 self.save_trust(&state)?;
             }
+            let mut permissions = state
+                .snapshot
+                .peers
+                .iter()
+                .find(|p| p.id == peer_id)
+                .map(|p| p.permissions.clone())
+                .unwrap_or_default();
+            // A new pairing requires a new disclosure decision. Retaining an
+            // old battery opt-in after either side forgets trust is unsafe.
+            if !(trusted && paired) {
+                permissions.share_battery = false;
+            }
             let peer = Peer {
                 id: peer_id.clone(),
                 name: name.clone(),
@@ -820,13 +1045,8 @@ impl Engine {
                 paired: trusted && paired,
                 online: true,
                 last_seen: now(),
-                permissions: state
-                    .snapshot
-                    .peers
-                    .iter()
-                    .find(|p| p.id == peer_id)
-                    .map(|p| p.permissions.clone())
-                    .unwrap_or_default(),
+                battery: None,
+                permissions,
             };
             if let Some(p) = state.snapshot.peers.iter_mut().find(|p| p.id == peer_id) {
                 *p = peer;
@@ -849,8 +1069,31 @@ impl Engine {
             state.sessions.insert(peer_id.clone(), session.clone());
         }
         let (read, mut write) = tokio::io::split(stream);
+        let writer_engine = Arc::downgrade(&self);
+        let writer_peer = peer_id.clone();
+        let writer_session = session.clone();
         let writer = tokio::spawn(async move {
-            while let Some(frame) = rx.recv().await {
+            let mut battery = BatteryDispatch::default();
+            let mut battery_due = Instant::now();
+            loop {
+                let frame = tokio::select! {
+                    frame = rx.recv() => match frame { Some(frame) => Some(frame), None => break },
+                    _ = writer_session.battery_changed.notified() => {
+                        battery_due = Instant::now();
+                        None
+                    },
+                    _ = tokio::time::sleep_until(tokio::time::Instant::from_std(battery_due)) => {
+                        let Some(engine) = writer_engine.upgrade() else { break };
+                        if engine.stopped.load(Ordering::SeqCst) { break; }
+                        let instant = Instant::now();
+                        let (frame, next) = battery.prepare(
+                            &mut lock(&engine.state), &writer_peer, &writer_session, instant
+                        );
+                        battery_due = instant + next;
+                        frame
+                    }
+                };
+                let Some(frame) = frame else { continue };
                 if protocol::write_frame(&mut write, frame).await.is_err() {
                     break;
                 }
@@ -936,7 +1179,10 @@ impl Engine {
                     s.trusted.remove(peer);
                     if let Some(p) = s.snapshot.peers.iter_mut().find(|p| p.id == peer) {
                         p.paired = false;
+                        p.battery = None;
+                        p.permissions.share_battery = false;
                     }
+                    s.battery_received.remove(peer);
                     self.save_trust(&s)?;
                     session.authorized.store(false, Ordering::SeqCst);
                     bail!("Device removed pairing");
@@ -949,6 +1195,16 @@ impl Engine {
                         "Unpaired device attempted a protected action"
                     );
                     match frame {
+                        Frame::Control(Control::Battery { status }) => {
+                            Self::record_battery(
+                                &mut lock(&self.state),
+                                peer,
+                                &session,
+                                status,
+                                Instant::now(),
+                                now(),
+                            )?;
+                        }
                         Frame::Control(Control::Text { id, text, kind }) => {
                             uuid::Uuid::parse_str(&id)?;
                             ensure!(
@@ -1364,7 +1620,7 @@ impl Engine {
             ("id", local.id.as_str()),
             ("name", local.name.as_str()),
             ("platform", local.platform.as_str()),
-            ("version", "1"),
+            ("version", "2"),
         ];
         let Ok(service) = mdns_sd::ServiceInfo::new(
             SERVICE_TYPE,
@@ -1436,6 +1692,7 @@ impl Engine {
                             online: false,
                             last_seen: now(),
                             permissions: PeerPermissions::default(),
+                            battery: None,
                         });
                     }
                 }

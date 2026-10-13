@@ -163,6 +163,10 @@ private enum class Screen(val title: String, val icon: ImageVector) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text(livePeer.name, style = MaterialTheme.typography.headlineMedium)
                 Text(if (livePeer.paired) "${livePeer.platform.replaceFirstChar(Char::uppercase)} · ${if (livePeer.online) "Connected" else "Offline"}" else "Compare a code to connect securely", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (livePeer.paired && livePeer.online) {
+                    livePeer.visibleBattery()?.let { BatteryBadge(it, motion) }
+                        ?: Text("Battery unavailable", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
                 if (!livePeer.online || !livePeer.paired) {
                     Button(onClick = { selectedPeer = null; onCommand("connect", listOf("address" to livePeer.address)) }, modifier = Modifier.fillMaxWidth(), enabled = state.running && livePeer.address.isNotBlank()) {
                         Text(if (livePeer.paired) "Reconnect" else "Pair device")
@@ -178,11 +182,19 @@ private enum class Screen(val title: String, val icon: ImageVector) {
                         Text("Allow from this device", style = MaterialTheme.typography.titleLarge)
                         Text("Choose what ${livePeer.name} can send to this phone.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                     }
-                    IncomingPermissionToggle("Files and photos", livePeer.permissions.receiveFiles, state.running && !state.busy, motion) { allow ->
+                    DevicePermissionToggle("Files and photos", livePeer.permissions.receiveFiles, state.running && !state.busy, motion) { allow ->
                         onCommand("setPermission", listOf("peerId" to livePeer.id, "permission" to "files", "value" to if (allow) "allow" else "block"))
                     }
-                    IncomingPermissionToggle("Text and links", livePeer.permissions.receiveText, state.running && !state.busy, motion) { allow ->
+                    DevicePermissionToggle("Text and links", livePeer.permissions.receiveText, state.running && !state.busy, motion) { allow ->
                         onCommand("setPermission", listOf("peerId" to livePeer.id, "permission" to "text", "value" to if (allow) "allow" else "block"))
+                    }
+                    Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Share from this phone", style = MaterialTheme.typography.titleLarge)
+                        Text("Let ${livePeer.name} see this phone's charge level. Battery sharing starts off.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    DevicePermissionToggle("Share my battery", livePeer.permissions.shareBattery, state.running && !state.busy, motion,
+                        checkedDescription = "Sharing", uncheckedDescription = "Private") { allow ->
+                        onCommand("setPermission", listOf("peerId" to livePeer.id, "permission" to "battery", "value" to if (allow) "allow" else "block"))
                     }
                     TextButton(onClick = { selectedPeer = null; unpair = livePeer }, modifier = Modifier.fillMaxWidth()) { Text("Forget device", color = MaterialTheme.colorScheme.error) }
                 }
@@ -264,7 +276,7 @@ private enum class Screen(val title: String, val icon: ImageVector) {
             var visible by remember(peer.id) { mutableStateOf(!motion) }
             LaunchedEffect(peer.id) { delay(40); visible = true }
             AnimatedVisibility(visible, enter = if (motion) fadeIn(tween(250)) + expandVertically(spring(stiffness = Spring.StiffnessLow)) else EnterTransition.None) {
-                DeviceCard(peer) { onSelect(peer) }
+                DeviceCard(peer, motion) { onSelect(peer) }
             }
         }
         item { OutlinedButton(onClick = onAdd, enabled = running, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp)) { Icon(Icons.Outlined.Add, null); Spacer(Modifier.width(8.dp)); Text("Add a device") } }
@@ -299,7 +311,7 @@ private enum class Screen(val title: String, val icon: ImageVector) {
     }
 }
 
-@Composable private fun DeviceCard(peer: Peer, onClick: () -> Unit) {
+@Composable private fun DeviceCard(peer: Peer, motion: Boolean, onClick: () -> Unit) {
     Surface(onClick = onClick, shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
         Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
             val icon = if (peer.platform.lowercase() == "android") Icons.Outlined.Smartphone else Icons.Outlined.Laptop
@@ -307,8 +319,30 @@ private enum class Screen(val title: String, val icon: ImageVector) {
             Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                 Text(peer.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(if (!peer.paired) "Nearby · Ready to pair" else if (peer.online) "Connected" else "Offline", color = if (peer.paired && peer.online) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                peer.visibleBattery()?.let { battery ->
+                    Box(Modifier.padding(top = 9.dp)) { BatteryBadge(battery, motion) }
+                }
             }
             Icon(Icons.Outlined.ChevronRight, "Open ${peer.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable private fun BatteryBadge(battery: RemoteBattery, motion: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    val tint = if (battery.level <= 15 && !battery.charging) colors.error else colors.primary
+    val progress by animateFloatAsState(battery.level / 100f,
+        animationSpec = if (motion) tween(350, easing = FastOutSlowInEasing) else snap(), label = "battery level")
+    val status = if (battery.charging) "Charging" else if (battery.level == 100) "Full" else "Battery"
+    Surface(color = tint.copy(alpha = .08f), shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = "$status ${battery.level} percent" }) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (battery.charging) Icons.Outlined.BatteryChargingFull else Icons.Outlined.BatteryFull, null, tint = tint, modifier = Modifier.size(17.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("${battery.level}%${if (battery.charging) " · Charging" else if (battery.level == 100) " · Full" else ""}", color = tint, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                LinearProgressIndicator(progress = { progress }, modifier = Modifier.width(72.dp).height(3.dp), color = tint,
+                    trackColor = tint.copy(alpha = .15f), drawStopIndicator = {})
+            }
         }
     }
 }
@@ -441,6 +475,20 @@ private enum class Screen(val title: String, val icon: ImageVector) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { PageHeading("Make it yours", "A few details. Your kind of flow.") }
         item { ActionTile(Icons.Outlined.Smartphone, snapshot.localDevice.name, "Change this phone's name", onClick = onRename) }
+        item {
+            Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
+                Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Icon(Icons.Outlined.BatteryFull, null, tint = MaterialTheme.colorScheme.primary)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("This phone's battery", style = MaterialTheme.typography.titleMedium)
+                        Text("Choose who can see it in each device's settings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    val local = snapshot.localBattery?.takeIf { running && it.level in 0..100 }
+                    if (local != null) BatteryBadge(RemoteBattery(local.level, local.charging), motion)
+                    else Text("Unavailable", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
         item { SwitchTile("Keep devices connected", "Show this phone to nearby devices", running, onRunningChange) }
         item { SwitchTile("Dark appearance", "A softer glow after hours", dark, onThemeChange) }
         item { SwitchTile("Animations", "Gentle motion throughout the app", motion, onMotionChange) }
@@ -507,7 +555,8 @@ private enum class Screen(val title: String, val icon: ImageVector) {
     }
 }
 
-@Composable private fun IncomingPermissionToggle(title: String, checked: Boolean, enabled: Boolean, motion: Boolean, onChange: (Boolean) -> Unit) {
+@Composable private fun DevicePermissionToggle(title: String, checked: Boolean, enabled: Boolean, motion: Boolean,
+    checkedDescription: String = "Allowed", uncheckedDescription: String = "Blocked", onChange: (Boolean) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val thumbPosition by animateDpAsState(if (checked) 20.dp else 0.dp,
         animationSpec = if (motion) spring(dampingRatio = .85f, stiffness = Spring.StiffnessMediumLow) else snap(), label = "sharing thumb")
@@ -517,11 +566,11 @@ private enum class Screen(val title: String, val icon: ImageVector) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
-                Text(if (checked) "Allowed" else "Blocked", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 3.dp))
+                Text(if (checked) checkedDescription else uncheckedDescription, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 3.dp))
             }
             Box(Modifier.size(52.dp, 48.dp).alpha(if (enabled) 1f else .4f)
                 .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
-                .semantics { contentDescription = title; stateDescription = if (checked) "Allowed" else "Blocked" }, contentAlignment = Alignment.Center) {
+                .semantics { contentDescription = title; stateDescription = if (checked) checkedDescription else uncheckedDescription }, contentAlignment = Alignment.Center) {
                 Box(Modifier.size(52.dp, 32.dp).clip(CircleShape).background(trackColor).border(1.dp, if (checked) colors.primary else colors.outline, CircleShape).padding(4.dp)) {
                     Box(Modifier.offset(x = thumbPosition).size(24.dp).clip(CircleShape).background(if (checked) colors.onPrimary else colors.onSurfaceVariant), contentAlignment = Alignment.Center) {
                         if (checked) Icon(Icons.Outlined.Check, null, tint = colors.primary, modifier = Modifier.size(13.dp))

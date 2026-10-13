@@ -32,6 +32,21 @@ pub struct LocalDevice {
     pub platform: String,
     pub port: u16,
 }
+/// A provider reading. An invalid percentage is rejected at the engine boundary.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BatteryStatus {
+    pub level: u8,
+    pub charging: bool,
+}
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteBattery {
+    pub level: u8,
+    pub charging: bool,
+    /// Local receipt time, never a timestamp chosen by a remote device.
+    pub updated_at: u64,
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Peer {
@@ -44,18 +59,22 @@ pub struct Peer {
     pub last_seen: u64,
     #[serde(default)]
     pub permissions: PeerPermissions,
+    #[serde(default)]
+    pub battery: Option<RemoteBattery>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct PeerPermissions {
     pub receive_files: bool,
     pub receive_text: bool,
+    pub share_battery: bool,
 }
 impl Default for PeerPermissions {
     fn default() -> Self {
         Self {
             receive_files: true,
             receive_text: true,
+            share_battery: false,
         }
     }
 }
@@ -99,4 +118,6 @@ pub struct Snapshot {
     pub messages: Vec<Message>,
     pub discovery_running: bool,
     pub receive_directory: String,
+    #[serde(default)]
+    pub local_battery: Option<BatteryStatus>,
 }

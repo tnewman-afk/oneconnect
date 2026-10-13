@@ -7,8 +7,8 @@ import { useService } from './use-service';
 vi.mock('./service', () => ({ nativeAvailable: true, snapshot: vi.fn(), perform: vi.fn() }));
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
-function snapshot(receiveFiles: boolean): Snapshot {
-  return { localDevice: { id: 'computer', name: 'Computer', platform: 'windows', port: 53317 }, peers: [{ id: 'phone', name: 'Phone', platform: 'android', address: '192.168.1.2:53317', paired: true, online: false, lastSeen: 0, permissions: { receiveFiles, receiveText: true } }], pairingRequests: [], transfers: [], messages: [], discoveryRunning: true, receiveDirectory: '/Downloads/OneConnect' };
+function snapshot(receiveFiles: boolean, shareBattery = false): Snapshot {
+  return { localDevice: { id: 'computer', name: 'Computer', platform: 'windows', port: 53317 }, peers: [{ id: 'phone', name: 'Phone', platform: 'android', address: '192.168.1.2:53317', paired: true, online: false, lastSeen: 0, permissions: { receiveFiles, receiveText: true, shareBattery } }], pairingRequests: [], transfers: [], messages: [], discoveryRunning: true, receiveDirectory: '/Downloads/OneConnect' };
 }
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -16,7 +16,7 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-describe('authoritative incoming permissions', () => {
+describe('authoritative sharing permissions', () => {
   it('does not let an older poll undo the grant returned by a successful action', async () => {
     const oldPoll = deferred<ServiceResponse>();
     const allowed = { ok: true, snapshot: snapshot(true) };
@@ -48,5 +48,36 @@ describe('authoritative incoming permissions', () => {
     await act(async () => { pending.resolve({ ok: true, snapshot: snapshot(false) }); await change; });
     expect(result.current.busy).toBe(false);
     expect(result.current.data?.peers[0].permissions.receiveFiles).toBe(false);
+  });
+  it('waits for confirmed battery consent and rejects a stale poll after the save', async () => {
+    const oldPoll = deferred<ServiceResponse>();
+    const pending = deferred<ServiceResponse>();
+    const off = { ok: true, snapshot: snapshot(true, false) };
+    const on = { ok: true, snapshot: snapshot(true, true) };
+    vi.mocked(service.snapshot).mockResolvedValue(on).mockResolvedValueOnce(off).mockReturnValueOnce(oldPoll.promise);
+    vi.mocked(service.perform).mockReturnValue(pending.promise);
+    const { result } = renderHook(useService);
+    await waitFor(() => expect(result.current.available).toBe(true));
+    let refresh!: Promise<void>;
+    let change!: Promise<ServiceResponse | undefined>;
+    act(() => { refresh = result.current.refresh(); });
+    act(() => { change = result.current.run({ action: 'set_permission', peerId: 'phone', permission: 'battery', value: 'allow' }); });
+    expect(result.current.busy).toBe(true);
+    expect(result.current.data?.peers[0].permissions.shareBattery).toBe(false);
+    await act(async () => { pending.resolve(on); await change; oldPoll.resolve(off); await refresh; });
+    expect(result.current.busy).toBe(false);
+    expect(result.current.data?.peers[0].permissions.shareBattery).toBe(true);
+    expect(result.current.data?.peers[0].permissions.receiveFiles).toBe(true);
+    expect(result.current.data?.peers[0].permissions.receiveText).toBe(true);
+  });
+  it('keeps battery consent unchanged and reports a rejected native save', async () => {
+    vi.mocked(service.snapshot).mockResolvedValue({ ok: true, snapshot: snapshot(true, true) });
+    vi.mocked(service.perform).mockResolvedValue({ ok: false, error: 'Could not save sharing settings.' });
+    const { result } = renderHook(useService);
+    await waitFor(() => expect(result.current.available).toBe(true));
+    await act(async () => { await result.current.run({ action: 'set_permission', peerId: 'phone', permission: 'battery', value: 'block' }); });
+    expect(result.current.data?.peers[0].permissions.shareBattery).toBe(true);
+    expect(result.current.error).toBe('Could not save sharing settings.');
+    expect(result.current.busy).toBe(false);
   });
 });

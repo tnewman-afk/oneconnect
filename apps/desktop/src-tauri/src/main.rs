@@ -71,9 +71,10 @@ impl batch::Backend for BatchBackend {
 
 #[derive(Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
-enum IncomingPermission {
+enum FeaturePermission {
     Files,
     Text,
+    Battery,
 }
 
 #[derive(Deserialize, serde::Serialize)]
@@ -106,7 +107,7 @@ enum ServiceAction {
     SetPermission {
         #[serde(rename = "peerId")]
         peer_id: String,
-        permission: IncomingPermission,
+        permission: FeaturePermission,
         value: PermissionDecision,
     },
     SendText {
@@ -401,11 +402,18 @@ mod tests {
     }
 
     #[test]
-    fn incoming_permissions_allow_only_the_two_supported_feature_grants() {
+    fn permissions_allow_only_the_three_supported_feature_grants() {
         let request =
             json!({"action":"set_permission","peerId":"peer","permission":"files","value":"block"});
         let parsed = serde_json::from_value::<ServiceAction>(request.clone()).unwrap();
         assert_eq!(serde_json::to_value(parsed).unwrap(), request);
+        let battery = json!({"action":"set_permission","peerId":"peer","permission":"battery","value":"allow"});
+        let parsed = serde_json::from_value::<ServiceAction>(battery.clone()).unwrap();
+        assert_eq!(serde_json::to_value(parsed).unwrap(), battery);
+        assert!(serde_json::from_value::<ServiceAction>(
+            json!({"action":"set_battery","level":99,"charging":true})
+        )
+        .is_err());
         assert!(serde_json::from_value::<ServiceAction>(json!({"action":"set_permission","peerId":"peer","permission":"commands","value":"allow"})).is_err());
         assert!(serde_json::from_value::<ServiceAction>(
             json!({"action":"set_permission","peerId":"peer","permission":"text","value":"always"})

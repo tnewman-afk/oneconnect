@@ -31,6 +31,8 @@ Pairing initially allows file and text receipt. Each paired device has independe
 
 Separate clipboard automation grants, receive prompts, quotas and permission audit history are later work. Received files are not automatically opened or executed.
 
+Battery level and charging status are disclosed only to a paired peer with a saved outgoing battery grant. This grant starts off, including migration from older trust files, and resets after forgetting/re-pairing. Native updates are coalesced and bounded; blocked peers cannot request a reading or change the local grant. Revocation withdraws pending status, although one frame already committed to the writer can arrive afterward. Provider data expires after 90 seconds without a successful reading, independently of UI polling. Received readings are runtime-only, timestamped locally and cleared after 120 seconds without refresh or on disconnect. The desktop webview cannot inject a battery reading; only native platform providers supply it.
+
 ## Known unfinished work
 
 Signed distribution/update validation, dependency vulnerability/SBOM gates, external cryptographic review, fuzzing, consent for additional capabilities, persistent resume, disk quotas, secure Linux key wrapping, certificate rotation and formal remote-relay review remain release gates. A crash may leave an unverified `.oneconnect-*.part` file in the receive directory; it is never presented as completed content. Windows receive filesystems must support same-directory hard links; Android/Linux require atomic no-replace rename support. Unsupported filesystems fail without overwriting existing content.

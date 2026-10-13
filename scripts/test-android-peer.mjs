@@ -48,7 +48,7 @@ const endpoint = process.platform === 'win32'
   : path.join(storage, 'control.sock');
 const rpc = request => fixtureRpc(endpoint, request);
 async function writeFixtureMarker(name, contents) {
-  assert(['test-approved-code', 'test-controller-complete'].includes(name));
+  assert(['test-approved-code', 'test-controller-complete', 'test-battery-grant'].includes(name));
   const writer = spawn(adb, [...adbArgs, 'shell', `run-as app.oneconnect.android sh -c 'cat > files/${name}'`], { windowsHide: true, signal: AbortSignal.timeout(10_000) });
   const written = new Promise((resolve, reject) => {
     writer.on('error', reject);
@@ -87,7 +87,8 @@ try {
   console.log('Desktop fixture ready. Installing the debug app and test APK on the disposable device.');
   await runAdb('install', '-r', apk);
   await runAdb('install', '-r', testApk);
-  await runAdb('shell', 'pm', 'clear', 'app.oneconnect.android');
+  const cleared = await runAdb('shell', 'pm', 'clear', 'app.oneconnect.android');
+  assert.equal(cleared.stdout.trim(), 'Success', 'The disposable app data must be cleared before starting a fresh native pairing fixture.');
   await runAdb('reverse', 'tcp:45454', 'tcp:45454');
   await runAdb('logcat', '-c');
   instrument = spawn(adb, [...adbArgs, 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', 'app.oneconnect.android.NativeIntegrationTest#localPeerRoundTrip', '-e', 'peerAddress', '127.0.0.1:45454', '-e', 'bidirectional', 'true', 'app.oneconnect.android.test/androidx.test.runner.AndroidJUnitRunner'], { windowsHide: true });
@@ -114,6 +115,28 @@ try {
   await rpc({ action: 'approve_pairing', requestId: approval.desktopRequest.id });
   const peer = await waitFor('mutually paired Android peer', async () => (await rpc({ action: 'snapshot' })).snapshot.peers.find(peer => peer.paired && peer.online));
   await waitFor('Android receiver ready', async () => (await runAdb('logcat', '-d', '-s', 'ONECONNECT_TEST:I', '*:S')).stdout.includes('ONECONNECT_READY'));
+  // No grant has been written to the disposable phone. Confirm default-off
+  // before asking its gated repository to opt in to actual OS battery data.
+  for (let check = 0; check < 8; check++) {
+    const snapshot = (await rpc({ action: 'snapshot' })).snapshot;
+    assert.equal(snapshot.peers.find(device => device.id === peer.id)?.battery ?? null, null);
+    await delay(250);
+  }
+  await writeFixtureMarker('test-battery-grant', 'allow');
+  const expectedBattery = await waitFor('actual Android battery provider reading', async () => {
+    const logs = (await runAdb('logcat', '-d', '-s', 'ONECONNECT_TEST:I', '*:S')).stdout;
+    const match = logs.match(/ONECONNECT_BATTERY_SHARED (\{[^\r\n]+\})/);
+    return match ? JSON.parse(match[1]) : undefined;
+  }, 30_000);
+  assert(Number.isInteger(expectedBattery.level) && expectedBattery.level >= 0 && expectedBattery.level <= 100);
+  assert.equal(typeof expectedBattery.charging, 'boolean');
+  await waitFor('opted-in Android battery over the encrypted session', async () => {
+    const battery = (await rpc({ action: 'snapshot' })).snapshot.peers.find(device => device.id === peer.id)?.battery;
+    return battery?.level === expectedBattery.level && battery?.charging === expectedBattery.charging;
+  }, 30_000);
+  await writeFixtureMarker('test-battery-grant', 'block');
+  await waitFor('Android battery withdrawal after blocking', async () =>
+    (await rpc({ action: 'snapshot' })).snapshot.peers.find(device => device.id === peer.id)?.battery == null, 30_000);
   console.log('Codes matched; both test endpoints approved pairing. Sending generated files and text in both directions.');
   const generated = Buffer.from(Array.from({ length: 256 * 1024 }, (_, i) => i % 251));
   const source = path.join(fixture, 'desktop-roundtrip.bin');
@@ -148,6 +171,8 @@ try {
   assert.equal(result.inboundBytes, generated.length);
   assert(result.inboundTextReceived && result.inboundTextCorrect && result.inboundFileReceived && result.paired);
   assert.equal(result.inboundCollisionPreserved, true, 'Android must preserve the existing file and publish the incoming original separately.');
+  assert.equal(result.batteryDefaultOff, true);
+  assert.equal(result.batteryConsentVerified, true);
   // Keep Android's engine alive until the desktop has received its final ACK
   // and independently verified both generated files and exact text.
   await writeFixtureMarker('test-controller-complete', 'complete');
@@ -156,7 +181,8 @@ try {
   assert.match(instrumentOutput, /OK \(1 test\)/);
   const report = { passed: true, platform: process.platform, bytesPerFile: generated.length,
     desktopToAndroidFiles: 1, androidToDesktopFiles: 2, desktopToAndroidBytes: generated.length, androidToDesktopBytes: generated.length * 2,
-    sha256: sha256(generated), matchingCodes: true, mutualApproval: true, androidSafQueueVerified: true, androidCollisionPreserved: true, android: result, at: new Date().toISOString() };
+    sha256: sha256(generated), matchingCodes: true, mutualApproval: true, androidSafQueueVerified: true, androidCollisionPreserved: true,
+    androidBatteryOptInVerified: true, androidBatteryWithdrawalVerified: true, android: result, at: new Date().toISOString() };
   await writeFile(path.join(artifacts, 'result.json'), `${JSON.stringify(report, null, 2)}\n`);
   console.log(`PASS: Android ↔ desktop mutual pairing, encrypted text and three 256 KiB files, actual SAF queue and SHA-256 checked. Report: ${path.join(artifacts, 'result.json')}`);
 } catch (error) {

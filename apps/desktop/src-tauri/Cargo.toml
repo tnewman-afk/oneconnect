@@ -1,5 +1,6 @@
 [package]
 name = "oneconnect-desktop"
+build = "build.rs"
 version = "0.1.0"
 description = "Your devices, together."
 edition = "2021"

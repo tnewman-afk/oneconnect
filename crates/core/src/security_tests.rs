@@ -33,7 +33,7 @@ async fn attacker(engine: &Engine, dir: &Path) -> (Wire, String, String) {
     protocol::write_frame(
         &mut tls,
         Frame::Control(Control::Hello {
-            version: 1,
+            version: protocol::VERSION,
             id: identity.id.clone(),
             name: "Test peer".into(),
             platform: "test".into(),
