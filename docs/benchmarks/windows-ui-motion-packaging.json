@@ -1,0 +1,156 @@
+{
+  "schemaVersion": 1,
+  "atUtc": "2026-10-13T20:14:51.7402779Z",
+  "platform": "windows-x64",
+  "source": {
+    "parentRevision": "7ef477f8fa5ebfc38f97addd456373d085b12135",
+    "dirty": true,
+    "description": "Working-tree idle-motion, visibility-polling and Windows residency-hint changes",
+    "inputHashes": [
+      {
+        "path": "Cargo.toml",
+        "sha256": "ad1cb58262d516b87b9d18677dcda07b00a8695f3e5f045105fa5012a4ebfbce"
+      },
+      {
+        "path": "Cargo.lock",
+        "sha256": "aa0dc32c14f179d948be637e88483a8a6f41311f6371eb4a1c288bc38f7c8820"
+      },
+      {
+        "path": "apps/desktop/package.json",
+        "sha256": "2762851e6275c6adc09bdcc0ecd25310aa4f630893a24198cdf5a7f92fb90a75"
+      },
+      {
+        "path": "apps/desktop/package-lock.json",
+        "sha256": "6e53167fd487392592d88729cfc24c5c3be999204bff991486d32d1d3ad027fb"
+      },
+      {
+        "path": "apps/desktop/src-tauri/Cargo.toml",
+        "sha256": "e6d84826fc51ac580fedbafb65a9553871e0674ce53c62d6df99810276cf4eb2"
+      },
+      {
+        "path": "apps/desktop/src-tauri/build.rs",
+        "sha256": "487059eaf8a947b80f20a9aacac038a5047b2ad69d2401b827376c67d6fe847f"
+      },
+      {
+        "path": "apps/desktop/src-tauri/tauri.conf.json",
+        "sha256": "5413d4a8915dbeea2c33258b89b2bde148b9c4b1d91b119341950b680c6bb7e6"
+      },
+      {
+        "path": "apps/desktop/src-tauri/src/main.rs",
+        "sha256": "669d16eabf564dbbb41b83e2941510108110183ab48589254cb48ae9d71bb3b6"
+      },
+      {
+        "path": "apps/desktop/src-tauri/src/memory.rs",
+        "sha256": "c5565117f198e74f69707e247f1d418271fd2ac960128c688c6a8e16622d1992"
+      },
+      {
+        "path": "apps/desktop/src-tauri/src/addresses.rs",
+        "sha256": "f5d3326a9a644cf05b82340208b158d3f4aec09d15bcb1bca41d03d0cb13971c"
+      },
+      {
+        "path": "apps/desktop/src-tauri/src/batch.rs",
+        "sha256": "3dd008c7799249e85512d30f9427f2ef8b85140002187db01731e104be05bc78"
+      },
+      {
+        "path": "apps/desktop/src-tauri/capabilities/main.json",
+        "sha256": "5720e48f3d76868d3bd36086d6a1100ebc8833fc2a4942b6cd9f4e334a443be4"
+      },
+      {
+        "path": "apps/desktop/src-tauri/permissions/commands.toml",
+        "sha256": "6bdb433846ebab3f91b1c6da1d94850647d018862582a41f02f9204d39704c01"
+      },
+      {
+        "path": "apps/desktop/src/App.tsx",
+        "sha256": "0736b5490542358f248f397f9be70438584239e5a37f4397b82dbbed807c89f1"
+      },
+      {
+        "path": "apps/desktop/src/styles.css",
+        "sha256": "7e31733af6319ff83e3ae6b23f818380472404219edbb180a5d2882abd5cae51"
+      },
+      {
+        "path": "apps/desktop/src/use-service.ts",
+        "sha256": "f887cf531a5b7e935337d49b5d3c58398a88e0432d2db78fdb210a9bd8f3b016"
+      },
+      {
+        "path": "apps/desktop/src/use-file-queue.ts",
+        "sha256": "ff6a1300daf7ae95fc712da62293745dd8c6df32c87c8749674b5c025ef38d97"
+      },
+      {
+        "path": "apps/desktop/src/use-window-motion.ts",
+        "sha256": "800d33f0814ee8819f7e3e56b511da65696fb7743742a043e3b90b29af3436f2"
+      }
+    ]
+  },
+  "artifacts": [
+    {
+      "path": "target/release/oneconnect-desktop.exe",
+      "bytes": 9709568,
+      "sha256": "c0884308c06a97d0c127efa52ce381fac3b201c890275436918105f1fb56e0e0"
+    },
+    {
+      "path": "target/release/bundle/nsis/OneConnect_0.1.0_x64-setup.exe",
+      "bytes": 3480366,
+      "sha256": "1a3f910bafdc2bfd9def8db5d95bbe93717e4f0122f33b8027314127af30067b"
+    },
+    {
+      "path": "target/release/binaries/oneconnect-daemon.exe",
+      "bytes": 4175360,
+      "sha256": "5faca7c44ef298b9212d29b66151cc64c1426b94f2fa0bcc10a2ca7af2b225eb"
+    },
+    {
+      "path": "apps/desktop/src-tauri/binaries/oneconnect-daemon.exe",
+      "bytes": 4175360,
+      "sha256": "5faca7c44ef298b9212d29b66151cc64c1426b94f2fa0bcc10a2ca7af2b225eb"
+    },
+    {
+      "path": "target/x86_64-pc-windows-msvc/release/oneconnect-daemon.exe",
+      "bytes": 4175360,
+      "sha256": "5faca7c44ef298b9212d29b66151cc64c1426b94f2fa0bcc10a2ca7af2b225eb"
+    }
+  ],
+  "productionAssets": [
+    {
+      "name": "index-Bp_lNmbk.js",
+      "bytes": 283736,
+      "sha256": "ed06d806f1f5bc028d77086f5168d2442c719fdb56ca9c1b8fbbe43a607e3518"
+    },
+    {
+      "name": "index-Y0tfyVyu.css",
+      "bytes": 47676,
+      "sha256": "95d20128b2898ad7392c3a78b3ece6a83bc96650074bfd13440a161a51664c75"
+    }
+  ],
+  "nativePreview": {
+    "minimizeAndRestoreVerified": true,
+    "pairingDialogAndEscapeVerified": true,
+    "darkAndLightVerified": true,
+    "screenshots": [
+      {
+        "name": "windows-motion-dark.jpg",
+        "width": 1322,
+        "height": 931,
+        "bytes": 104591,
+        "sha256": "56ae796664cc74134ecd999225396d11c5db4f16acceb5a3ee8a645481544d86"
+      },
+      {
+        "name": "windows-motion-light.jpg",
+        "width": 1322,
+        "height": 931,
+        "bytes": 108468,
+        "sha256": "0a15d5ba0a7f0f941fb72e282c33a44f7130a52a1b9fbded4f62296c6444ed22"
+      }
+    ]
+  },
+  "validation": {
+    "reactTests": 58,
+    "nativeWindowsTests": 18,
+    "strictDesktopClippyPassed": true,
+    "typeCheckAndProductionAssetsPassed": true,
+    "workspaceFormatPassed": true
+  },
+  "limitations": [
+    "Unsigned alpha packaging; installation/servicing were not rerun for this executable.",
+    "Native preview uses an unpaired Windows profile; no physical LAN or Android device coverage is inferred.",
+    "Memory hints are best effort; the performance reports preserve observed CPU and memory differences across foreground/minimized/restored states."
+  ]
+}

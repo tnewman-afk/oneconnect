@@ -2394,6 +2394,8 @@ dependencies = [
  "tauri-plugin-dialog",
  "tempfile",
  "uuid",
+ "webview2-com",
+ "windows-core",
 ]
 
 [[package]]

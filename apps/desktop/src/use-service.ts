@@ -33,11 +33,15 @@ export function useService() {
   }, [accept]);
   useEffect(() => {
     if (!service.nativeAvailable) return;
-    void refresh();
-    const timer = window.setInterval(() => { if (!document.hidden) void refresh(); }, 2000);
-    const onVisible = () => { if (!document.hidden) void refresh(); };
+    let timer: number | undefined;
+    const onVisible = () => {
+      if (timer !== undefined) window.clearInterval(timer);
+      timer = undefined;
+      if (!document.hidden) { void refresh(); timer = window.setInterval(() => void refresh(), 2000); }
+    };
+    onVisible();
     document.addEventListener('visibilitychange', onVisible);
-    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); };
+    return () => { if (timer !== undefined) window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); };
   }, [refresh]);
   const run = useCallback(async (work: Action | (() => Promise<ServiceResponse>)): Promise<ServiceResponse | undefined> => {
     if (acting.current) return undefined;

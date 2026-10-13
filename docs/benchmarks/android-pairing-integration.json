@@ -1,0 +1,167 @@
+{
+  "passed": true,
+  "commit": "7ef477f8fa5ebfc38f97addd456373d085b12135",
+  "buildRun": "https://github.com/tnewman-afk/oneconnect/actions/runs/38455176744",
+  "checksRun": "https://github.com/tnewman-afk/oneconnect/actions/runs/38455176878",
+  "scenario": "API 36 x86_64 Android emulator and Linux daemon; exact Android JNI receipt/session assertions, three fresh identities and app-data resets.",
+  "uiTests": 11,
+  "freshPairings": 3,
+  "sha256VerifiedFiles": 9,
+  "totalFileBytes": 2359296,
+  "rounds": [
+    {
+      "attempt": 1,
+      "passed": true,
+      "platform": "linux",
+      "bytesPerFile": 262144,
+      "desktopToAndroidFiles": 1,
+      "androidToDesktopFiles": 2,
+      "desktopToAndroidBytes": 262144,
+      "androidToDesktopBytes": 524288,
+      "sha256": "31a1f9dea0169551092d05e8bf4a446228c8c3eb4c9b713c66adcb7fd53c89be",
+      "matchingCodes": true,
+      "mutualApproval": true,
+      "androidSafQueueVerified": true,
+      "androidCollisionPreserved": true,
+      "androidBatteryOptInVerified": true,
+      "androidBatteryWithdrawalVerified": true,
+      "androidConnectionReceiptVerified": true,
+      "android": {
+        "paired": true,
+        "peerId": "62085d875882a2823045f5f9b0aadb209dfae5083b1f29c26bb028ca9482cff7",
+        "connectionReceiptVerified": true,
+        "batteryDefaultOff": true,
+        "batteryConsentVerified": true,
+        "outboundStatus": "complete",
+        "outboundBytes": 262144,
+        "outboundSha256": "31a1f9dea0169551092d05e8bf4a446228c8c3eb4c9b713c66adcb7fd53c89be",
+        "outboundFiles": [
+          {
+            "fileName": "android-roundtrip.bin",
+            "status": "complete",
+            "totalBytes": 262144,
+            "transferredBytes": 262144,
+            "sha256": "31a1f9dea0169551092d05e8bf4a446228c8c3eb4c9b713c66adcb7fd53c89be"
+          },
+          {
+            "fileName": "android-second.bin",
+            "status": "complete",
+            "totalBytes": 262144,
+            "transferredBytes": 262144,
+            "sha256": "31a1f9dea0169551092d05e8bf4a446228c8c3eb4c9b713c66adcb7fd53c89be"
+          }
+        ],
+        "inboundTextReceived": true,
+        "inboundTextCorrect": true,
+        "inboundCollisionPreserved": true,
+        "inboundFileReceived": true,
+        "inboundBytes": 262144,
+        "inboundSha256": "31a1f9dea0169551092d05e8bf4a446228c8c3eb4c9b713c66adcb7fd53c89be"
+      },
+      "at": "2026-10-13T19:41:00.572Z"
+    },
+    {
+      "attempt": 2,
+      "passed": true,
+      "platform": "linux",
+      "bytesPerFile": 262144,
+      "desktopToAndroidFiles": 1,
+      "androidToDesktopFiles": 2,
+      "desktopToAndroidBytes": 262144,
+      "androidToDesktopBytes": 524288,
+      "sha256": "31a1f9dea0169551092d05e8bf4a446228c8c3eb4c9b713c66adcb7fd53c89be",
+      "matchingCodes": true,
+      "mutualApproval": true,
+      "androidSafQueueVerified": true,
+      "androidCollisionPreserved": true,
+      "androidBatteryOptInVerified": true,
+      "androidBatteryWithdrawalVerified": true,
+      "androidConnectionReceiptVerified": true,
+      "android": {
+        "paired": true,
+        "peerId": "8414d626846b04ac072fd343dda9acee75ce60b0e8f862173f4d0fd6aea0c0af",
+        "connectionReceiptVerified": true,
+        "batteryDefaultOff": true,
+        "batteryConsentVerified": true,
+        "outboundStatus": "complete",
+        "outboundBytes": 262144,
+        "outboundSha256": "31a1f9dea0169551092d05e8bf4a446228c8c3eb4c9b713c66adcb7fd53c89be",
+        "outboundFiles": [
+          {
+            "fileName": "android-roundtrip.bin",
+            "status": "complete",
+            "totalBytes": 262144,
+            "transferredBytes": 262144,
+            "sha256": "31a1f9dea0169551092d05e8bf4a446228c8c3eb4c9b713c66adcb7fd53c89be"
+          },
+          {
+            "fileName": "android-second.bin",
+            "status": "complete",
+            "totalBytes": 262144,
+            "transferredBytes": 262144,
+            "sha256": "31a1f9dea0169551092d05e8bf4a446228c8c3eb4c9b713c66adcb7fd53c89be"
+          }
+        ],
+        "inboundTextReceived": true,
+        "inboundTextCorrect": true,
+        "inboundCollisionPreserved": true,
+        "inboundFileReceived": true,
+        "inboundBytes": 262144,
+        "inboundSha256": "31a1f9dea0169551092d05e8bf4a446228c8c3eb4c9b713c66adcb7fd53c89be"
+      },
+      "at": "2026-10-13T19:41:44.088Z"
+    },
+    {
+      "attempt": 3,
+      "passed": true,
+      "platform": "linux",
+      "bytesPerFile": 262144,
+      "desktopToAndroidFiles": 1,
+      "androidToDesktopFiles": 2,
+      "desktopToAndroidBytes": 262144,
+      "androidToDesktopBytes": 524288,
+      "sha256": "31a1f9dea0169551092d05e8bf4a446228c8c3eb4c9b713c66adcb7fd53c89be",
+      "matchingCodes": true,
+      "mutualApproval": true,
+      "androidSafQueueVerified": true,
+      "androidCollisionPreserved": true,
+      "androidBatteryOptInVerified": true,
+      "androidBatteryWithdrawalVerified": true,
+      "androidConnectionReceiptVerified": true,
+      "android": {
+        "paired": true,
+        "peerId": "0c7a5982de3604465dc4d5a4529ca69bce262d0b913758cdc6f1e4278fe76f1a",
+        "connectionReceiptVerified": true,
+        "batteryDefaultOff": true,
+        "batteryConsentVerified": true,
+        "outboundStatus": "complete",
+        "outboundBytes": 262144,
+        "outboundSha256": "31a1f9dea0169551092d05e8bf4a446228c8c3eb4c9b713c66adcb7fd53c89be",
+        "outboundFiles": [
+          {
+            "fileName": "android-roundtrip.bin",
+            "status": "complete",
+            "totalBytes": 262144,
+            "transferredBytes": 262144,
+            "sha256": "31a1f9dea0169551092d05e8bf4a446228c8c3eb4c9b713c66adcb7fd53c89be"
+          },
+          {
+            "fileName": "android-second.bin",
+            "status": "complete",
+            "totalBytes": 262144,
+            "transferredBytes": 262144,
+            "sha256": "31a1f9dea0169551092d05e8bf4a446228c8c3eb4c9b713c66adcb7fd53c89be"
+          }
+        ],
+        "inboundTextReceived": true,
+        "inboundTextCorrect": true,
+        "inboundCollisionPreserved": true,
+        "inboundFileReceived": true,
+        "inboundBytes": 262144,
+        "inboundSha256": "31a1f9dea0169551092d05e8bf4a446228c8c3eb4c9b713c66adcb7fd53c89be"
+      },
+      "at": "2026-10-13T19:42:20.779Z"
+    }
+  ],
+  "limitations": "Emulator integration, not physical Android, real-LAN or long-term battery validation."
+}

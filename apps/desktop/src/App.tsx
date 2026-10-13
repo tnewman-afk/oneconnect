@@ -11,6 +11,7 @@ import type { Peer } from './model';
 import * as service from './service';
 import { useService } from './use-service';
 import { useFileQueue } from './use-file-queue';
+import { useWindowMotion } from './use-window-motion';
 
 type Page = 'devices' | 'transfers' | 'clipboard' | 'inbox' | 'photos' | 'settings';
 type Theme = 'dark' | 'light';
@@ -34,6 +35,7 @@ function getTheme(): Theme {
 }
 
 export default function App() {
+  useWindowMotion();
   const state = useService();
   const fileQueue = useFileQueue();
   const { data, available, loading, busy, error, setError, run, refresh } = state;

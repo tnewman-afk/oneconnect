@@ -33,11 +33,22 @@ export function useFileQueue() {
   useEffect(() => {
     mounted.current = true;
     void refresh();
-    const timer = window.setInterval(() => { if (!document.hidden) void refresh(); }, 1000);
     const visible = () => { if (!document.hidden) void refresh(); };
     document.addEventListener('visibilitychange', visible);
-    return () => { mounted.current = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', visible); };
+    return () => { mounted.current = false; document.removeEventListener('visibilitychange', visible); };
   }, [refresh]);
+  const watching = selecting || envelope.picking || batchActive(envelope.batch);
+  useEffect(() => {
+    if (!watching) return;
+    let timer: number | undefined;
+    const sync = () => {
+      if (timer !== undefined) window.clearInterval(timer);
+      timer = document.hidden ? undefined : window.setInterval(() => void refresh(), 1000);
+    };
+    sync();
+    document.addEventListener('visibilitychange', sync);
+    return () => { if (timer !== undefined) window.clearInterval(timer); document.removeEventListener('visibilitychange', sync); };
+  }, [watching, refresh]);
   async function choose(peerId: string): Promise<boolean> {
     if (selectingRef.current || latest.current.picking || batchActive(latest.current.batch)) return false;
     const previousId = latest.current.batch?.id;

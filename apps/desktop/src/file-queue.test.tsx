@@ -12,9 +12,48 @@ const batch: FileBatch = { id: 'native-batch', peerId: 'verified-phone', peerNam
 function envelope(revision: number, current: FileBatch | null = batch): BatchEnvelope { return { revision, picking: false, batch: current }; }
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>((complete) => { resolve = complete; }); return { promise, resolve }; }
 beforeEach(() => { vi.mocked(service.batchSnapshot).mockResolvedValue(envelope(0, null)); });
-afterEach(() => { cleanup(); vi.resetAllMocks(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.resetAllMocks(); });
 
 describe('native file queue receipts', () => {
+  it('stops idle polls, watches a dispatched batch, then stops after the final receipt', async () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(useFileQueue);
+    await act(async () => {});
+    expect(service.batchSnapshot).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    expect(service.batchSnapshot).toHaveBeenCalledTimes(1);
+    vi.mocked(service.selectFiles).mockResolvedValue(envelope(2));
+    vi.mocked(service.batchSnapshot).mockResolvedValue(envelope(2));
+    await act(async () => { await result.current.choose('verified-phone'); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+    expect(service.batchSnapshot).toHaveBeenCalledTimes(2);
+    vi.mocked(service.batchSnapshot).mockResolvedValue(envelope(3, { ...batch, status: 'complete' }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+    expect(result.current.batch?.status).toBe('complete');
+    const calls = vi.mocked(service.batchSnapshot).mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    expect(service.batchSnapshot).toHaveBeenCalledTimes(calls);
+  });
+
+  it('skips hidden batch polls and refreshes the native outcome when the window returns', async () => {
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    vi.mocked(service.batchSnapshot).mockResolvedValue(envelope(1));
+    const { result } = renderHook(useFileQueue);
+    await act(async () => {});
+    hidden.mockReturnValue(true);
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(vi.getTimerCount()).toBe(0);
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+    expect(service.batchSnapshot).toHaveBeenCalledTimes(1);
+    vi.mocked(service.batchSnapshot).mockResolvedValue(envelope(2, { ...batch, status: 'complete' }));
+    hidden.mockReturnValue(false);
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(result.current.batch?.status).toBe('complete');
+    expect(service.batchSnapshot).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('rejects a stale poll after cancellation and keeps cancellation available while waiting', async () => {
     const old = deferred<BatchEnvelope>();
     vi.mocked(service.batchSnapshot).mockResolvedValueOnce(envelope(3)).mockReturnValueOnce(old.promise);

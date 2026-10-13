@@ -55,7 +55,9 @@ Both apps accept up to 32 selected files in a process-owned queue. Desktop picke
 
 Android releases native-owned staging and marks connections stopped only after an explicit successful JNI stop reply. An unconfirmed stop retains ownership/state and reports an error; its foreground service stays active if its own stop fails.
 
-The desktop daemon remains independent when the UI closes. Android runs a user-visible connected-device foreground service and can be stopped by the OS or its Disconnect action. Its native read/decode, visible-state commit and staging cleanup share one gate with start/stop and dispatch ownership, preventing an older poll or delayed start from overwriting newer state. Both use two Rust runtime worker threads. Desktop snapshot polling pauses while the page is hidden; event subscription is a later optimization.
+The desktop daemon remains independent when the UI closes. Android runs a user-visible connected-device foreground service and can be stopped by the OS or its Disconnect action. Its native read/decode, visible-state commit and staging cleanup share one gate with start/stop and dispatch ownership, preventing an older poll or delayed start from overwriting newer state. Both use two Rust runtime worker threads. Desktop snapshot polling removes its timer while the page is hidden and refreshes on return. Native batch polling runs only during selection or an active queue, also pausing while hidden; the Rust queue itself continues. Event subscription is a later optimization.
+
+Windows requests WebView2's LOW memory target when its window loses focus and NORMAL when it regains focus. The COM call stays on the webview thread; unavailable interfaces or failed hints leave the app working. This is a [best-effort residency hint](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2_19?view=webview2-1.0.3537.50), not a fixed memory budget. It does not suspend scripts or native connections. Other platforms do not compile this Windows-specific module.
 
 ## Next interfaces
 

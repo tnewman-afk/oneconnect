@@ -5,7 +5,7 @@ import * as service from './service';
 import { useService } from './use-service';
 
 vi.mock('./service', () => ({ nativeAvailable: true, snapshot: vi.fn(), perform: vi.fn() }));
-afterEach(() => { cleanup(); vi.resetAllMocks(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.resetAllMocks(); });
 
 function snapshot(receiveFiles: boolean, shareBattery = false): Snapshot {
   return { localDevice: { id: 'computer', name: 'Computer', platform: 'windows', port: 53317 }, peers: [{ id: 'phone', name: 'Phone', platform: 'android', address: '192.168.1.2:53317', paired: true, online: false, lastSeen: 0, permissions: { receiveFiles, receiveText: true, shareBattery } }], pairingRequests: [], transfers: [], messages: [], discoveryRunning: true, receiveDirectory: '/Downloads/OneConnect' };
@@ -17,6 +17,27 @@ function deferred<T>() {
 }
 
 describe('authoritative sharing permissions', () => {
+  it('removes hidden polling timers and refreshes authoritative state on return', async () => {
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    vi.mocked(service.snapshot).mockResolvedValue({ ok: true, snapshot: snapshot(true) });
+    const { result, unmount } = renderHook(useService);
+    await act(async () => {});
+    expect(service.snapshot).toHaveBeenCalledTimes(1);
+    hidden.mockReturnValue(true);
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(vi.getTimerCount()).toBe(0);
+    await act(async () => { await vi.advanceTimersByTimeAsync(8_000); });
+    expect(service.snapshot).toHaveBeenCalledTimes(1);
+    vi.mocked(service.snapshot).mockResolvedValue({ ok: true, snapshot: snapshot(false) });
+    hidden.mockReturnValue(false);
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(service.snapshot).toHaveBeenCalledTimes(2);
+    expect(result.current.data?.peers[0].permissions.receiveFiles).toBe(false);
+    expect(vi.getTimerCount()).toBe(1);
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
   it('does not let an older poll undo the grant returned by a successful action', async () => {
     const oldPoll = deferred<ServiceResponse>();
     const allowed = { ok: true, snapshot: snapshot(true) };

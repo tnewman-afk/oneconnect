@@ -2,6 +2,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod addresses;
 mod batch;
+#[cfg(windows)]
+mod memory;
 
 use oneconnect_daemon::Client;
 use serde::Deserialize;
@@ -359,6 +361,12 @@ async fn write_clipboard(app: tauri::AppHandle, text: String) -> Result<(), Stri
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .on_window_event(|_window, _event| {
+            #[cfg(windows)]
+            if let tauri::WindowEvent::Focused(active) = _event {
+                memory::set_active(_window, *active);
+            }
+        })
         .setup(|app| {
             let storage = app.path().app_config_dir()?;
             let receive = app
