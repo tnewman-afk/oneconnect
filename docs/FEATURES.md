@@ -10,7 +10,7 @@ Status at the first development alpha. **Implemented** means real source paths e
 | Code comparison, both-side pairing, trust and forgetting | Implemented | Implemented | Physical-device usability; QR invitations; granular grants. |
 | Per-device incoming sharing controls | Implemented file/text controls, persisted and enforced in Rust | Same, native switches | Separate grants for future notifications, photos, input and commands; permission audit history. |
 | Reconnect after trusted peer restart | Implemented shared engine | Implemented shared engine | Wi-Fi changes, NAT/tailnet endpoints, service lifecycle tests. |
-| File and selected-photo sending | Implemented single regular file, progress/cancel, hash check | Implemented SAF/share action and private receipt/share | Directories, batches, restart resume, quotas, open-folder preference. |
+| File and selected-photo sending | Implemented native selection of up to 32 regular files, sequential queue, progress/cancel, hash check | Implemented SAF/share selections, one-at-a-time preparation, queue and private receipt/share | Directories, restart resume/persistent queues, quotas, open-folder preference, physical picker/lifecycle tests. |
 | Text and URL sharing | Implemented explicit send / Inbox copy | Implemented share/send / Inbox copy | Delivery acknowledgement and durable opt-in history. |
 | Clipboard | Partial: explicit read/send/copy | Partial: foreground read/send/copy | Approved desktop automatic provider; respect Android restrictions. |
 | Background connection | Independent per-user daemon | Connected-device foreground service | Tray/autostart/service shutdown UX, manufacturer/battery tests. |
@@ -49,7 +49,7 @@ Reference: [31 plugin directories at `98afc345`](https://github.com/KDE/kdeconne
 | screensaver-inhibit | Planned | Linux D-Bus/portal and Windows power request; release on disconnect. |
 | sendnotifications | Planned | Native notification capture with app filters and consent. |
 | sftp | Planned | Approved remote file roots/browsing; traversal/link/symlink/rename tests. |
-| share | Partial | Single files/text/links; folders/batches and shell/browser integration remain. |
+| share | Partial | Files/text/links and up to 32 selected files in a process-owned queue; folders, persistent queues and shell/browser integration remain. |
 | shareinputdevices | Planned | Cross-edge pointer sharing; compositor/OS capability and focus safety. |
 | shareinputdevicesremote | Planned | Receiver counterpart with grant/session/revocation. |
 | sms | Planned | Android provider/store policy review; conversation/send/denial tests. |
@@ -83,7 +83,7 @@ Reference: [24 implementations at `7bd17a75`](https://github.com/KDE/kdeconnect-
 | remotekeyboardime | Planned | Optional input method enabled by user; clear active sender and teardown. |
 | runcommand | Planned | Send approved desktop shortcut identifiers only. |
 | sftp | Planned | User-granted roots/content provider streams without broad storage grants. |
-| share | Partial | SAF/share text/link/single-file/photo; batch/folders/resume remain. |
+| share | Partial | SAF/share text/link/files/photos, up to 32 selected files and sequential preparation; folders and restart resume remain. |
 | sms | Planned | Runtime permission and Google Play exception review; fallback behavior. |
 | systemvolume | Planned | Android stream volume and safe range/ringer restrictions. |
 | telephony | Planned | Call events under platform permissions and policy. |

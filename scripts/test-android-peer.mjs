@@ -23,7 +23,10 @@ const runAdb = (...parameters) => exec(adb, [...adbArgs, ...parameters], { timeo
 const apk = option('--apk', path.join(root, 'apps/android/app/build/outputs/apk/debug/app-debug.apk'));
 const testApk = option('--test-apk', path.join(root, 'apps/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk'));
 const daemonExe = option('--daemon', path.join(root, 'target/release', `oneconnect-daemon${process.platform === 'win32' ? '.exe' : ''}`));
-const artifacts = path.join(root, '.artifacts', 'android-integration');
+const reportId = option('--report-id');
+assert(reportId === undefined || /^[a-z0-9-]{1,32}$/.test(reportId), 'Report IDs must contain 1–32 lowercase letters, digits or hyphens.');
+const reportRoot = path.join(root, '.artifacts', 'android-integration');
+const artifacts = reportId ? path.join(reportRoot, reportId) : reportRoot;
 const fixture = path.join(artifacts, `fixture-${Date.now()}`);
 // Unix socket addresses are capped near 108 bytes; hosted workspace paths are
 // already long. Keep only this disposable IPC state in a short private temp dir.
@@ -44,6 +47,17 @@ const endpoint = process.platform === 'win32'
   ? `\\\\.\\pipe\\oneconnect-${sha256(storage.toLowerCase()).slice(0, 24)}`
   : path.join(storage, 'control.sock');
 const rpc = request => fixtureRpc(endpoint, request);
+async function writeFixtureMarker(name, contents) {
+  assert(['test-approved-code', 'test-controller-complete'].includes(name));
+  const writer = spawn(adb, [...adbArgs, 'shell', `run-as app.oneconnect.android sh -c 'cat > files/${name}'`], { windowsHide: true, signal: AbortSignal.timeout(10_000) });
+  const written = new Promise((resolve, reject) => {
+    writer.on('error', reject);
+    writer.on('close', code => code === 0 ? resolve() : reject(new Error(`Could not write fixture ${name}`)));
+  });
+  writer.stdin.on('error', () => {}); // The close/error event supplies the operation's failure.
+  writer.stdin.end(contents);
+  await written;
+}
 async function waitFor(description, fn, timeout = 120_000) {
   const deadline = Date.now() + timeout;
   let lastError;
@@ -96,10 +110,7 @@ try {
     assert.match(androidRequest.code, /^\d{5} \d{5}$/);
     return { androidRequest, desktopRequest };
   });
-  const approvalWriter = spawn(adb, [...adbArgs, 'shell', "run-as app.oneconnect.android sh -c 'cat > files/test-approved-code'"], { windowsHide: true });
-  const approvalWritten = new Promise((resolve, reject) => { approvalWriter.on('error', reject); approvalWriter.on('exit', code => code === 0 ? resolve() : reject(new Error('Could not write fixture approval'))); });
-  approvalWriter.stdin.end(approval.androidRequest.code);
-  await approvalWritten;
+  await writeFixtureMarker('test-approved-code', approval.androidRequest.code);
   await rpc({ action: 'approve_pairing', requestId: approval.desktopRequest.id });
   const peer = await waitFor('mutually paired Android peer', async () => (await rpc({ action: 'snapshot' })).snapshot.peers.find(peer => peer.paired && peer.online));
   await waitFor('Android receiver ready', async () => (await runAdb('logcat', '-d', '-s', 'ONECONNECT_TEST:I', '*:S')).stdout.includes('ONECONNECT_READY'));
@@ -119,8 +130,17 @@ try {
     const output = await runAdb('shell', 'run-as', 'app.oneconnect.android', 'cat', 'files/integration-result.json');
     return JSON.parse(output.stdout);
   });
-  const desktopReceived = await readFile(path.join(inbox, 'android-roundtrip.bin'));
-  assert.equal(sha256(desktopReceived), sha256(generated));
+  assert.equal(result.outboundFiles?.length, 2, 'The real Android SAF queue must deliver both selected files.');
+  const expectedNames = ['android-roundtrip.bin', 'android-second.bin'];
+  assert.deepEqual(result.outboundFiles.map(file => file.fileName).sort(), expectedNames.toSorted());
+  for (const file of result.outboundFiles) {
+    assert.equal(file.status, 'complete');
+    assert.equal(file.totalBytes, generated.length);
+    assert.equal(file.transferredBytes, generated.length);
+    assert.equal(file.sha256, sha256(generated));
+    const desktopReceived = await readFile(path.join(inbox, file.fileName));
+    assert.equal(sha256(desktopReceived), sha256(generated));
+  }
   assert.equal(result.outboundSha256, sha256(generated));
   assert.equal(result.inboundSha256, sha256(generated));
   assert.equal(result.outboundStatus, 'complete');
@@ -128,12 +148,17 @@ try {
   assert.equal(result.inboundBytes, generated.length);
   assert(result.inboundTextReceived && result.inboundTextCorrect && result.inboundFileReceived && result.paired);
   assert.equal(result.inboundCollisionPreserved, true, 'Android must preserve the existing file and publish the incoming original separately.');
+  // Keep Android's engine alive until the desktop has received its final ACK
+  // and independently verified both generated files and exact text.
+  await writeFixtureMarker('test-controller-complete', 'complete');
   const instrumentCode = await Promise.race([instrumentDone, delay(30_000).then(() => { throw new Error('Instrumentation did not finish'); })]);
   assert.equal(instrumentCode, 0);
   assert.match(instrumentOutput, /OK \(1 test\)/);
-  const report = { passed: true, platform: process.platform, bytesEachDirection: generated.length, sha256: sha256(generated), matchingCodes: true, mutualApproval: true, androidCollisionPreserved: true, android: result, at: new Date().toISOString() };
+  const report = { passed: true, platform: process.platform, bytesPerFile: generated.length,
+    desktopToAndroidFiles: 1, androidToDesktopFiles: 2, desktopToAndroidBytes: generated.length, androidToDesktopBytes: generated.length * 2,
+    sha256: sha256(generated), matchingCodes: true, mutualApproval: true, androidSafQueueVerified: true, androidCollisionPreserved: true, android: result, at: new Date().toISOString() };
   await writeFile(path.join(artifacts, 'result.json'), `${JSON.stringify(report, null, 2)}\n`);
-  console.log(`PASS: Android ↔ desktop mutual pairing, encrypted text and 256 KiB files, SHA-256 checked in both directions. Report: ${path.join(artifacts, 'result.json')}`);
+  console.log(`PASS: Android ↔ desktop mutual pairing, encrypted text and three 256 KiB files, actual SAF queue and SHA-256 checked. Report: ${path.join(artifacts, 'result.json')}`);
 } catch (error) {
   const safeError = error.message.replace(/\b\d{5} \d{5}\b/g, '[code redacted]');
   console.error(safeError);
@@ -144,6 +169,7 @@ try {
   const deviceLogs = await Promise.all([
     runAdb('logcat', '-b', 'crash', '-d', '-t', '200').then(result => result.stdout).catch(error => `Crash log unavailable: ${error.message}`),
     runAdb('logcat', '-d', '-t', '300', '-s', 'ONECONNECT_TEST:I', 'AndroidRuntime:E', 'ActivityManager:I', 'libc:F', '*:S').then(result => result.stdout).catch(error => `Runtime log unavailable: ${error.message}`),
+    runAdb('shell', 'dumpsys', 'activity', 'exit-info', 'app.oneconnect.android').then(result => result.stdout).catch(error => `Process exit history unavailable: ${error.message}`),
   ]);
   const safeOutput = redact(instrumentOutput);
   const finalSnapshot = await fixtureRpc(endpoint, { action: 'snapshot' }, { timeoutMs: 1_000 }).catch(() => undefined);

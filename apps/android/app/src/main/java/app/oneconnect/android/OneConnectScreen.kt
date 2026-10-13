@@ -71,6 +71,7 @@ private enum class Screen(val title: String, val icon: ImageVector) {
     onShareTo: (String) -> Unit,
     onDiscardShare: () -> Unit,
     onClearMessage: () -> Unit,
+    onCancelFileQueue: () -> Unit = {},
 ) {
     var screen by remember { mutableStateOf(Screen.DEVICES) }
     var addDevice by remember { mutableStateOf(false) }
@@ -82,6 +83,9 @@ private enum class Screen(val title: String, val icon: ImageVector) {
     var receivedFile by remember { mutableStateOf<Transfer?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val snapshot = state.snapshot
+    LaunchedEffect(state.sendQueue.files.firstOrNull()?.id) {
+        if (state.sendQueue.active) screen = Screen.TRANSFERS
+    }
     LaunchedEffect(state.error, state.notice) {
         (state.error ?: state.notice)?.let { snackbar.showSnackbar(it); onClearMessage() }
     }
@@ -110,13 +114,21 @@ private enum class Screen(val title: String, val icon: ImageVector) {
                 IconButton(onClick = { addDevice = true }, enabled = state.running) { Icon(Icons.Outlined.Add, "Add a device") }
             }
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary)
+            if (state.sendQueue.active) {
+                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primary.copy(alpha = .08f)).padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { screen = Screen.TRANSFERS }, modifier = Modifier.weight(1f)) {
+                        Text(if (state.sendQueue.cancelling) "Stopping file queue…" else "File queue · ${state.sendQueue.receipt()}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    IconButton(onClick = onCancelFileQueue, enabled = !state.sendQueue.cancelling) { Icon(Icons.Outlined.Close, "Cancel file queue") }
+                }
+            }
             AnimatedContent(
                 targetState = screen, label = "page",
                 transitionSpec = { if (motion) (fadeIn(tween(200)) + slideInHorizontally(tween(230)) { it / 14 }) togetherWith fadeOut(tween(120)) else EnterTransition.None togetherWith ExitTransition.None },
             ) { current ->
                 when (current) {
                     Screen.DEVICES -> DevicesPage(snapshot, state.running, motion, { addDevice = true }, { selectedPeer = it }, onRunningChange)
-                    Screen.TRANSFERS -> TransfersPage(snapshot, { receivedFile = it }) { onCommand("cancelTransfer", listOf("transferId" to it)) }
+                    Screen.TRANSFERS -> TransfersPage(snapshot, state.sendQueue, onCancelFileQueue, { receivedFile = it }) { onCommand("cancelTransfer", listOf("transferId" to it)) }
                     Screen.INBOX -> InboxPage(snapshot, onCopy)
                     Screen.SETTINGS -> SettingsPage(snapshot, state.running, dark, motion, { rename = true }, onRunningChange, onNotifications, onThemeChange, onMotionChange)
                 }
@@ -157,7 +169,7 @@ private enum class Screen(val title: String, val icon: ImageVector) {
                     }
                 }
                 if (livePeer.paired && livePeer.online) {
-                    ActionTile(Icons.AutoMirrored.Outlined.Send, "Send a file", "Pick a photo, document or anything else") { selectedPeer = null; onPickFile(livePeer.id) }
+                    ActionTile(Icons.AutoMirrored.Outlined.Send, "Send files", if (state.sendQueue.active) "A file queue is already running" else "Choose photos or documents · up to 32", enabled = !state.sendQueue.active) { selectedPeer = null; onPickFile(livePeer.id) }
                     ActionTile(Icons.Outlined.ContentPaste, "Send clipboard", "Share what's copied on this phone") { selectedPeer = null; textDraft = onClipboard(); textPeer = livePeer }
                     ActionTile(Icons.AutoMirrored.Outlined.Chat, "Send text", "A note, a link, a little something") { selectedPeer = null; textDraft = ""; textPeer = livePeer }
                 }
@@ -211,7 +223,8 @@ private enum class Screen(val title: String, val icon: ImageVector) {
                     Text(if (pendingShare.files.isNotEmpty()) "${pendingShare.files.size} file${if (pendingShare.files.size == 1) "" else "s"} ready to share" else "Your text is ready to share")
                     val peers = snapshot.peers.filter { it.paired && it.online }
                     if (peers.isEmpty()) Text("Pair a device first, then share again.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    peers.forEach { peer -> Button(onClick = { onShareTo(peer.id) }, modifier = Modifier.fillMaxWidth()) { Text(peer.name) } }
+                    if (pendingShare.files.isNotEmpty() && state.sendQueue.active) Text("Finish or cancel the current file queue first.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    peers.forEach { peer -> Button(onClick = { onShareTo(peer.id) }, modifier = Modifier.fillMaxWidth(), enabled = pendingShare.files.isEmpty() || !state.sendQueue.active) { Text(peer.name) } }
                 }
             }, confirmButton = { TextButton(onClick = onDiscardShare) { Text("Cancel") } },
         )
@@ -300,7 +313,7 @@ private enum class Screen(val title: String, val icon: ImageVector) {
     }
 }
 
-@Composable private fun TransfersPage(snapshot: Snapshot, onReceivedFile: (Transfer) -> Unit, onCancel: (String) -> Unit) {
+@Composable private fun TransfersPage(snapshot: Snapshot, queue: SendQueueState, onCancelQueue: () -> Unit, onReceivedFile: (Transfer) -> Unit, onCancel: (String) -> Unit) {
     val completed = snapshot.transfers.filter { it.direction == "receive" && it.status == "complete" }.map { it.id }
     val saved by produceState<List<Transfer>>(emptyList(), snapshot.receiveDirectory, completed) {
         value = withContext(Dispatchers.IO) {
@@ -320,10 +333,27 @@ private enum class Screen(val title: String, val icon: ImageVector) {
         }
     }
     val previousFiles = saved.filter { file -> snapshot.transfers.none { it.fileName == file.fileName && it.direction == "receive" && it.status == "complete" } }
+    val queueTransfers = queue.files.mapNotNull { it.transferId }.toSet()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { PageHeading("Transfers", "Big files. Small effort.") }
-        if (snapshot.transfers.isEmpty() && saved.isEmpty()) item { EmptyCard(Icons.Outlined.SwapVert, "A clean slate", "Send a file from a device card. Received files will appear here too.") }
-        items(snapshot.transfers.asReversed(), key = { it.id }) { transfer ->
+        if (queue.files.isNotEmpty()) item {
+            Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = .09f)) {
+                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (queue.cancelling) "Stopping file queue…" else if (queue.active) "Sending ${queue.files.size} file${if (queue.files.size == 1) "" else "s"}" else "Queue finished", style = MaterialTheme.typography.titleLarge)
+                    Text(queue.receipt(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (queue.active) {
+                        Text("Stops the current file and skips the remaining files.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = onCancelQueue, enabled = !queue.cancelling) { Text("Stop sending") }
+                    }
+                }
+            }
+        }
+        items(queue.files, key = { "queue:${it.id}" }) { file ->
+            val native = snapshot.transfers.find { it.id == file.transferId }
+            QueuedFileCard(file, native) { native?.let { onCancel(it.id) } }
+        }
+        if (snapshot.transfers.isEmpty() && saved.isEmpty() && queue.files.isEmpty()) item { EmptyCard(Icons.Outlined.SwapVert, "A clean slate", "Send files from a device card. Received files will appear here too.") }
+        items(snapshot.transfers.asReversed().filter { it.id !in queueTransfers }, key = { it.id }) { transfer ->
             Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
                 Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -341,6 +371,39 @@ private enum class Screen(val title: String, val icon: ImageVector) {
         if (previousFiles.isNotEmpty()) item { Text("Saved on this phone", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp)) }
         items(previousFiles, key = { it.id }) { file ->
             ActionTile(Icons.AutoMirrored.Outlined.InsertDriveFile, file.fileName, "${formatBytes(file.totalBytes)} · Save or share") { onReceivedFile(file) }
+        }
+    }
+}
+
+@Composable private fun QueuedFileCard(file: QueuedFile, native: Transfer?, onCancel: () -> Unit) {
+    val status = if (file.status == "interrupted" && native?.isFinished() != true) file.status else native?.status ?: file.status
+    val error = if (status == "interrupted") file.error else native?.error ?: file.error
+    Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.NorthEast, null, tint = MaterialTheme.colorScheme.primary)
+                Text(native?.fileName ?: file.fileName, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 10.dp).weight(1f))
+                if (native != null && !native.isFinished() && status != "interrupted") IconButton(onClick = onCancel) { Icon(Icons.Outlined.Close, "Cancel ${native.fileName}") }
+            }
+            Text(file.peerName, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+            if (status == "preparing" || (native != null && !native.isFinished() && status != "interrupted")) {
+                val total = if (status == "preparing") file.totalBytes else native?.totalBytes
+                val bytes = if (status == "preparing") file.preparedBytes else native?.transferredBytes ?: 0
+                if (total != null && total > 0) LinearProgressIndicator(progress = { (bytes.toFloat() / total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                else LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+            Text(when (status) {
+                "queued" -> "Queued"
+                "waiting" -> "Waiting for other transfers"
+                "preparing" -> "Preparing · ${formatBytes(file.preparedBytes)}${file.totalBytes?.let { " of ${formatBytes(it)}" } ?: ""}"
+                "hashing" -> "Checking file…"
+                "sending" -> "Sending · ${formatBytes(native?.transferredBytes ?: 0)} of ${formatBytes(native?.totalBytes ?: file.totalBytes ?: 0)}"
+                "complete" -> "Sent"
+                "cancelled" -> "Cancelled"
+                "failed" -> error ?: "This file could not be sent."
+                "interrupted" -> error ?: "Transfer interrupted. Check the other device."
+                else -> status.replaceFirstChar(Char::uppercase)
+            }, color = if (status in listOf("failed", "interrupted")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
         }
     }
 }
@@ -377,11 +440,11 @@ private enum class Screen(val title: String, val icon: ImageVector) {
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { PageHeading("Make it yours", "A few details. Your kind of flow.") }
-        item { ActionTile(Icons.Outlined.Smartphone, snapshot.localDevice.name, "Change this phone's name", onRename) }
+        item { ActionTile(Icons.Outlined.Smartphone, snapshot.localDevice.name, "Change this phone's name", onClick = onRename) }
         item { SwitchTile("Keep devices connected", "Show this phone to nearby devices", running, onRunningChange) }
         item { SwitchTile("Dark appearance", "A softer glow after hours", dark, onThemeChange) }
         item { SwitchTile("Animations", "Gentle motion throughout the app", motion, onMotionChange) }
-        item { ActionTile(Icons.Outlined.NotificationsNone, "Connection alerts", "Allow pairing and received item alerts", onNotifications) }
+        item { ActionTile(Icons.Outlined.NotificationsNone, "Connection alerts", "Allow pairing and received item alerts", onClick = onNotifications) }
         item {
             Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -422,8 +485,8 @@ private enum class Screen(val title: String, val icon: ImageVector) {
     }
 }
 
-@Composable private fun ActionTile(icon: ImageVector, title: String, description: String, onClick: () -> Unit) {
-    Surface(onClick = onClick, shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .5f)) {
+@Composable private fun ActionTile(icon: ImageVector, title: String, description: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Surface(onClick = onClick, enabled = enabled, modifier = Modifier.alpha(if (enabled) 1f else .5f), shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .5f)) {
         Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
             Column(Modifier.weight(1f).padding(start = 14.dp)) {

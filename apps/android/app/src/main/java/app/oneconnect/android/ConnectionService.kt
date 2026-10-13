@@ -36,7 +36,12 @@ class ConnectionService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == STOP) {
-            scope.launch { ConnectionRepository.stop(owner); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() }
+            scope.launch {
+                if (ConnectionRepository.stop(owner)) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
+            }
             return START_NOT_STICKY
         }
         if (!started) {

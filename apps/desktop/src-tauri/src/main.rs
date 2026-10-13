@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod batch;
 
 use oneconnect_daemon::Client;
 use serde::Deserialize;
@@ -20,6 +21,53 @@ struct ServiceState {
     last_launch: Mutex<Option<Instant>>,
 }
 struct ClipboardState(Mutex<Option<arboard::Clipboard>>);
+struct BatchState(std::sync::Arc<batch::Queue>);
+struct BatchBackend {
+    storage: PathBuf,
+}
+impl BatchBackend {
+    fn request(&self, request: Value) -> Result<Value, String> {
+        let response = Client::request(&self.storage, request)
+            .map_err(|_| "Couldn’t reach the connection service.".to_owned())?;
+        if response["ok"] != true {
+            return Err(response["error"]
+                .as_str()
+                .unwrap_or("That request didn’t finish. Try again.")
+                .to_owned());
+        }
+        Ok(response)
+    }
+}
+impl batch::Backend for BatchBackend {
+    fn snapshot(&self) -> Result<Value, String> {
+        self.request(json!({"action":"snapshot"}))
+    }
+    fn send(&self, peer: &str, path: &std::path::Path) -> Result<String, batch::SendError> {
+        let response = Client::request(
+            &self.storage,
+            json!({"action":"send_file","peerId":peer,"path":path}),
+        )
+        .map_err(|_| {
+            batch::SendError::Uncertain(
+                "Couldn’t confirm this file’s result. Check the receiving device before retrying."
+                    .into(),
+            )
+        })?;
+        if response["ok"] != true {
+            return Err(batch::SendError::Rejected(
+                response["error"]
+                    .as_str()
+                    .unwrap_or("This file couldn’t start.")
+                    .to_owned(),
+            ));
+        }
+        response["result"].as_str().map(str::to_owned).ok_or_else(|| batch::SendError::Uncertain("The connection service didn’t confirm this transfer. Check the receiving device before retrying.".into()))
+    }
+    fn cancel(&self, transfer: &str) -> Result<(), String> {
+        self.request(json!({"action":"cancel_transfer","transferId":transfer}))
+            .map(|_| ())
+    }
+}
 
 #[derive(Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -152,7 +200,7 @@ async fn service_action(
 }
 
 #[tauri::command]
-async fn pick_and_send(app: tauri::AppHandle, peer_id: String) -> Result<Value, String> {
+async fn select_files(app: tauri::AppHandle, peer_id: String) -> Result<batch::Envelope, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<ServiceState>();
         let snapshot = Client::request(&state.storage, json!({ "action": "snapshot" }))
@@ -168,29 +216,57 @@ async fn pick_and_send(app: tauri::AppHandle, peer_id: String) -> Result<Value, 
         if !allowed {
             return Err("Choose an online, paired device to send a file.".into());
         }
-        let Some(file) = app
+        let name = snapshot
+            .pointer("/snapshot/peers")
+            .and_then(Value::as_array)
+            .and_then(|peers| peers.iter().find(|peer| peer["id"] == peer_id))
+            .and_then(|peer| peer["name"].as_str())
+            .unwrap_or("Device")
+            .to_owned();
+        let queue = app.state::<BatchState>().0.clone();
+        let picker = queue.reserve(peer_id, name.clone())?;
+        let Some(files) = app
             .dialog()
             .file()
-            .set_title("Send a file with OneConnect")
-            .blocking_pick_file()
+            .set_title(format!("Send files to {name} · up to 32 files"))
+            .blocking_pick_files()
         else {
-            return Ok(snapshot);
+            drop(picker);
+            return Ok(queue.snapshot());
         };
-        let path = file
-            .into_path()
-            .map_err(|_| "Choose a file stored on this computer.".to_owned())?;
-        let mut response = Client::request(
-            &state.storage,
-            json!({ "action": "send_file", "peerId": peer_id, "path": path }),
-        )
-        .map_err(|_| "Couldn’t start the transfer. Please try again.".to_owned())?;
-        if response["ok"] == true {
-            response["result"] = json!("Your file is on its way.");
-        }
+        let paths = files
+            .into_iter()
+            .map(|file| {
+                file.into_path()
+                    .map_err(|_| "Choose files stored on this computer.".to_owned())
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let response = queue.start(&picker, paths)?;
+        let id = response
+            .batch
+            .as_ref()
+            .ok_or("Couldn’t start this batch.")?
+            .id
+            .clone();
+        std::thread::spawn(move || queue.run(id));
         Ok(response)
     })
     .await
     .map_err(|_| "Couldn’t open the file chooser.".to_owned())?
+}
+
+#[tauri::command]
+async fn batch_snapshot(app: tauri::AppHandle) -> Result<batch::Envelope, String> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<BatchState>().0.snapshot())
+        .await
+        .map_err(|_| "Couldn’t read your file queue.".into())
+}
+
+#[tauri::command]
+async fn cancel_batch(app: tauri::AppHandle, batch_id: String) -> Result<batch::Envelope, String> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<BatchState>().0.cancel(&batch_id))
+        .await
+        .map_err(|_| "Couldn’t cancel this batch.".to_owned())?
 }
 
 #[tauri::command]
@@ -276,6 +352,11 @@ fn main() {
             } else {
                 resource_binary
             };
+            app.manage(BatchState(batch::Queue::new(std::sync::Arc::new(
+                BatchBackend {
+                    storage: storage.clone(),
+                },
+            ))));
             app.manage(ServiceState {
                 storage,
                 receive,
@@ -290,7 +371,9 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             service_snapshot,
             service_action,
-            pick_and_send,
+            select_files,
+            batch_snapshot,
+            cancel_batch,
             read_clipboard,
             write_clipboard
         ])

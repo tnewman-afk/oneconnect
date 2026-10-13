@@ -13,7 +13,20 @@ internal val wireJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 @Serializable data class ReceivedMessage(val id: String, val peerId: String, val text: String, val kind: String = "text", val receivedAt: Long = 0)
 @Serializable data class Snapshot(val localDevice: LocalDevice = LocalDevice(), val peers: List<Peer> = emptyList(), val pairingRequests: List<PairingRequest> = emptyList(), val transfers: List<Transfer> = emptyList(), val messages: List<ReceivedMessage> = emptyList(), val discoveryRunning: Boolean = false, val receiveDirectory: String = "")
 
-data class AppState(val snapshot: Snapshot = Snapshot(), val running: Boolean = false, val busy: Boolean = false, val error: String? = null, val notice: String? = null)
+data class QueuedFile(val id: String, val peerId: String, val peerName: String, val fileName: String, val status: String = "queued",
+    val preparedBytes: Long = 0, val totalBytes: Long? = null, val transferId: String? = null, val error: String? = null)
+data class SendQueueState(val files: List<QueuedFile> = emptyList(), val active: Boolean = false, val cancelling: Boolean = false) {
+    fun receipt(): String {
+        val parts = mutableListOf("${files.count { it.status == "complete" }} sent")
+        files.count { it.status == "failed" }.takeIf { it > 0 }?.let { parts += "$it failed" }
+        files.count { it.status == "interrupted" }.takeIf { it > 0 }?.let { parts += "$it interrupted" }
+        files.count { it.status == "cancelled" }.takeIf { it > 0 }?.let { parts += "$it cancelled" }
+        if (active) files.count { it.status == "queued" }.takeIf { it > 0 }?.let { parts += "$it queued" }
+        return parts.joinToString(" · ")
+    }
+}
+data class AppState(val snapshot: Snapshot = Snapshot(), val running: Boolean = false, val busy: Boolean = false, val error: String? = null,
+    val notice: String? = null, val sendQueue: SendQueueState = SendQueueState())
 
 fun formatBytes(bytes: Long): String = when {
     bytes < 1024 -> "$bytes B"

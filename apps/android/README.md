@@ -6,13 +6,15 @@ Native Kotlin and Jetpack Compose interface backed by the same Rust engine as Wi
 
 - Local discovery and manual IP/port connections, including an existing private network such as Tailscale.
 - Pairing requires matching TLS-bound verification codes and approval on both devices. Forgetting a device removes trust.
-- Encrypted file transfer with progress/cancellation and SHA-256 verification; file selection uses Android's document picker without broad storage permission.
+- Encrypted file transfer with progress/cancellation and SHA-256 verification; select up to 32 files through Android's document picker without broad storage permission. The queue prepares and sends one file at a time.
 - Share text, links, files and photos through Android's share menu. Explicit clipboard sending while the app is open; received snippets stay in the Inbox until copied by the user.
 - A user-visible connected-device foreground service, with a Disconnect action. Android can stop it; reopening or tapping Connect starts it again.
 - Mint/lime dark and light appearance, moving connection artwork, page transitions, spring device cards and an animations switch.
 - Per-device incoming controls for files/photos and text/links, including offline paired devices. Switches reflect saved engine settings; blocking incoming files stops unfinished receives.
 
 The app does not claim automatic background clipboard access, notification mirroring, photo-library browsing, remote control or built-in relays. Those require later platform integrations.
+
+Transfers shows queue preparation, current native progress and per-file results. Stop sending stops the current file and skips the remainder; cancelling one transfer skips that file. Local provider failures are reported and skipped, while a lost connection or native transfer failure stops the remainder. Queues survive activity recreation while the process/service remains alive, but do not survive process exit or reboot. Sharing permissions and other actions remain available during preparation. Disconnect releases owned staging only after the native engine acknowledges stopping.
 
 ## Identity and storage
 
@@ -40,7 +42,7 @@ Linux uses `./gradlew`. Release AABs are unsigned; supply private signing creden
 adb shell am instrument -w -e class app.oneconnect.android.NativeIntegrationTest#localPeerRoundTrip -e peerAddress 192.168.1.5:45454 -e bidirectional true app.oneconnect.android.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-Read `ONECONNECT_PAIRING` from logcat. Compare its code with the desktop engine's pairing request. Only after it matches, approve desktop and write that exact code into the test app's private `files/test-approved-code` with `adb shell run-as app.oneconnect.android`. The test approves Android, sends deterministic text and a 256 KiB file, and waits for the desktop to send back a file and text when `bidirectional=true`. It writes `files/integration-result.json` containing statuses, sizes and hashes without message contents. Pairing waits up to 3 minutes; transfers wait up to 2 minutes.
+Read `ONECONNECT_PAIRING` from logcat. Compare its code with the desktop engine's pairing request. Only after it matches, approve desktop and write that exact code into the test app's private `files/test-approved-code` with `adb shell run-as app.oneconnect.android`. The test approves Android, sends deterministic text and two 256 KiB generated files through the real SAF queue, and waits for the desktop to send back a file and text when `bidirectional=true`. It writes `files/integration-result.json` containing statuses, sizes and hashes without message contents. In bidirectional mode, independently verify both desktop files and the Android result, then write `complete` to private `files/test-controller-complete` within 60 seconds to permit teardown. Pairing waits up to 3 minutes; transfers wait up to 2 minutes. The repository's `scripts/test-android-peer.mjs` controller performs these comparisons, both-file hash checks and the completion handoff on an explicitly selected disposable device.
 
 `InterfaceTest` separately verifies that pairing never approves itself and an empty device list reports zero connected devices. `IdentityVaultTest` verifies identity stability across reloads and that stored bytes do not include the plaintext signing key. JVM tests cover snapshot defaults, file-name sanitation, manual address validation and transfer state cleanup. Gradle refuses to package the app when either native architecture is missing; committed dependency locks keep resolved libraries reproducible.
 

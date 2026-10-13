@@ -9,9 +9,19 @@ description = "Manage pairings, incoming sharing permissions, and text sharing t
 commands.allow = ["service_action"]
 
 [[permission]]
-identifier = "allow-pick-and-send"
-description = "Send a user-selected local file to a verified device."
-commands.allow = ["pick_and_send"]
+identifier = "allow-select-files"
+description = "Choose up to 32 files through the native picker for one verified device."
+commands.allow = ["select_files"]
+
+[[permission]]
+identifier = "allow-batch-snapshot"
+description = "Read filename and progress metadata for the process-owned file queue."
+commands.allow = ["batch_snapshot"]
+
+[[permission]]
+identifier = "allow-cancel-batch"
+description = "Cancel only the current native batch and its owned active transfer."
+commands.allow = ["cancel_batch"]
 
 [[permission]]
 identifier = "allow-read-clipboard"

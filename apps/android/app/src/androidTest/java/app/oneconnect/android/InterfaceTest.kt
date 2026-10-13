@@ -52,9 +52,35 @@ class InterfaceTest {
     }
 
     @androidx.compose.runtime.Composable
-    private fun ScreenFixture(state: AppState, onAction: (String, List<Pair<String, String>>) -> Unit) {
+    private fun ScreenFixture(state: AppState, onCancelQueue: () -> Unit = {}, onAction: (String, List<Pair<String, String>>) -> Unit) {
         OneConnectScreen(state, dark = true, motion = false, onCommand = onAction, onSendText = { _, _ -> }, onPickFile = { },
             onClipboard = { "" }, onCopy = { }, onReceivedFile = { }, onSaveReceivedFile = { }, onRename = { }, onRunningChange = { }, onNotifications = { }, onThemeChange = { },
-            onMotionChange = { }, onShareTo = { }, onDiscardShare = { }, onClearMessage = { })
+            onMotionChange = { }, onShareTo = { }, onDiscardShare = { }, onClearMessage = { }, onCancelFileQueue = onCancelQueue)
+    }
+
+    @Test fun fileQueueReportsFailuresAndKeepsOtherControlsAvailable() {
+        val peer = Peer("peer", "Laptop", paired = true, online = true)
+        val other = Transfer("unrelated", "peer", "Other transfer.bin", direction = "send", status = "sending", totalBytes = 100)
+        val queue = SendQueueState(listOf(
+            QueuedFile("first", "peer", "Laptop", "Sent photo.jpg", status = "complete"),
+            QueuedFile("second", "peer", "Laptop", "Unavailable.pdf", status = "failed", error = "This provider is unavailable."),
+            QueuedFile("third", "peer", "Laptop", "Selected file 3"),
+        ), active = true)
+        val state = AppState(snapshot = Snapshot(peers = listOf(peer), transfers = listOf(other)), running = true, sendQueue = queue)
+        var cancelledQueue = 0
+        val actions = mutableListOf<Pair<String, Map<String, String>>>()
+        compose.setContent { OneConnectTheme { ScreenFixture(state, onCancelQueue = { cancelledQueue++ }) { action, fields -> actions += action to fields.toMap() } } }
+        compose.onNodeWithText("1 sent · 1 failed · 1 queued").assertExists()
+        compose.onNodeWithText("Stop sending").performScrollTo().performClick()
+        assertEquals(1, cancelledQueue)
+        assertEquals(emptyList<Pair<String, Map<String, String>>>(), actions)
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Other transfer.bin"))
+        compose.onNodeWithContentDescription("Cancel transfer").performClick()
+        assertEquals("cancelTransfer" to mapOf("transferId" to "unrelated"), actions.single())
+        compose.onNodeWithContentDescription("Devices").performClick()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Laptop"))
+        compose.onNodeWithText("Laptop").performClick()
+        compose.onNodeWithText("Send files").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Files and photos").performScrollTo().assertIsEnabled()
     }
 }

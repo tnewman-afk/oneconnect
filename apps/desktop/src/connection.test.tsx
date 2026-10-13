@@ -72,7 +72,7 @@ describe('send permissions and connection changes', () => {
     const control = screen.getByRole('switch', { name: label });
     expect(control).toBeEnabled();
     expect(control).toBeChecked();
-    expect(screen.getByRole('button', { name: 'Send a file' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Send files' })).toBeDisabled();
     await user.click(control);
     expect(run).toHaveBeenCalledWith({ action: 'set_permission', peerId: peer.id, permission, value: 'block' });
     // A successful request alone doesn't manufacture a new permission state.
@@ -99,7 +99,7 @@ describe('send permissions and connection changes', () => {
     const user = userEvent.setup();
     const run = vi.fn().mockResolvedValue({ ok: true });
     render(<DeviceDetail peer={{ ...peer, permissions: { receiveFiles: false, receiveText: false } }} available busy={false} error="" run={run} onClose={vi.fn()} onClipboard={vi.fn()} />);
-    expect(screen.getByRole('button', { name: 'Send a file' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Send files' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Send clipboard' })).toBeEnabled();
     await user.type(screen.getByRole('textbox'), 'Still sending');
     await user.click(screen.getByRole('button', { name: 'Send text' }));
@@ -131,9 +131,9 @@ describe('send permissions and connection changes', () => {
   it('disables native file, clipboard and text actions when an online peer drops offline', () => {
     const props = { available: true, busy: false, error: '', run: vi.fn(), onClose: vi.fn(), onClipboard: vi.fn() };
     const { rerender } = render(<DeviceDetail peer={peer} {...props} />);
-    expect(screen.getByRole('button', { name: 'Send a file' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Send files' })).toBeEnabled();
     rerender(<DeviceDetail peer={{ ...peer, online: false }} {...props} />);
-    expect(screen.getByRole('button', { name: 'Send a file' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Send files' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Send clipboard' })).toBeDisabled();
     expect(screen.getByRole('textbox')).toBeDisabled();
   });

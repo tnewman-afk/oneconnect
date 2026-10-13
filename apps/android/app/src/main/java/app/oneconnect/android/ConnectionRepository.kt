@@ -11,6 +11,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.*
 import java.io.File
 import java.util.UUID
@@ -23,6 +28,19 @@ object ConnectionRepository {
     private var owner: String? = null
     private val staged = OutgoingFileStore()
     private var coldStartCleaned = false
+    private val operationLock = Any()
+    private var activeOperations = 0
+    private val queueScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private data class SelectedFile(val context: Context, val peerId: String, val uri: Uri)
+    private val fileQueue = OutgoingFileQueue<SelectedFile>(queueScope,
+        dispatch = { selection, progress, dispatched -> prepareAndDispatch(selection.context, selection.peerId, selection.uri, progress, dispatched) },
+        awaitTransfer = { id -> waitForTransfer(id) },
+        cancelTransfer = { id -> call("cancelTransfer", mapOf("transferId" to JsonPrimitive(id))); refresh() },
+        publish = { queue -> mutable.update {
+            it.copy(sendQueue = queue,
+                notice = if (it.sendQueue.active && !queue.active) queue.receipt() else it.notice)
+        } },
+    )
 
     private fun callLocked(action: String, fields: Map<String, JsonElement> = emptyMap()): JsonElement {
         val request = buildJsonObject { put("action", action); fields.forEach { (key, value) -> put(key, value) } }
@@ -98,13 +116,22 @@ object ConnectionRepository {
         })
     }
 
-    suspend fun stop(serviceOwner: String? = null) = withContext(Dispatchers.IO) {
+    suspend fun stop(serviceOwner: String? = null): Boolean = withContext(Dispatchers.IO) {
         nativeGate.transaction {
-            if (serviceOwner != null && owner != serviceOwner) return@transaction
-            runCatching { NativeBridge.transact("{\"action\":\"stop\"}") }
-            owner = null
-            staged.engineStopped()
-            mutable.update { it.copy(running = false, snapshot = it.snapshot.copy(discoveryRunning = false, peers = it.snapshot.peers.map { peer -> peer.copy(online = false) })) }
+            if (serviceOwner != null && owner != serviceOwner) return@transaction true
+            try {
+                commitConfirmedStop(NativeBridge.transact("{\"action\":\"stop\"}")) {
+                    fileQueue.cancel()
+                    owner = null
+                    staged.engineStopped()
+                    mutable.update { it.copy(running = false, snapshot = it.snapshot.copy(discoveryRunning = false, peers = it.snapshot.peers.map { peer -> peer.copy(online = false) })) }
+                }
+                true
+            } catch (error: Throwable) {
+                if (error is CancellationException) throw error
+                mutable.update { it.copy(error = "Could not disconnect. Try Disconnect again or restart OneConnect.") }
+                false
+            }
         }
     }
 
@@ -132,17 +159,52 @@ object ConnectionRepository {
         refresh()
     }
 
-    /** SAF providers may not expose a filesystem path. Copy through a 64 KiB buffer, never a byte array of the whole file. */
-    suspend fun sendFile(context: Context, peerId: String, uri: Uri) = execute {
+    fun enqueueFiles(context: Context, peerId: String, selected: List<Uri>) {
+        val files = selected.filter { it.scheme == "content" }.distinct()
+        val peer = mutable.value.snapshot.peers.find { it.id == peerId && it.paired && it.online }
+        val error = when {
+            !mutable.value.running || peer == null -> "Connect to this device before sending files."
+            files.isEmpty() -> "Choose a file to send."
+            files.size > OutgoingFileQueue.MAX_FILES -> "Choose up to ${OutgoingFileQueue.MAX_FILES} files at a time."
+            else -> null
+        }
+        if (error != null) { mutable.update { it.copy(error = error) }; return }
+        if (!fileQueue.submit(peerId, peer!!.name, files.map { SelectedFile(context.applicationContext, peerId, it) })) {
+            mutable.update { it.copy(error = "Finish or cancel the current file queue first.") }
+        }
+    }
+
+    fun cancelFileQueue() { fileQueue.cancel() }
+
+    private suspend fun waitForTransfer(id: String): Transfer = mutable.map { state ->
+        state.snapshot.transfers.firstOrNull { it.id == id && it.isFinished() }.also {
+            if (it == null && !state.running) throw CancellationException("Connections stopped.")
+        }
+    }.first { it != null }!!
+
+    private suspend fun waitForOutgoingCapacity(peerId: String) {
+        mutable.map { state ->
+            if (!state.running) throw FileQueueStoppedException("Connections stopped. Connect again to send the remaining files.")
+            hasOutgoingCapacity(state.snapshot, peerId)
+        }.first { it }
+    }
+
+    /** SAF providers may not expose a path. Keep one staged source, with bounded, throttled preparation progress. */
+    private suspend fun prepareAndDispatch(context: Context, peerId: String, uri: Uri,
+        progress: (FilePreparation) -> Unit, onDispatched: (String) -> Unit) {
         withContext(Dispatchers.IO) {
+            progress(FilePreparation("Selected file", status = "waiting"))
+            waitForOutgoingCapacity(peerId)
             var displayName = "Shared file"
             var size: Long? = null
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst()) {
                     cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let { displayName = cursor.getString(it) ?: displayName }
-                    cursor.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 && !cursor.isNull(it) }?.let { size = cursor.getLong(it) }
+                    cursor.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 && !cursor.isNull(it) }?.let { size = cursor.getLong(it).takeIf { bytes -> bytes >= 0 } }
                 }
             }
+            displayName = safeFileName(displayName)
+            progress(FilePreparation(displayName, totalBytes = size))
             val directory = File(context.cacheDir, "outgoing").apply { mkdirs() }
             val reserve = 32L * 1024 * 1024
             require(size == null || size!! <= directory.usableSpace - reserve) { "There isn't enough free space to prepare this file." }
@@ -155,6 +217,7 @@ object ConnectionRepository {
                     file.outputStream().use { output ->
                         val buffer = ByteArray(64 * 1024)
                         var written = 0L
+                        var lastProgress = System.nanoTime()
                         val budget = minOf(directory.usableSpace - reserve, 10L * 1024 * 1024 * 1024)
                         while (true) {
                             coroutineContext.ensureActive()
@@ -163,23 +226,39 @@ object ConnectionRepository {
                             written += count
                             require(written <= budget) { "This file is larger than the available storage." }
                             output.write(buffer, 0, count)
+                            val now = System.nanoTime()
+                            if (now - lastProgress >= 250_000_000L) {
+                                progress(FilePreparation(displayName, written, size))
+                                lastProgress = now
+                            }
                         }
+                        progress(FilePreparation(displayName, written, written))
                     }
                 } ?: error("This file could not be opened. Choose it again.")
                 val caller = coroutineContext
-                withContext(NonCancellable) {
-                    nativeGate.transaction {
-                        caller.ensureActive()
-                        val request = buildJsonObject { put("action", "sendFile"); put("peerId", peerId); put("path", file.absolutePath) }
-                        val response = wireJson.parseToJsonElement(NativeBridge.transact(request.toString())).jsonObject
-                        response["error"]?.jsonPrimitive?.contentOrNull?.let { error(it) }
-                        val id = response.getValue("result").jsonPrimitive.content
-                        // Transfer ownership before cancellation can discard the JNI result.
-                        staged.accept(id, file)
-                        dispatched = true
+                while (!dispatched) {
+                    waitForOutgoingCapacity(peerId)
+                    withContext(NonCancellable) {
+                        nativeGate.transaction {
+                            caller.ensureActive()
+                            // Other senders may have filled capacity since the last service poll.
+                            val snapshot = try { wireJson.decodeFromJsonElement<Snapshot>(callLocked("snapshot")) }
+                            catch (error: Exception) { throw FileQueueStoppedException(error.message ?: "Connections are unavailable. Try again after reconnecting.") }
+                            mutable.update { it.copy(snapshot = snapshot) }
+                            staged.completeFrom(snapshot.transfers)
+                            if (hasOutgoingCapacity(snapshot, peerId)) {
+                                caller.ensureActive()
+                                val id = try { callLocked("sendFile", mapOf("peerId" to JsonPrimitive(peerId), "path" to JsonPrimitive(file.absolutePath))).jsonPrimitive.content }
+                                catch (error: Exception) { throw FileQueueStoppedException(error.message ?: "This device could not start the transfer.") }
+                                // Register both source ownership and queue ownership before cancellation can discard the result.
+                                staged.accept(id, file)
+                                dispatched = true
+                                onDispatched(id)
+                            }
+                        }
                     }
+                    if (!dispatched) progress(FilePreparation(displayName, file.length(), file.length(), "waiting"))
                 }
-                mutable.update { it.copy(notice = "Sending ${safeFileName(displayName)}") }
                 refresh()
             } catch (error: Throwable) {
                 if (!dispatched) {
@@ -191,12 +270,24 @@ object ConnectionRepository {
         }
     }
 
+    suspend fun sendFile(context: Context, peerId: String, uri: Uri) = execute {
+        prepareAndDispatch(context, peerId, uri, {}, {})
+    }
+
     private suspend fun execute(operation: suspend () -> Unit) {
-        mutable.update { it.copy(busy = true, error = null) }
+        synchronized(operationLock) {
+            activeOperations++
+            mutable.update { it.copy(busy = true, error = null) }
+        }
         try { operation() }
         catch (error: kotlinx.coroutines.CancellationException) { throw error }
         catch (error: Exception) { mutable.update { it.copy(error = error.message ?: "Something went wrong. Try again.") } }
-        finally { mutable.update { it.copy(busy = false) } }
+        finally {
+            synchronized(operationLock) {
+                activeOperations--
+                mutable.update { it.copy(busy = activeOperations > 0) }
+            }
+        }
     }
 
     fun clearMessage() { mutable.update { it.copy(error = null, notice = null) } }

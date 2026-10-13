@@ -12,13 +12,15 @@ Run `npm test` and `npm run build` for frontend checks. `npm run native:build` c
 
 - Native discovery and a direct address fallback, including existing Tailscale endpoints.
 - Pairing requires comparing the code and approving on both devices.
-- Native file picker; streaming and cancellation happen outside the webview.
+- Native selection of up to 32 files, a sequential queue, per-file results and cancellation. Selected paths stay in Rust; the webview receives metadata and opaque batch IDs.
 - Explicit text/URL sends, explicit clipboard read/send, and explicit copy of received content.
 - Real connection, transfer and inbox state. Browser previews never invent online devices.
 - Light/dark themes, keyboard shortcuts, native modal focus management, reduced motion and contrast preferences.
 - Gallery browsing is labelled as in development. No account, hosted relay, automatic clipboard reads, notifications or remote-control features are claimed in this build.
 
 The webview has no arbitrary shell or filesystem command. Daemon actions are typed and allowlisted. Only the native picker supplies a file path. Same-user named-pipe/Unix-socket IPC is handled by `oneconnect-daemon`. Packaged assets are local and the CSP denies remote content.
+
+Keep the desktop window open until queued files finish. An already dispatched transfer runs in the independent daemon; pending selections disappear when the desktop process exits. Unreadable selected files are reported and skipped. Device/native transfer failures stop remaining files; an uncertain dispatch reply is reported without retrying automatically. Cancel one transfer to skip it, or Cancel batch to stop its active transfer and remaining selections. Persistent queues, folders and restart-safe resume remain in development.
 
 Installers include the repository's GPL 3 license. The embedded assets include the Manrope font's OFL license and Lucide's ISC license under `public/licenses`. Production builds load their connection service from the installed application resources; only debug builds can fall back to a development checkout.
 

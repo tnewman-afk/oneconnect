@@ -4,6 +4,9 @@ import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import androidx.core.content.FileProvider
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
@@ -11,6 +14,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.security.MessageDigest
+import kotlin.coroutines.coroutineContext
 
 /** Debug test only. Pairing approval requires a code compared and written by the test operator. */
 @RunWith(AndroidJUnit4::class)
@@ -22,9 +26,11 @@ class NativeIntegrationTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val approval = File(context.filesDir, "test-approved-code").apply { delete() }
         val output = File(context.filesDir, "integration-result.json").apply { delete() }
+        val controllerComplete = File(context.filesDir, "test-controller-complete").apply { delete() }
         val bidirectional = args.getString("bidirectional") == "true"
         val sentinelBytes = "OneConnect generated collision fixture".toByteArray(Charsets.UTF_8)
         var sentinel: File? = null
+        val outgoingSources = mutableListOf<File>()
         try {
             // adb reverse reserves the fixture's port; this phone listens on its own ephemeral port.
             ConnectionRepository.start(context, listenPort = 0)
@@ -44,16 +50,30 @@ class NativeIntegrationTest {
                 stream.use { it.write(sentinelBytes) }
             }
             Log.i("ONECONNECT_TEST", "ONECONNECT_READY")
-            val outgoing = File(context.cacheDir, "android-roundtrip.bin")
             val data = ByteArray(256 * 1024) { (it % 251).toByte() }
-            outgoing.writeBytes(data)
-            rpc("sendText", "peerId" to peer.id, "text" to "OneConnect Android integration")
-            val transferId = rpc("sendFile", "peerId" to peer.id, "path" to outgoing.absolutePath).jsonPrimitive.content
-            val sent = waitFor(90_000) {
-                snapshot().transfers.firstOrNull { it.id == transferId && it.isFinished() }
+            val selected = listOf("android-roundtrip.bin", "android-second.bin").map { name ->
+                val source = File(before.receiveDirectory, name)
+                val stream = java.nio.file.Files.newOutputStream(source.toPath(), java.nio.file.StandardOpenOption.CREATE_NEW, java.nio.file.StandardOpenOption.WRITE)
+                outgoingSources += source
+                stream.use { it.write(data) }
+                FileProvider.getUriForFile(context, "${context.packageName}.files", source)
             }
-            Log.i("ONECONNECT_TEST", "ONECONNECT_GENERATED_TRANSFER ${buildJsonObject { put("direction", "send"); put("status", sent.status); put("error", sent.error); put("totalBytes", sent.totalBytes); put("transferredBytes", sent.transferredBytes) }}")
-            assertEquals("Generated outgoing file failed: ${sent.error ?: "no error supplied"}", "complete", sent.status)
+            rpc("sendText", "peerId" to peer.id, "text" to "OneConnect Android integration")
+            ConnectionRepository.refresh()
+            ConnectionRepository.enqueueFiles(context, peer.id, selected)
+            val queue = waitForRepository(120_000) {
+                ConnectionRepository.state.value.sendQueue.takeIf { it.files.size == selected.size && !it.active }
+            }
+            val sentFiles = queue.files.map { file ->
+                assertEquals("Generated queued file failed: ${file.error ?: "no error supplied"}", "complete", file.status)
+                snapshot().transfers.first { it.id == file.transferId }.also { sent ->
+                    Log.i("ONECONNECT_TEST", "ONECONNECT_GENERATED_TRANSFER ${buildJsonObject { put("direction", "send"); put("status", sent.status); put("error", sent.error); put("totalBytes", sent.totalBytes); put("transferredBytes", sent.transferredBytes) }}")
+                    assertEquals("Generated outgoing file failed: ${sent.error ?: "no error supplied"}", "complete", sent.status)
+                    assertEquals(data.size.toLong(), sent.totalBytes)
+                }
+            }
+            assertEquals(listOf("android-roundtrip.bin", "android-second.bin"), sentFiles.map { it.fileName })
+            val sent = sentFiles.first()
             var received: Transfer? = null
             var message: ReceivedMessage? = null
             var collisionPreserved = false
@@ -72,6 +92,15 @@ class NativeIntegrationTest {
                 put("outboundStatus", sent.status)
                 put("outboundBytes", sent.totalBytes)
                 put("outboundSha256", sha256(data))
+                put("outboundFiles", buildJsonArray {
+                    sentFiles.forEach { file -> add(buildJsonObject {
+                        put("fileName", file.fileName)
+                        put("status", file.status)
+                        put("totalBytes", file.totalBytes)
+                        put("transferredBytes", file.transferredBytes)
+                        put("sha256", sha256(data))
+                    }) }
+                })
                 put("inboundTextReceived", message != null)
                 put("inboundTextCorrect", message?.text == "OneConnect desktop integration")
                 put("inboundCollisionPreserved", collisionPreserved)
@@ -92,11 +121,19 @@ class NativeIntegrationTest {
             }
             output.writeText(result.toString())
             Log.i("ONECONNECT_TEST", "ONECONNECT_RESULT $result")
-            outgoing.delete()
+            if (bidirectional) {
+                // A local receive can finish before its confirmation reaches the desktop.
+                // Keep the engine alive until the controller verifies both directions.
+                waitFor(60_000) {
+                    if (controllerComplete.isFile && controllerComplete.readText().trim() == "complete") true else null
+                }
+            }
         } finally {
             approval.delete()
+            controllerComplete.delete()
             sentinel?.delete()
             ConnectionRepository.stop()
+            outgoingSources.forEach { it.delete() }
         }
     }
 
@@ -114,6 +151,16 @@ class NativeIntegrationTest {
             Thread.sleep(250)
         }
         error("Timed out waiting for the real peer")
+    }
+    private suspend fun <T> waitForRepository(timeout: Long, condition: () -> T?): T {
+        val deadline = android.os.SystemClock.elapsedRealtime() + timeout
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
+            coroutineContext.ensureActive()
+            ConnectionRepository.refresh()
+            condition()?.let { return it }
+            delay(250)
+        }
+        error("Timed out waiting for the real SAF file queue")
     }
     private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 }

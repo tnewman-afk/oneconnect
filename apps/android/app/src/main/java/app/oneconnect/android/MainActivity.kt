@@ -60,9 +60,9 @@ class MainActivity : ComponentActivity() {
         }
     }
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    private val filePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    private val filePicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { files ->
         val peer = fileRecipient
-        if (uri != null && peer != null) lifecycleScope.launch { ConnectionRepository.sendFile(this@MainActivity, peer, uri) }
+        if (files.isNotEmpty() && peer != null) ConnectionRepository.enqueueFiles(this, peer, files)
         fileRecipient = null
     }
 
@@ -113,13 +113,14 @@ class MainActivity : ComponentActivity() {
                         val share = pendingShare
                         pendingShare = null
                         setIntent(Intent(this@MainActivity, MainActivity::class.java).setAction(Intent.ACTION_MAIN))
-                        if (share != null) lifecycleScope.launch {
-                            share.text?.let { ConnectionRepository.sendText(peer, it) }
-                            share.files.forEach { ConnectionRepository.sendFile(this@MainActivity, peer, it) }
+                        if (share != null) {
+                            if (share.files.isNotEmpty()) ConnectionRepository.enqueueFiles(this, peer, share.files)
+                            share.text?.let { text -> lifecycleScope.launch { ConnectionRepository.sendText(peer, text) } }
                         }
                     },
                     onDiscardShare = { pendingShare = null; setIntent(Intent(this@MainActivity, MainActivity::class.java).setAction(Intent.ACTION_MAIN)) },
                     onClearMessage = { ConnectionRepository.clearMessage() },
+                    onCancelFileQueue = { ConnectionRepository.cancelFileQueue() },
                 )
             }
         }

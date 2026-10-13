@@ -2384,12 +2384,15 @@ name = "oneconnect-desktop"
 version = "0.1.0"
 dependencies = [
  "arboard",
+ "libc",
  "oneconnect-daemon",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
+ "tempfile",
+ "uuid",
 ]
 
 [[package]]

@@ -43,6 +43,26 @@ export interface Snapshot {
   receiveDirectory: string;
 }
 export interface ServiceResponse { ok: boolean; snapshot?: Snapshot; result?: string | null; error?: string }
+export type BatchStatus = 'running' | 'waiting' | 'complete' | 'partial' | 'stopped' | 'cancelled' | 'interrupted';
+export interface QueuedFile {
+  index: number;
+  fileName: string;
+  totalBytes: number;
+  transferredBytes: number;
+  status: string;
+  transferId: string | null;
+  error: string | null;
+}
+export interface FileBatch {
+  id: string;
+  peerId: string;
+  peerName: string;
+  status: BatchStatus;
+  items: QueuedFile[];
+  error: string | null;
+}
+export interface BatchEnvelope { revision: number; picking: boolean; batch: FileBatch | null }
+export function batchActive(batch: FileBatch | null): boolean { return batch?.status === 'running' || batch?.status === 'waiting'; }
 export type Action =
   | { action: 'connect'; address: string }
   | { action: 'approve_pairing' | 'reject_pairing'; requestId: string }
