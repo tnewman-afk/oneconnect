@@ -1,0 +1,33 @@
+{
+  "passed": true,
+  "outcome": "passed",
+  "runId": "a7f130a2-ce8d-473c-af84-f2ae5bcb33c2",
+  "startedAt": "2026-10-13T13:28:48.97Z",
+  "at": "2026-10-13T13:34:10.884Z",
+  "platform": "win32",
+  "network": "same-host IPv4 loopback",
+  "daemonSha256": "73c546c823ea732a19693127c3dc8ad7afbd3e0f59075866784322ef458b3ae5",
+  "files": [
+    {
+      "name": "queue-first.bin",
+      "bytes": 67108864,
+      "sha256": "77a0c90e19a4122c3bb62fa54f710f121a215a2123ea7f0b38ec1b1265bcac83"
+    },
+    {
+      "name": "queue-second.bin",
+      "bytes": 67108864,
+      "sha256": "49e2740f2666476a500901569ad79c856d4e56094d2fc13044ce72ddb2e1d4eb"
+    }
+  ],
+  "verifiedBytes": 134217728,
+  "limitations": "The operator drives the real desktop UI and compares its code. This controller verifies its own peer and received bytes; it does not automate or infer desktop UI actions.",
+  "cleanup": {
+    "daemonStopped": true,
+    "fixtureRemoved": true,
+    "errors": []
+  },
+  "sourceRevision": "897ecbc8860dce604f7f92fe556cb8e3452887f3",
+  "desktopUiSha256": "c2693ed5f84396cd81b5dad67fec942f5c243d0eeaac7b19df689262dd519da1",
+  "uiCompletionObserved": true,
+  "screenshot": "../images/windows-queue-complete.png"
+}

@@ -6,7 +6,7 @@ OneConnect is a Windows, Linux and Android device hub built with a shared Rust e
 
 **Development alpha:** real encrypted pairing, file transfers, explicit text/clipboard sharing and opt-in battery status are implemented. The broader KDE Connect feature set, photo browsing and built-in remote connections are still being developed. See the [feature ledger](docs/FEATURES.md) for precise coverage.
 
-![OneConnect native Windows app, dark appearance](docs/images/windows-dark.jpg)
+![OneConnect native Windows app with two completed generated test transfers](docs/images/windows-queue-complete.png)
 
 ![OneConnect Android app running in the API 36 emulator, dark appearance](docs/images/android-dark.png)
 

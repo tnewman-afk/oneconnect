@@ -169,9 +169,9 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: |
             node scripts/test-android-ui.mjs --serial emulator-5554 --disposable-device
-            for attempt in 1 2 3; do
-              node scripts/test-android-peer.mjs --serial emulator-5554 --disposable-device --report-id repeat-${attempt} || exit $?
-            done
+            node scripts/test-android-peer.mjs --serial emulator-5554 --disposable-device --report-id repeat-1
+            node scripts/test-android-peer.mjs --serial emulator-5554 --disposable-device --report-id repeat-2
+            node scripts/test-android-peer.mjs --serial emulator-5554 --disposable-device --report-id repeat-3
       - name: Save emulator test reports and actual app screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
