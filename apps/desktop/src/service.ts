@@ -30,3 +30,7 @@ export async function writeClipboard(text: string): Promise<void> {
   if (!nativeAvailable) throw new Error('Clipboard access is available in the desktop app.');
   return invoke<void>('write_clipboard', { text });
 }
+export async function connectionAddresses(): Promise<string[]> {
+  if (!nativeAvailable) throw new Error('Network addresses are available in the desktop app.');
+  return invoke<string[]>('connection_addresses');
+}

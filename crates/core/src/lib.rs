@@ -2,6 +2,8 @@
 //! OneConnect's local device engine. Unknown TLS identities can only pair.
 #[cfg(test)]
 mod battery_tests;
+#[cfg(test)]
+mod connect_tests;
 mod models;
 #[cfg(test)]
 mod permissions_tests;
@@ -32,8 +34,8 @@ use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
     runtime::Runtime,
-    sync::{mpsc, Semaphore},
-    task::AbortHandle,
+    sync::{mpsc, oneshot, Semaphore},
+    task::{AbortHandle, JoinHandle},
 };
 use tokio_rustls::{TlsAcceptor, TlsConnector, TlsStream};
 
@@ -44,6 +46,7 @@ const BATTERY_HEARTBEAT: Duration = Duration::from_secs(30);
 const BATTERY_UPDATE_INTERVAL: Duration = Duration::from_secs(2);
 const BATTERY_FRESHNESS: Duration = Duration::from_secs(120);
 const LOCAL_BATTERY_FRESHNESS: Duration = Duration::from_secs(90);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -85,6 +88,41 @@ struct Session {
     // Notify coalesces provider events without retaining battery values in the
     // transfer queue. The writer reads the current persisted grant at dispatch.
     battery_changed: tokio::sync::Notify,
+}
+/// Before receipt delivery the caller owns this task. Dropping the caller or
+/// timing out aborts only that task; a successful receipt hands it to Engine.
+struct PendingConnection(Option<JoinHandle<Result<()>>>);
+impl PendingConnection {
+    async fn cancel(&mut self) {
+        if let Some(task) = self.0.take() {
+            task.abort();
+            let _ = task.await;
+        }
+    }
+    fn detach(&mut self) {
+        self.0.take();
+    }
+}
+impl Drop for PendingConnection {
+    fn drop(&mut self) {
+        if let Some(task) = self.0.take() {
+            task.abort();
+        }
+    }
+}
+/// Session cleanup also runs when its parent task is cancelled before receipt
+/// delivery. Matching the TLS exporter ID cannot remove a replacement session.
+struct SessionCleanup {
+    engine: Arc<Engine>,
+    session: Arc<Session>,
+}
+impl Drop for SessionCleanup {
+    fn drop(&mut self) {
+        for handle in lock(&self.session.abort).drain(..) {
+            handle.abort();
+        }
+        self.engine.disconnect_session(&self.session.id);
+    }
 }
 #[derive(Default)]
 struct BatteryDispatch {
@@ -296,7 +334,9 @@ impl Engine {
                     if let Ok(Ok(stream)) =
                         tokio::time::timeout(Duration::from_secs(10), a.accept(stream)).await
                     {
-                        let _ = e.run_session(TlsStream::Server(stream), address).await;
+                        let _ = e
+                            .run_session(TlsStream::Server(stream), address, None)
+                            .await;
                     }
                 });
                 if let Some(e) = weak.upgrade() {
@@ -400,6 +440,11 @@ impl Engine {
         Ok(())
     }
     pub fn connect(self: &Arc<Self>, address: &str) -> Result<()> {
+        self.connect_with_receipt(address).map(|_| ())
+    }
+    /// Wait for a validated Hello and a registered live session. A single
+    /// monotonic deadline bounds TCP, TLS and Hello together.
+    pub fn connect_with_receipt(self: &Arc<Self>, address: &str) -> Result<ConnectReceipt> {
         ensure!(
             !self.stopped.load(Ordering::SeqCst),
             "OneConnect is stopped"
@@ -415,14 +460,31 @@ impl Engine {
         self: Arc<Self>,
         address: SocketAddr,
         expected_peer: Option<String>,
-    ) -> Result<()> {
+    ) -> Result<ConnectReceipt> {
+        self.connect_until(
+            address,
+            expected_peer,
+            tokio::time::Instant::now() + CONNECT_TIMEOUT,
+        )
+        .await
+    }
+    async fn connect_until(
+        self: Arc<Self>,
+        address: SocketAddr,
+        expected_peer: Option<String>,
+        deadline: tokio::time::Instant,
+    ) -> Result<ConnectReceipt> {
+        ensure!(
+            !self.stopped.load(Ordering::SeqCst),
+            "OneConnect is stopped"
+        );
         let config = self.identity.client()?;
-        let stream = tokio::time::timeout(Duration::from_secs(8), TcpStream::connect(address))
+        let stream = tokio::time::timeout_at(deadline, TcpStream::connect(address))
             .await
             .context("Connection timed out")??;
         stream.set_nodelay(true)?;
-        let stream = tokio::time::timeout(
-            Duration::from_secs(10),
+        let stream = tokio::time::timeout_at(
+            deadline,
             TlsConnector::from(config).connect("oneconnect.local".try_into()?, stream),
         )
         .await
@@ -439,40 +501,119 @@ impl Engine {
                 "Paired device identity changed"
             );
         }
+        let (ready, receipt) = oneshot::channel();
         let task = self.runtime.spawn({
             let e = self.clone();
             async move {
-                let _ = e.run_session(TlsStream::Client(stream), address).await;
+                e.run_session(TlsStream::Client(stream), address, Some(ready))
+                    .await
             }
         });
         self.track_task(task.abort_handle());
-        Ok(())
+        let mut pending = PendingConnection(Some(task));
+        let result = async {
+            let receipt = tokio::time::timeout_at(deadline, receipt)
+                .await
+                .context("Device connection timed out")?
+                .context("Device disconnected before its identity was ready")??;
+            // Registration and handoff each have a state-lock linearization
+            // point. Stop/rejection between them cannot produce a stale receipt.
+            let state = lock(&self.state);
+            ensure!(
+                !self.stopped.load(Ordering::SeqCst),
+                "OneConnect is stopped"
+            );
+            let receipt = Self::connect_receipt(&state, &receipt.peer_id, &receipt.session_id)?;
+            pending.detach();
+            Ok(receipt)
+        }
+        .await;
+        match result {
+            Ok(receipt) => Ok(receipt),
+            Err(error) => {
+                pending.cancel().await;
+                Err(error)
+            }
+        }
+    }
+    fn connect_receipt(state: &State, peer: &str, session_id: &str) -> Result<ConnectReceipt> {
+        let session = state
+            .sessions
+            .get(peer)
+            .filter(|session| session.id == session_id)
+            .context("Device disconnected before its identity was ready")?;
+        let peer = state
+            .snapshot
+            .peers
+            .iter()
+            .find(|p| p.id == peer && p.online)
+            .context("Device disconnected before its identity was ready")?;
+        let paired = session.authorized.load(Ordering::SeqCst)
+            && peer.paired
+            && state.trusted.get(&peer.id).is_some_and(|p| p.paired);
+        let pairing_request_id = if paired {
+            None
+        } else {
+            Some(
+                state
+                    .snapshot
+                    .pairing_requests
+                    .iter()
+                    .find(|request| request.id == session.id && request.peer_id == peer.id)
+                    .context("Pairing request expired before the connection was ready")?
+                    .id
+                    .clone(),
+            )
+        };
+        Ok(ConnectReceipt {
+            peer_id: peer.id.clone(),
+            session_id: session.id.clone(),
+            pairing_request_id,
+            paired,
+        })
     }
     pub fn approve_pairing(&self, request_id: &str) -> Result<()> {
         let (peer, session) = {
             let mut state = lock(&self.state);
+            ensure!(
+                !self.stopped.load(Ordering::SeqCst),
+                "OneConnect is stopped"
+            );
             let request = state
                 .snapshot
                 .pairing_requests
-                .iter_mut()
+                .iter()
                 .find(|r| r.id == request_id)
                 .context("Pairing request expired")?;
-            request.approved_locally = true;
             let peer = request.peer_id.clone();
+            let already_approved = request.approved_locally;
             let session = state
                 .sessions
                 .get(&peer)
+                .filter(|session| session.id == request_id)
                 .context("Device disconnected")?
                 .clone();
+            if !already_approved {
+                // Reserve before recording consent. A full or closed queue
+                // leaves the request retryable and never claims approval.
+                let permit = session
+                    .tx
+                    .try_reserve()
+                    .context("Device is busy or disconnected; try approving again")?;
+                state
+                    .snapshot
+                    .pairing_requests
+                    .iter_mut()
+                    .find(|r| r.id == request_id)
+                    .expect("request checked under lock")
+                    .approved_locally = true;
+                session.local_approved.store(true, Ordering::SeqCst);
+                permit.send(Frame::Control(Control::PairApprove {
+                    session: session.id.clone(),
+                }));
+            }
             (peer, session)
         };
-        session.local_approved.store(true, Ordering::SeqCst);
-        session
-            .tx
-            .try_send(Frame::Control(Control::PairApprove {
-                session: session.id.clone(),
-            }))
-            .context("Device is busy or disconnected")?;
         self.complete_pairing(&peer, &session)
     }
     pub fn reject_pairing(&self, request_id: &str) -> Result<()> {
@@ -485,15 +626,18 @@ impl Engine {
                 .find(|r| r.id == request_id)
                 .context("Pairing request expired")?
                 .clone();
-            s.snapshot.pairing_requests.retain(|r| r.id != request_id);
-            s.sessions
+            let session = s
+                .sessions
                 .get(&r.peer_id)
+                .filter(|session| session.id == r.id)
                 .cloned()
-                .context("Device disconnected")?
+                .context("Device disconnected")?;
+            Self::invalidate_pairing(&mut s, &r.peer_id, &session);
+            session
         };
-        session.tx.try_send(Frame::Control(Control::PairReject {
+        let _ = session.tx.try_send(Frame::Control(Control::PairReject {
             session: session.id.clone(),
-        }))?;
+        }));
         for h in lock(&session.abort).drain(..) {
             h.abort();
         }
@@ -503,6 +647,10 @@ impl Engine {
     pub fn unpair(&self, peer: &str) -> Result<()> {
         let (session, persisted) = {
             let mut s = lock(&self.state);
+            let session = s.sessions.get(peer).cloned();
+            if let Some(session) = &session {
+                Self::invalidate_pairing(&mut s, peer, session);
+            }
             s.trusted.remove(peer);
             if let Some(p) = s.snapshot.peers.iter_mut().find(|p| p.id == peer) {
                 p.paired = false;
@@ -510,10 +658,9 @@ impl Engine {
                 p.permissions.share_battery = false;
             }
             s.battery_received.remove(peer);
-            (s.sessions.get(peer).cloned(), self.save_trust(&s))
+            (session, self.save_trust(&s))
         };
         if let Some(session) = session {
-            session.authorized.store(false, Ordering::SeqCst);
             let _ = session.tx.try_send(Frame::Control(Control::Unpair));
             for h in lock(&session.abort).drain(..) {
                 h.abort();
@@ -784,6 +931,38 @@ impl Engine {
             return Ok(());
         }
         let mut state = lock(&self.state);
+        ensure!(
+            !self.stopped.load(Ordering::SeqCst),
+            "OneConnect is stopped"
+        );
+        ensure!(
+            state
+                .sessions
+                .get(peer)
+                .is_some_and(|current| current.id == session.id),
+            "Pairing session expired"
+        );
+        // The local approval and reader can observe both approvals together.
+        // Once this same session finished, a second completion is harmless and
+        // must not tear down the newly paired connection or rewrite its grants.
+        if session.authorized.load(Ordering::SeqCst)
+            && state.trusted.get(peer).is_some_and(|p| p.paired)
+            && state
+                .snapshot
+                .peers
+                .iter()
+                .any(|p| p.id == peer && p.paired)
+        {
+            return Ok(());
+        }
+        ensure!(
+            state
+                .snapshot
+                .pairing_requests
+                .iter()
+                .any(|request| request.peer_id == peer && request.id == session.id),
+            "Pairing request expired"
+        );
         let p = state
             .snapshot
             .peers
@@ -802,10 +981,20 @@ impl Engine {
         state
             .snapshot
             .pairing_requests
-            .retain(|r| r.peer_id != peer);
+            .retain(|r| r.id != session.id);
         session.authorized.store(true, Ordering::SeqCst);
         session.battery_changed.notify_one();
         Ok(())
+    }
+    fn invalidate_pairing(state: &mut State, peer: &str, session: &Session) {
+        // This is the revocation boundary, before any transport cleanup. A
+        // callback which already saw both approvals must fail its exact-request
+        // check while a replacement request remains untouched.
+        state
+            .snapshot
+            .pairing_requests
+            .retain(|request| !(request.peer_id == peer && request.id == session.id));
+        session.authorized.store(false, Ordering::SeqCst);
     }
     fn add_transfer(&self, t: Transfer) -> Result<()> {
         let mut s = lock(&self.state);
@@ -845,6 +1034,10 @@ impl Engine {
     }
     fn track_task(&self, handle: AbortHandle) {
         let mut tasks = lock(&self.tasks);
+        if self.stopped.load(Ordering::SeqCst) {
+            handle.abort();
+            return;
+        }
         tasks.retain(|t| !t.is_finished());
         tasks.push(handle);
     }
@@ -918,8 +1111,28 @@ impl Drop for Incoming {
 impl Engine {
     async fn run_session(
         self: Arc<Self>,
+        stream: TlsStream<TcpStream>,
+        address: SocketAddr,
+        mut readiness: Option<oneshot::Sender<Result<ConnectReceipt>>>,
+    ) -> Result<()> {
+        let result = self
+            .run_session_inner(stream, address, &mut readiness)
+            .await;
+        if let Some(ready) = readiness {
+            let error = result
+                .as_ref()
+                .err()
+                .map(|error| format!("{error:#}"))
+                .unwrap_or_else(|| "Device disconnected before its identity was ready".into());
+            let _ = ready.send(Err(anyhow::anyhow!(error)));
+        }
+        result
+    }
+    async fn run_session_inner(
+        self: Arc<Self>,
         mut stream: TlsStream<TcpStream>,
         address: SocketAddr,
+        readiness: &mut Option<oneshot::Sender<Result<ConnectReceipt>>>,
     ) -> Result<()> {
         let (cert, exporter) = match &stream {
             TlsStream::Client(s) => (
@@ -1007,7 +1220,7 @@ impl Engine {
         let session = Arc::new(Session {
             id: session_id.clone(),
             tx,
-            authorized: AtomicBool::new(trusted && paired),
+            authorized: AtomicBool::new(false),
             local_approved: AtomicBool::new(false),
             remote_approved: AtomicBool::new(false),
             abort: Mutex::new(vec![]),
@@ -1016,11 +1229,26 @@ impl Engine {
         });
         {
             let mut state = lock(&self.state);
+            ensure!(
+                !self.stopped.load(Ordering::SeqCst),
+                "OneConnect is stopped"
+            );
             ensure!(state.sessions.len() < 16, "Too many device sessions");
             ensure!(
                 !state.sessions.contains_key(&peer_id),
                 "Device already connected"
             );
+            ensure!(
+                state.snapshot.peers.iter().any(|p| p.id == peer_id)
+                    || state.snapshot.peers.len() < 256,
+                "Too many discovered devices"
+            );
+            // Trust may change while Hello is in flight. Registration uses the
+            // current persisted decision, never the earlier advertised flag.
+            let trusted = state.trusted.get(&peer_id).is_some_and(|p| p.paired);
+            session
+                .authorized
+                .store(trusted && paired, Ordering::SeqCst);
             if trusted && !paired {
                 state.trusted.remove(&peer_id);
                 self.save_trust(&state)?;
@@ -1068,6 +1296,10 @@ impl Engine {
             }
             state.sessions.insert(peer_id.clone(), session.clone());
         }
+        let _cleanup = SessionCleanup {
+            engine: self.clone(),
+            session: session.clone(),
+        };
         let (read, mut write) = tokio::io::split(stream);
         let writer_engine = Arc::downgrade(&self);
         let writer_peer = peer_id.clone();
@@ -1117,10 +1349,22 @@ impl Engine {
             writer.abort_handle(),
             heartbeat.abort_handle(),
         ]);
+        if readiness.is_some() {
+            let state = lock(&self.state);
+            ensure!(
+                !self.stopped.load(Ordering::SeqCst),
+                "OneConnect is stopped"
+            );
+            let receipt = Self::connect_receipt(&state, &peer_id, &session_id)?;
+            readiness
+                .take()
+                .expect("readiness sender checked")
+                .send(Ok(receipt))
+                .map_err(|_| anyhow::anyhow!("Connection attempt was cancelled"))?;
+        }
         let outcome = reader.await;
         writer.abort();
         heartbeat.abort();
-        self.disconnect_session(&session_id);
         outcome.context("Device session ended")?
     }
     async fn read_session<R: tokio::io::AsyncRead + Unpin>(
@@ -1172,10 +1416,26 @@ impl Engine {
                 }
                 Frame::Control(Control::PairReject { session: id }) => {
                     ensure!(id == session.id, "Stale pairing rejection");
+                    let mut state = lock(&self.state);
+                    ensure!(
+                        state
+                            .sessions
+                            .get(peer)
+                            .is_some_and(|current| current.id == session.id),
+                        "Stale device session"
+                    );
+                    Self::invalidate_pairing(&mut state, peer, &session);
                     bail!("Pairing rejected");
                 }
                 Frame::Control(Control::Unpair) => {
                     let mut s = lock(&self.state);
+                    ensure!(
+                        s.sessions
+                            .get(peer)
+                            .is_some_and(|current| current.id == session.id),
+                        "Stale device session"
+                    );
+                    Self::invalidate_pairing(&mut s, peer, &session);
                     s.trusted.remove(peer);
                     if let Some(p) = s.snapshot.peers.iter_mut().find(|p| p.id == peer) {
                         p.paired = false;
@@ -1184,7 +1444,6 @@ impl Engine {
                     }
                     s.battery_received.remove(peer);
                     self.save_trust(&s)?;
-                    session.authorized.store(false, Ordering::SeqCst);
                     bail!("Device removed pairing");
                 }
                 Frame::Control(Control::Hello { .. }) => bail!("Repeated identity message"),
@@ -1747,21 +2006,7 @@ impl Engine {
                     let pending = in_flight.clone();
                     let runtime = engine.runtime.clone();
                     let task = runtime.spawn(async move {
-                        if e.clone()
-                            .connect_async(address, Some(peer.clone()))
-                            .await
-                            .is_ok()
-                        {
-                            let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-                            loop {
-                                if lock(&e.state).sessions.contains_key(&peer)
-                                    || tokio::time::Instant::now() >= deadline
-                                {
-                                    break;
-                                }
-                                tokio::time::sleep(Duration::from_millis(50)).await;
-                            }
-                        }
+                        let _ = e.connect_async(address, Some(peer.clone())).await;
                         lock(&pending).remove(&peer);
                     });
                     engine.track_task(task.abort_handle());

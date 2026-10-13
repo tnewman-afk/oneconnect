@@ -11,6 +11,7 @@ internal val wireJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 @Serializable data class PeerPermissions(val receiveFiles: Boolean = true, val receiveText: Boolean = true, val shareBattery: Boolean = false)
 @Serializable data class Peer(val id: String, val name: String, val platform: String = "", val address: String = "", val paired: Boolean = false, val online: Boolean = false, val lastSeen: Long = 0, val permissions: PeerPermissions = PeerPermissions(), val battery: RemoteBattery? = null)
 @Serializable data class PairingRequest(val id: String, val peerId: String, val peerName: String, val verificationCode: String, val approvedLocally: Boolean = false)
+@Serializable data class ConnectReceipt(val peerId: String, val sessionId: String, val pairingRequestId: String?, val paired: Boolean)
 @Serializable data class Transfer(val id: String, val peerId: String, val fileName: String, val totalBytes: Long = 0, val transferredBytes: Long = 0, val direction: String = "", val status: String = "", val error: String? = null)
 @Serializable data class ReceivedMessage(val id: String, val peerId: String, val text: String, val kind: String = "text", val receivedAt: Long = 0)
 @Serializable data class Snapshot(val localDevice: LocalDevice = LocalDevice(), val peers: List<Peer> = emptyList(), val pairingRequests: List<PairingRequest> = emptyList(), val transfers: List<Transfer> = emptyList(), val messages: List<ReceivedMessage> = emptyList(), val discoveryRunning: Boolean = false, val receiveDirectory: String = "", val localBattery: BatteryStatus? = null)
@@ -28,7 +29,8 @@ data class SendQueueState(val files: List<QueuedFile> = emptyList(), val active:
     }
 }
 data class AppState(val snapshot: Snapshot = Snapshot(), val running: Boolean = false, val busy: Boolean = false, val error: String? = null,
-    val notice: String? = null, val sendQueue: SendQueueState = SendQueueState())
+    val notice: String? = null, val sendQueue: SendQueueState = SendQueueState(),
+    val outgoingConnection: OutgoingConnection? = null, val incomingPairing: IncomingPairing? = null)
 
 fun formatBytes(bytes: Long): String = when {
     bytes < 1024 -> "$bytes B"

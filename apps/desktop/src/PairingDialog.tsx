@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
-import { ArrowRight, Check, Fingerprint, Globe2, Radio, ShieldCheck } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowRight, Fingerprint, Globe2, LoaderCircle, Radio, ShieldCheck } from 'lucide-react';
 import { Modal, PlatformIcon } from './components';
 import { canApprovePairing } from './model';
-import type { Action, PairingRequest, ServiceResponse, Snapshot } from './model';
+import type { Action, ConnectReceipt, PairingRequest, ServiceResponse, Snapshot } from './model';
 
 interface Props {
   data?: Snapshot;
@@ -16,29 +16,84 @@ interface Props {
 export default function PairingDialog({ data, available, busy, error, initialRequestId, run, onClose }: Props) {
   const [address, setAddress] = useState('');
   const [requestId, setRequestId] = useState(initialRequestId);
+  const [receipt, setReceipt] = useState<ConnectReceipt>();
   const [comparedId, setComparedId] = useState<string>();
-  const [sent, setSent] = useState(false);
+  const [connecting, setConnecting] = useState(false);
+  const [problem, setProblem] = useState('');
   const [approvedPeerId, setApprovedPeerId] = useState<string>();
-  const request: PairingRequest | undefined = data?.pairingRequests.find((item) => item.id === requestId) ?? data?.pairingRequests[0];
-  const pairingComplete = Boolean(approvedPeerId && data?.peers.some((peer) => peer.id === approvedPeerId && peer.paired));
-  useEffect(() => { if (pairingComplete) onClose(); }, [pairingComplete, onClose]);
-  // Discovery finds endpoints before an authenticated connection exists.
+  const attempt = useRef(0);
+  const request: PairingRequest | undefined = data?.pairingRequests.find((item) => item.id === requestId && (!receipt || item.peerId === receipt.peerId));
+  const completedPeer = receipt?.peerId ?? approvedPeerId;
+  const pairingComplete = Boolean(available && !request && completedPeer && data?.peers.some((peer) => peer.id === completedPeer && peer.paired));
+  const ended = Boolean(requestId && data && !request && !pairingComplete);
+  const blocked = busy || connecting;
+  const discovery = available && data?.discoveryRunning;
   const peers = data?.peers.filter((peer) => !peer.paired) ?? [];
+
+  useEffect(() => { if (pairingComplete) { attempt.current += 1; onClose(); } }, [pairingComplete, onClose]);
+  useEffect(() => {
+    if (!available) { attempt.current += 1; setConnecting(false); }
+  }, [available]);
+  useEffect(() => () => { attempt.current += 1; }, []);
+
   async function connect(endpoint: string) {
+    if (blocked || !available) return;
+    const current = ++attempt.current;
+    setProblem('');
+    setConnecting(true);
     const response = await run({ action: 'connect', address: endpoint.trim() });
-    if (response) { setSent(true); setRequestId(response.snapshot?.pairingRequests[0]?.id); setComparedId(undefined); }
+    if (current !== attempt.current) return;
+    setConnecting(false);
+    if (!response?.ok) return;
+    const connected = response.connection;
+    if (!connected || (!connected.paired && !connected.pairingRequestId)) {
+      setProblem('Couldn’t confirm which device connected. Close this window and try again.');
+      return;
+    }
+    if (connected.paired) { onClose(); return; }
+    setReceipt(connected);
+    setRequestId(connected.pairingRequestId ?? undefined);
+    setComparedId(undefined);
   }
-  return <Modal title={request ? 'Make it official.' : 'Bring your devices together.'} subtitle={request ? `Verify the connection with ${request.peerName}.` : 'Open OneConnect on both devices to get started.'} onClose={onClose}>
+
+  function startAgain() {
+    attempt.current += 1;
+    setRequestId(undefined);
+    setReceipt(undefined);
+    setComparedId(undefined);
+    setApprovedPeerId(undefined);
+    setProblem('');
+  }
+
+  function close() { attempt.current += 1; onClose(); }
+
+  async function reject(selected: PairingRequest) {
+    const current = attempt.current;
+    const result = await run({ action: 'reject_pairing', requestId: selected.id });
+    if (current === attempt.current && result?.ok) close();
+  }
+
+  async function approve(selected: PairingRequest) {
+    const current = attempt.current;
+    const result = await run({ action: 'approve_pairing', requestId: selected.id });
+    if (current === attempt.current && result?.ok) {
+      setComparedId(undefined);
+      setApprovedPeerId(selected.peerId);
+    }
+  }
+
+  return <Modal title={request ? 'Make it official.' : connecting ? 'Finding your other screen.' : ended ? 'This connection ended.' : 'Bring your devices together.'} subtitle={request ? `Verify the connection with ${request.peerName}.` : connecting ? 'Keep OneConnect open on both devices.' : ended ? 'Try again when both devices are ready.' : 'Open OneConnect on both devices to get started.'} onClose={close}>
     {request ? <div className="verify-content"><div className="fingerprint-art"><Fingerprint size={38} /></div><span className="eyebrow">CHECK BOTH SCREENS</span><div className="verification-code" aria-label={`Verification code ${request.verificationCode}`}>{request.verificationCode}</div><p>The code on <strong>{request.peerName}</strong> must match this one. Approve on both devices to pair.</p>
       {request.approvedLocally ? <div className="waiting-label"><Radio size={18} /> Waiting for the other device to approve</div> : <label className="check-label"><input type="checkbox" checked={comparedId === request.id} onChange={(event) => setComparedId(event.target.checked ? request.id : undefined)} /> <span>I checked. The codes match.</span></label>}
-      <div className="modal-actions"><button className="button secondary" disabled={busy} onClick={() => void run({ action: 'reject_pairing', requestId: request.id }).then((result) => { if (result) onClose(); })}>Reject</button><button className="button primary" disabled={busy || !canApprovePairing(available, request, comparedId === request.id)} onClick={() => void run({ action: 'approve_pairing', requestId: request.id }).then((result) => { if (result) { setComparedId(undefined); setApprovedPeerId(request.peerId); } })}><ShieldCheck size={17} />{request.approvedLocally ? 'Approved here' : 'Pair devices'}</button></div>
-    </div> : <><div className="pairing-visual"><div className="pair-ring" /><div className="pair-ring second" /><span className="pair-icon"><Radio size={30} /></span></div>
+      <div className="modal-actions"><button className="button secondary" disabled={blocked || !available} onClick={() => void reject(request)}>Reject</button><button className="button primary" disabled={blocked || !canApprovePairing(available, request, comparedId === request.id)} onClick={() => void approve(request)}><ShieldCheck size={17} />{request.approvedLocally ? 'Approved here' : 'Pair devices'}</button></div>
+    </div> : connecting ? <div className="pair-connection-state" role="status"><div className="fingerprint-art"><LoaderCircle size={35} className="spin" /></div><p>Connecting to your device…</p><small>Your verification code appears after both devices connect.</small></div> : ended ? <div className="pair-connection-state"><div className="fingerprint-art"><Radio size={35} /></div><p>The device disconnected or this request is no longer available.</p><button className="button primary" disabled={blocked || !available} onClick={startAgain}>Try another connection <ArrowRight size={17} /></button></div> : <>
+      <div className="pairing-visual"><div className="pair-ring" /><div className="pair-ring second" /><span className="pair-icon"><Radio size={30} /></span></div>
       {!available && <div className="inline-notice">{data ? 'The connection service is unavailable. Close this window and use Retry to reconnect.' : 'Open the native desktop app to discover and pair devices.'}</div>}
-      <div className="section-label"><span>NEARBY DEVICES</span><span className="scanning-label"><span className={`status-dot ${available ? 'online' : ''}`} />{available ? 'Looking nearby' : 'Desktop app required'}</span></div>
-      <div className="nearby-list">{peers.length ? peers.map((peer) => <button key={peer.id} className="nearby-device" aria-label={`Connect to ${peer.name}, ${peer.platform}`} disabled={busy || !available} onClick={() => void connect(peer.address)}><span className="device-icon"><PlatformIcon platform={peer.platform} /></span><span><strong>{peer.name}</strong><small>{peer.platform}</small></span><ArrowRight size={18} /></button>) : <p>Nothing nearby yet. Keep both devices on the same network, or connect by address below.</p>}</div>
-      <form className="address-form" onSubmit={(event) => { event.preventDefault(); void connect(address); }}><label htmlFor="peer-address">Connect by address</label><div className="input-with-button"><Globe2 size={18} /><input id="peer-address" placeholder="192.168.1.20:53317" autoComplete="off" value={address} onChange={(event) => setAddress(event.target.value)} disabled={!available} /><button type="submit" aria-label="Connect to address" disabled={!available || busy || !address.trim()}><ArrowRight size={20} /></button></div><small>Use the address shown in Settings on your other device. A Tailscale address works too.</small></form>
-      {sent && <div className="waiting-label"><Check size={17} /> Connection requested. Waiting for a verification code.</div>}
+      {Boolean(data?.pairingRequests.length) && <div className="nearby-list"><div className="section-label"><span>PAIRING REQUESTS</span></div>{data?.pairingRequests.map((incoming) => <button key={incoming.id} className="nearby-device" aria-label={`Review request from ${incoming.peerName}`} disabled={blocked || !available} onClick={() => { setRequestId(incoming.id); setComparedId(undefined); }}><ShieldCheck size={21} /><span><strong>{incoming.peerName}</strong><small>Compare the code before pairing</small></span><ArrowRight size={18} /></button>)}</div>}
+      <div className="section-label"><span>NEARBY DEVICES</span><span className="scanning-label"><span className={`status-dot ${discovery ? 'online' : ''}`} />{discovery ? 'Looking nearby' : available ? 'Discovery unavailable' : 'Desktop app required'}</span></div>
+      <div className="nearby-list">{peers.length ? peers.map((peer) => <button key={peer.id} className="nearby-device" aria-label={`Connect to ${peer.name}, ${peer.platform}`} disabled={blocked || !available} onClick={() => void connect(peer.address)}><span className="device-icon"><PlatformIcon platform={peer.platform} /></span><span><strong>{peer.name}</strong><small>{peer.platform}</small></span><ArrowRight size={18} /></button>) : <p>Nothing nearby yet. Keep both devices on the same network, or connect by address below.</p>}</div>
+      <form className="address-form" onSubmit={(event) => { event.preventDefault(); void connect(address); }}><label htmlFor="peer-address">Connect by address</label><div className="input-with-button"><Globe2 size={18} /><input id="peer-address" placeholder="192.168.1.20:53317" autoComplete="off" value={address} onChange={(event) => setAddress(event.target.value)} disabled={!available || connecting} /><button type="submit" aria-label="Connect to address" disabled={!available || blocked || !address.trim()}><ArrowRight size={20} /></button></div><small>Use the address shown in Settings on your other device. A Tailscale address works too.</small></form>
       <div className="privacy-note"><ShieldCheck size={17} /><span>No account. You decide which devices you trust.</span></div>
-    </>}{error && <p className="error-text" role="alert">{error}</p>}
+    </>}{(problem || error) && <p className="error-text" role="alert">{problem || error}</p>}
   </Modal>;
 }

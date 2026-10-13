@@ -1,10 +1,10 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import PairingDialog from './PairingDialog';
 import DeviceDetail from './DeviceDetail';
 import { canSend, isActive, isComplete, isOutgoing, progressOf, shareableText } from './model';
-import type { PairingRequest, Peer, Snapshot, Transfer } from './model';
+import type { PairingRequest, Peer, ServiceResponse, Snapshot, Transfer } from './model';
 
 const peer: Peer = { id: 'phone-1', name: 'My phone', platform: 'android', address: '192.168.1.2:53317', paired: true, online: true, lastSeen: 0, permissions: { receiveFiles: true, receiveText: true } };
 const request: PairingRequest = { id: 'request-1', peerId: peer.id, peerName: peer.name, verificationCode: '123456', approvedLocally: false };
@@ -28,35 +28,130 @@ describe('verified pairing', () => {
   it('requires checking the displayed code before sending approval', async () => {
     const user = userEvent.setup();
     const run = vi.fn().mockResolvedValue({ ok: true });
-    render(<PairingDialog data={snapshot()} available busy={false} error="" run={run} onClose={vi.fn()} />);
+    render(<PairingDialog data={snapshot()} initialRequestId={request.id} available busy={false} error="" run={run} onClose={vi.fn()} />);
     expect(screen.getByRole('button', { name: 'Pair devices' })).toBeDisabled();
     await user.click(screen.getByRole('checkbox', { name: 'I checked. The codes match.' }));
     await user.click(screen.getByRole('button', { name: 'Pair devices' }));
     expect(run).toHaveBeenCalledWith({ action: 'approve_pairing', requestId: request.id });
   });
-  it('requires checking again when a different pairing request replaces it', async () => {
+  it('never substitutes a different request when the selected request ends', async () => {
     const user = userEvent.setup();
-    const props = { available: true, busy: false, error: '', run: vi.fn(), onClose: vi.fn() };
+    const props = { available: true, busy: false, error: '', initialRequestId: request.id, run: vi.fn(), onClose: vi.fn() };
     const { rerender } = render(<PairingDialog data={snapshot()} {...props} />);
     await user.click(screen.getByRole('checkbox'));
     expect(screen.getByRole('button', { name: 'Pair devices' })).toBeEnabled();
     rerender(<PairingDialog data={snapshot({ ...request, id: 'request-2', verificationCode: '654321' })} {...props} />);
+    expect(screen.getByText('This connection ended.')).toBeVisible();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(screen.queryByText('654321')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Try another connection' }));
+    await user.click(screen.getByRole('button', { name: 'Review request from My phone' }));
     expect(screen.getByRole('checkbox')).not.toBeChecked();
     expect(screen.getByRole('button', { name: 'Pair devices' })).toBeDisabled();
   });
   it('shows local approval as pending, and never claims pairing is complete', () => {
-    render(<PairingDialog data={snapshot({ ...request, approvedLocally: true })} available busy={false} error="" run={vi.fn()} onClose={vi.fn()} />);
+    render(<PairingDialog data={snapshot({ ...request, approvedLocally: true })} initialRequestId={request.id} available busy={false} error="" run={vi.fn()} onClose={vi.fn()} />);
     expect(screen.getByText('Waiting for the other device to approve')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Approved here' })).toBeDisabled();
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   });
   it('blocks approving if the service disconnects after checking', async () => {
     const user = userEvent.setup();
-    const props = { data: snapshot(), busy: false, error: '', run: vi.fn(), onClose: vi.fn() };
+    const props = { data: snapshot(), initialRequestId: request.id, busy: false, error: '', run: vi.fn(), onClose: vi.fn() };
     const { rerender } = render(<PairingDialog {...props} available />);
     await user.click(screen.getByRole('checkbox'));
     rerender(<PairingDialog {...props} available={false} />);
     expect(screen.getByRole('button', { name: 'Pair devices' })).toBeDisabled();
+  });
+
+  it('uses only the outgoing receipt while an unrelated incoming request arrives', async () => {
+    const user = userEvent.setup();
+    let finish!: (response: ServiceResponse) => void;
+    const run = vi.fn().mockReturnValue(new Promise<ServiceResponse>((resolve) => { finish = resolve; }));
+    const initial = { ...snapshot(), peers: [{ ...peer, paired: false }], pairingRequests: [] };
+    const incoming = { ...request, id: 'incoming-other', peerId: 'other-phone', peerName: 'Other phone', verificationCode: '999999' };
+    const props = { available: true, busy: false, error: '', run, onClose: vi.fn() };
+    const view = render(<PairingDialog data={initial} {...props} />);
+    await user.click(screen.getByRole('button', { name: /Connect to My phone/ }));
+    view.rerender(<PairingDialog data={{ ...initial, pairingRequests: [incoming, request] }} {...props} />);
+    expect(screen.getByText('Connecting to your device…')).toBeVisible();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    await act(async () => { finish({ ok: true, connection: { peerId: peer.id, sessionId: 'session-1', pairingRequestId: request.id, paired: false } }); });
+    expect(screen.getByLabelText(`Verification code ${request.verificationCode}`)).toBeVisible();
+    expect(screen.queryByText(incoming.verificationCode)).not.toBeInTheDocument();
+    view.rerender(<PairingDialog data={{ ...initial, peers: [peer], pairingRequests: [incoming, request] }} {...props} />);
+    expect(screen.getByRole('checkbox')).not.toBeChecked();
+    expect(props.onClose).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('checkbox'));
+    run.mockResolvedValue({ ok: true });
+    await user.click(screen.getByRole('button', { name: 'Pair devices' }));
+    expect(run).toHaveBeenLastCalledWith({ action: 'approve_pairing', requestId: request.id });
+  });
+
+  it('does not guess a request when the native response lacks a connection receipt', async () => {
+    const user = userEvent.setup();
+    const run = vi.fn().mockResolvedValue({ ok: true, snapshot: snapshot() });
+    render(<PairingDialog data={{ ...snapshot(), peers: [{ ...peer, paired: false }] }} available busy={false} error="" run={run} onClose={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: /Connect to My phone/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t confirm which device connected.');
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  });
+
+  it('ignores a late paired receipt after the dialog closes', async () => {
+    const user = userEvent.setup();
+    let finish!: (response: ServiceResponse) => void;
+    const run = vi.fn().mockReturnValue(new Promise<ServiceResponse>((resolve) => { finish = resolve; }));
+    const close = vi.fn();
+    const view = render(<PairingDialog data={{ ...snapshot(), peers: [{ ...peer, paired: false }], pairingRequests: [] }} available busy={false} error="" run={run} onClose={close} />);
+    await user.click(screen.getByRole('button', { name: /Connect to My phone/ }));
+    view.unmount();
+    await act(async () => { finish({ ok: true, connection: { peerId: peer.id, sessionId: 'session-1', pairingRequestId: null, paired: true } }); });
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it('reports unavailable discovery from actual service state', () => {
+    render(<PairingDialog data={{ ...snapshot(), pairingRequests: [], discoveryRunning: false }} available busy={false} error="" run={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.getByText('Discovery unavailable')).toBeVisible();
+    expect(screen.queryByText('Looking nearby')).not.toBeInTheDocument();
+  });
+
+  it('does not let an old rejection reply close a newly opened dialog', async () => {
+    const user = userEvent.setup();
+    let finish!: (response: ServiceResponse) => void;
+    const run = vi.fn().mockReturnValue(new Promise<ServiceResponse>((resolve) => { finish = resolve; }));
+    const close = vi.fn();
+    const old = render(<PairingDialog data={snapshot()} initialRequestId={request.id} available busy={false} error="" run={run} onClose={close} />);
+    await user.click(screen.getByRole('button', { name: 'Reject' }));
+    old.unmount();
+    render(<PairingDialog data={{ ...snapshot(), pairingRequests: [] }} available busy={false} error="" run={run} onClose={close} />);
+    await act(async () => { finish({ ok: true }); });
+    expect(close).not.toHaveBeenCalled();
+    expect(screen.getByRole('textbox', { name: 'Connect by address' })).toBeVisible();
+  });
+
+  it('finishes an already paired connection without showing an unrelated code', async () => {
+    const user = userEvent.setup();
+    const close = vi.fn();
+    const run = vi.fn().mockResolvedValue({ ok: true, connection: { peerId: peer.id, sessionId: 'trusted-session', pairingRequestId: null, paired: true } });
+    render(<PairingDialog data={snapshot()} available busy={false} error="" run={run} onClose={close} />);
+    await user.type(screen.getByRole('textbox', { name: 'Connect by address' }), peer.address);
+    await user.click(screen.getByRole('button', { name: 'Connect to address' }));
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  });
+
+  it('ignores the outstanding connection receipt when the service becomes unavailable', async () => {
+    const user = userEvent.setup();
+    let finish!: (response: ServiceResponse) => void;
+    const run = vi.fn().mockReturnValue(new Promise<ServiceResponse>((resolve) => { finish = resolve; }));
+    const props = { data: { ...snapshot(), peers: [{ ...peer, paired: false }], pairingRequests: [] }, busy: false, error: '', run, onClose: vi.fn() };
+    const view = render(<PairingDialog {...props} available />);
+    await user.click(screen.getByRole('button', { name: /Connect to My phone/ }));
+    view.rerender(<PairingDialog {...props} available={false} />);
+    await act(async () => { finish({ ok: true, connection: { peerId: peer.id, sessionId: 'session-1', pairingRequestId: request.id, paired: false } }); });
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Connect to address' })).toBeDisabled();
+    expect(props.onClose).not.toHaveBeenCalled();
   });
 });
 describe('send permissions and connection changes', () => {

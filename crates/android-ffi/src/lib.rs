@@ -73,10 +73,9 @@ fn dispatch(
             engine.update_local_battery(battery_status(request)?)?;
             Ok(Value::Null)
         }
-        "connect" => {
-            engine.connect(string(request, "address")?)?;
-            Ok(Value::Null)
-        }
+        "connect" => Ok(serde_json::to_value(
+            engine.connect_with_receipt(string(request, "address")?)?,
+        )?),
         "approvePairing" => {
             engine.approve_pairing(string(request, "requestId")?)?;
             Ok(Value::Null)
@@ -268,9 +267,24 @@ mod tests {
             ..Default::default()
         })
         .unwrap();
-        local
-            .connect(&format!("127.0.0.1:{}", peer.snapshot().local_device.port))
-            .unwrap();
+        let mut owner = Some(local.clone());
+        let result = dispatch(
+            &mut owner,
+            &json!({"action":"connect","address":format!("127.0.0.1:{}", peer.snapshot().local_device.port)}),
+            None,
+        ).unwrap();
+        let receipt: oneconnect_core::ConnectReceipt = serde_json::from_value(result).unwrap();
+        assert_eq!(receipt.peer_id, peer.snapshot().local_device.id);
+        assert_eq!(
+            receipt.pairing_request_id.as_deref(),
+            Some(receipt.session_id.as_str())
+        );
+        assert!(!receipt.paired);
+        assert!(local
+            .snapshot()
+            .pairing_requests
+            .iter()
+            .any(|request| request.id == receipt.session_id && request.peer_id == receipt.peer_id));
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while local.snapshot().pairing_requests.is_empty()
             || peer.snapshot().pairing_requests.is_empty()
@@ -288,7 +302,6 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         let peer_id = peer.snapshot().local_device.id;
-        let mut owner = Some(local.clone());
         dispatch(&mut owner,&json!({"action":"setPermission","peerId":peer_id,"permission":"files","value":"block"}),None).unwrap();
         let snapshot = dispatch(&mut owner, &json!({"action":"snapshot"}), None).unwrap();
         assert_eq!(snapshot["peers"][0]["permissions"]["receiveFiles"], false);

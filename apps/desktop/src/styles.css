@@ -388,6 +388,20 @@ h1 { font-size: clamp(26px, 2.8vw, 37px); line-height: 1.25; letter-spacing: -1.
 .batch-error { font-size: 13px; line-height: 1.8; color: var(--danger); margin-top: 15px; }
 .batch-note { color: var(--subtle); font-size: 12px; line-height: 1.8; border-top: 1px solid var(--border); padding-top: 14px; margin-top: 17px; }
 .spin { animation: spin 1s linear infinite; }
+.connection-addresses { padding: 17px 0; border-bottom: 1px solid var(--border); }
+.connection-address-heading, .connection-address-heading > div { display: flex; align-items: center; gap: 9px; }
+.connection-address-heading { justify-content: space-between; }
+.connection-address-heading strong { font-size: 13px; font-weight: 750; }
+.connection-address-heading > div > svg { color: var(--accent); }
+.connection-addresses p { color: var(--muted); font-size: 11px; line-height: 1.8; margin-top: 8px; }
+.connection-address-loading { display: flex; align-items: center; gap: 7px; }
+.connection-addresses ul { list-style: none; padding: 0; margin: 12px 0 0; }
+.connection-addresses li { display: flex; justify-content: space-between; align-items: center; gap: 12px; border: 1px solid var(--border); border-radius: 10px; padding: 5px 8px 5px 12px; margin-top: 7px; background: var(--surface-soft); }
+.connection-addresses code { color: var(--text); font-size: 12px; overflow-wrap: anywhere; }
+.pair-connection-state { text-align: center; padding-bottom: 16px; }
+.pair-connection-state p { color: var(--muted); font-size: 13px; line-height: 1.9; margin-bottom: 15px; }
+.pair-connection-state small { color: var(--subtle); font-size: 12px; line-height: 1.8; }
+.pair-connection-state .button { margin: 22px auto 0; }
 @keyframes enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes modal-enter { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }

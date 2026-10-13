@@ -105,6 +105,7 @@ try {
     const match = logs.match(/ONECONNECT_PAIRING (\{[^\r\n]+\})/);
     if (!match || !snapshot.pairingRequests.length) return;
     const androidRequest = JSON.parse(match[1]);
+    assert.equal(snapshot.pairingRequests.length, 1, 'A fresh disposable fixture must have only its expected pairing request.');
     const desktopRequest = snapshot.pairingRequests[0];
     assert.equal(androidRequest.peerId, snapshot.localDevice.id);
     assert.equal(androidRequest.code, desktopRequest.verificationCode, 'Pairing codes must match before approval');
@@ -173,6 +174,7 @@ try {
   assert.equal(result.inboundCollisionPreserved, true, 'Android must preserve the existing file and publish the incoming original separately.');
   assert.equal(result.batteryDefaultOff, true);
   assert.equal(result.batteryConsentVerified, true);
+  assert.equal(result.connectionReceiptVerified, true, 'Android must validate the exact receipt peer, request and session before pairing.');
   // Keep Android's engine alive until the desktop has received its final ACK
   // and independently verified both generated files and exact text.
   await writeFixtureMarker('test-controller-complete', 'complete');
@@ -182,7 +184,7 @@ try {
   const report = { passed: true, platform: process.platform, bytesPerFile: generated.length,
     desktopToAndroidFiles: 1, androidToDesktopFiles: 2, desktopToAndroidBytes: generated.length, androidToDesktopBytes: generated.length * 2,
     sha256: sha256(generated), matchingCodes: true, mutualApproval: true, androidSafQueueVerified: true, androidCollisionPreserved: true,
-    androidBatteryOptInVerified: true, androidBatteryWithdrawalVerified: true, android: result, at: new Date().toISOString() };
+    androidBatteryOptInVerified: true, androidBatteryWithdrawalVerified: true, androidConnectionReceiptVerified: true, android: result, at: new Date().toISOString() };
   await writeFile(path.join(artifacts, 'result.json'), `${JSON.stringify(report, null, 2)}\n`);
   console.log(`PASS: Android ↔ desktop mutual pairing, encrypted text and three 256 KiB files, actual SAF queue and SHA-256 checked. Report: ${path.join(artifacts, 'result.json')}`);
 } catch (error) {

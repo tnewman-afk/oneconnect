@@ -7,7 +7,7 @@ Status at the first development alpha. **Implemented** means real source paths e
 | Capability | Windows / Linux | Android | Remaining acceptance work |
 | --- | --- | --- | --- |
 | Discovery and manual numeric address | Implemented mDNS + address | Implemented mDNS + address | Real home/guest network, firewall/refused permission tests. |
-| Code comparison, both-side pairing, trust and forgetting | Implemented | Implemented | Physical-device usability; QR invitations; granular grants. |
+| Code comparison, both-side pairing, trust and forgetting | Implemented exact connection receipts and explicit incoming selection | Same, with service-owner reply gating | Physical-device usability; QR invitations; grants for additional features. |
 | Per-device sharing controls | Implemented incoming file/text controls and outgoing battery opt-in, persisted and enforced in Rust | Same, native switches | Separate grants for future notifications, photos, input and commands; permission audit history. |
 | Battery level and charging | Implemented Windows/Linux native providers and fresh remote gauges | Implemented system broadcasts and fresh remote gauges | CI verifies opt-in and withdrawal across three fresh Android pairings; physical laptops/phones, sleep/charging transitions and privacy usability remain. |
 | Reconnect after trusted peer restart | Implemented shared engine | Implemented shared engine | Wi-Fi changes, NAT/tailnet endpoints, service lifecycle tests. |

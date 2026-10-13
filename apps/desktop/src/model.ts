@@ -46,7 +46,8 @@ export interface Snapshot {
   receiveDirectory: string;
   localBattery?: LocalBattery | null;
 }
-export interface ServiceResponse { ok: boolean; snapshot?: Snapshot; result?: string | null; error?: string }
+export interface ConnectReceipt { peerId: string; sessionId: string; pairingRequestId: string | null; paired: boolean }
+export interface ServiceResponse { ok: boolean; snapshot?: Snapshot; result?: string | null; connection?: ConnectReceipt; error?: string }
 export type BatchStatus = 'running' | 'waiting' | 'complete' | 'partial' | 'stopped' | 'cancelled' | 'interrupted';
 export interface QueuedFile {
   index: number;

@@ -105,7 +105,10 @@ class MainActivity : ComponentActivity() {
                         }.onFailure { android.widget.Toast.makeText(this, it.message ?: "Could not open file", android.widget.Toast.LENGTH_LONG).show() }
                     },
                     onRename = { name -> lifecycleScope.launch { ConnectionRepository.rename(this@MainActivity, name) } },
-                    onRunningChange = { if (it) startConnections() else startService(Intent(this, ConnectionService::class.java).setAction(ConnectionService.STOP)) },
+                    onRunningChange = { if (it) startConnections() else {
+                        ConnectionRepository.dismissConnectionFlow()
+                        startService(Intent(this, ConnectionService::class.java).setAction(ConnectionService.STOP))
+                    } },
                     onNotifications = { askNotifications() },
                     onThemeChange = { dark = it; prefs.edit().putBoolean("dark_theme", it).apply() },
                     onMotionChange = { motion = it; prefs.edit().putBoolean("motion", it).apply() },
@@ -121,6 +124,8 @@ class MainActivity : ComponentActivity() {
                     onDiscardShare = { pendingShare = null; setIntent(Intent(this@MainActivity, MainActivity::class.java).setAction(Intent.ACTION_MAIN)) },
                     onClearMessage = { ConnectionRepository.clearMessage() },
                     onCancelFileQueue = { ConnectionRepository.cancelFileQueue() },
+                    onSelectPairingRequest = { ConnectionRepository.selectPairingRequest(it) },
+                    onDismissConnectionFlow = { ConnectionRepository.dismissConnectionFlow() },
                 )
             }
         }

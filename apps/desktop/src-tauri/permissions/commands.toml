@@ -1,4 +1,9 @@
 [[permission]]
+identifier = "allow-connection-addresses"
+description = "Read numeric IPv4 addresses of this computer's active network interfaces."
+commands.allow = ["connection_addresses"]
+
+[[permission]]
 identifier = "allow-service-snapshot"
 description = "Read the same-user background service snapshot."
 commands.allow = ["service_snapshot"]

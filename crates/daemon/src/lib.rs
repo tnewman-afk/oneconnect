@@ -123,10 +123,13 @@ pub fn dispatch(engine: &Arc<Engine>, request: Value) -> Value {
             .and_then(Value::as_str)
             .with_context(|| format!("Missing {k}"))
     }
+    let mut connection = None;
     let result = (|| -> Result<Option<String>> {
         match field(&request, "action")? {
             "snapshot" => {}
-            "connect" => engine.connect(field(&request, "address")?)?,
+            "connect" => {
+                connection = Some(engine.connect_with_receipt(field(&request, "address")?)?);
+            }
             "approve_pairing" => engine.approve_pairing(field(&request, "requestId")?)?,
             "reject_pairing" => engine.reject_pairing(field(&request, "requestId")?)?,
             "unpair" => engine.unpair(field(&request, "peerId")?)?,
@@ -155,7 +158,13 @@ pub fn dispatch(engine: &Arc<Engine>, request: Value) -> Value {
         Ok(None)
     })();
     match result {
-        Ok(result) => json!({"ok":true,"snapshot":engine.snapshot(),"result":result}),
+        Ok(result) => {
+            let mut response = json!({"ok":true,"snapshot":engine.snapshot(),"result":result});
+            if let Some(connection) = connection {
+                response["connection"] = json!(connection);
+            }
+            response
+        }
         Err(e) => json!({"ok":false,"error":e.to_string()}),
     }
 }
@@ -294,5 +303,53 @@ pub async fn serve(engine: Arc<Engine>, storage_dir: &Path) -> Result<()> {
                 return Err(e.into());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod dispatch_tests {
+    use super::*;
+    use oneconnect_core::EngineConfig;
+
+    #[test]
+    fn connect_response_adds_its_exact_receipt_and_preserves_nullable_string_result() {
+        let root = tempfile::tempdir().unwrap();
+        let local = Engine::start(EngineConfig {
+            storage_dir: root.path().join("local-state"),
+            receive_dir: root.path().join("local-received"),
+            bind_address: "127.0.0.1".into(),
+            ..Default::default()
+        })
+        .unwrap();
+        let peer = Engine::start(EngineConfig {
+            storage_dir: root.path().join("peer-state"),
+            receive_dir: root.path().join("peer-received"),
+            bind_address: "127.0.0.1".into(),
+            ..Default::default()
+        })
+        .unwrap();
+        let response = dispatch(
+            &local,
+            json!({"action":"connect","address":format!("127.0.0.1:{}", peer.snapshot().local_device.port)}),
+        );
+        assert_eq!(response["ok"], true);
+        assert!(response["result"].is_null());
+        let receipt: oneconnect_core::ConnectReceipt =
+            serde_json::from_value(response["connection"].clone()).unwrap();
+        assert_eq!(receipt.peer_id, peer.snapshot().local_device.id);
+        assert!(!receipt.paired);
+        assert!(response["snapshot"]["pairingRequests"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|request| request["id"] == receipt.session_id
+                && request["peerId"] == receipt.peer_id));
+        let snapshot = dispatch(&local, json!({"action":"snapshot"}));
+        assert!(snapshot.get("connection").is_none());
+        let failure = dispatch(&local, json!({"action":"connect","address":"invalid"}));
+        assert_eq!(failure["ok"], false);
+        assert!(failure.get("connection").is_none());
+        local.stop();
+        peer.stop();
     }
 }

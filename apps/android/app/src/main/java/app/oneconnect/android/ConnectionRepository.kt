@@ -25,7 +25,7 @@ object ConnectionRepository {
     private val mutable = MutableStateFlow(AppState())
     val state = mutable.asStateFlow()
     private val nativeGate = EngineStateGate()
-    private var owner: String? = null
+    private val connectLifecycle = ConnectLifecycle()
     private val staged = OutgoingFileStore()
     private var coldStartCleaned = false
     private val operationLock = Any()
@@ -85,8 +85,9 @@ object ConnectionRepository {
                 }
             }, commit = { result ->
                 result.onSuccess { snapshot ->
-                    owner = serviceOwner
-                    mutable.update { it.copy(running = true, snapshot = snapshot, error = null) }
+                    connectLifecycle.engineStarted(serviceOwner) {
+                        mutable.update { it.copy(running = true, snapshot = snapshot, error = null, outgoingConnection = null, incomingPairing = null) }
+                    }
                     staged.completeFrom(snapshot.transfers)
                 }.onFailure { error ->
                     if (error !is kotlinx.coroutines.CancellationException) {
@@ -106,7 +107,7 @@ object ConnectionRepository {
         }, commit = { result ->
             result.onSuccess { snapshot ->
                 if (snapshot != null) {
-                    mutable.update { it.copy(snapshot = snapshot) }
+                    mutable.update { it.withPairingSnapshot(snapshot) }
                     staged.completeFrom(snapshot.transfers)
                 }
             }.onFailure { error ->
@@ -119,11 +120,11 @@ object ConnectionRepository {
     /** A previous service cannot publish readings into a replacement service's engine. */
     internal suspend fun updateLocalBattery(status: BatteryStatus?, serviceOwner: String): Boolean = withContext(Dispatchers.IO) {
         nativeGate.transaction {
-            if (!mutable.value.running || owner != serviceOwner) return@transaction false
+            if (!mutable.value.running || !connectLifecycle.isOwnedBy(serviceOwner)) return@transaction false
             try {
                 callLocked("updateBattery", mapOf("status" to (status?.let { wireJson.encodeToJsonElement(it) } ?: JsonNull)))
                 val snapshot = wireJson.decodeFromJsonElement<Snapshot>(callLocked("snapshot"))
-                mutable.update { it.copy(snapshot = snapshot) }
+                mutable.update { it.withPairingSnapshot(snapshot) }
                 staged.completeFrom(snapshot.transfers)
                 true
             } catch (error: Exception) {
@@ -135,28 +136,101 @@ object ConnectionRepository {
         }
     }
 
-    suspend fun stop(serviceOwner: String? = null): Boolean = withContext(Dispatchers.IO) {
-        nativeGate.transaction {
-            if (serviceOwner != null && owner != serviceOwner) return@transaction true
-            try {
-                commitConfirmedStop(NativeBridge.transact("{\"action\":\"stop\"}")) {
-                    fileQueue.cancel()
-                    owner = null
-                    staged.engineStopped()
-                    mutable.update { it.copy(running = false, snapshot = it.snapshot.copy(discoveryRunning = false, localBattery = null, peers = it.snapshot.peers.map { peer -> peer.copy(online = false, battery = null) })) }
+    suspend fun stop(serviceOwner: String? = null): Boolean {
+        // A pending native connect must not reopen its dialog after Disconnect was requested.
+        connectLifecycle.invalidateForOwner(serviceOwner) {
+            mutable.update { it.copy(outgoingConnection = null, incomingPairing = null, error = null) }
+        }
+        return withContext(Dispatchers.IO) {
+            nativeGate.transaction {
+                if (serviceOwner != null && !connectLifecycle.isOwnedBy(serviceOwner)) return@transaction true
+                try {
+                    commitConfirmedStop(NativeBridge.transact("{\"action\":\"stop\"}")) {
+                        fileQueue.cancel()
+                        staged.engineStopped()
+                        connectLifecycle.engineStopped {
+                            mutable.update { it.copy(running = false, outgoingConnection = null, incomingPairing = null,
+                                snapshot = it.snapshot.copy(discoveryRunning = false, localBattery = null, peers = it.snapshot.peers.map { peer -> peer.copy(online = false, battery = null) })) }
+                        }
+                    }
+                    true
+                } catch (error: Throwable) {
+                    if (error is CancellationException) throw error
+                    mutable.update { it.copy(error = "Could not disconnect. Try Disconnect again or restart OneConnect.") }
+                    false
                 }
-                true
-            } catch (error: Throwable) {
-                if (error is CancellationException) throw error
-                mutable.update { it.copy(error = "Could not disconnect. Try Disconnect again or restart OneConnect.") }
-                false
             }
         }
     }
 
+    /** Connect and register the exact authenticated receipt before any poll can select a request. */
+    suspend fun connect(address: String) {
+        val replyOwner = connectLifecycle.beginAttempt()
+        val attemptId = replyOwner.attemptId
+        fun current() = connectLifecycle.isCurrent(replyOwner, mutable.value.running)
+        execute(publishErrorIf = { current() }) {
+            val endpoint = requireManualAddress(address)
+            if (!connectLifecycle.commitIfCurrent(replyOwner, { mutable.value.running }) {
+                mutable.update { it.copy(outgoingConnection = OutgoingConnection(attemptId, endpoint), incomingPairing = null) }
+            }) return@execute
+            try { withContext(Dispatchers.IO) {
+                nativeGate.transaction {
+                    if (!current()) return@transaction
+                    try {
+                        val receipt = wireJson.decodeFromJsonElement<ConnectReceipt>(callLocked("connect", mapOf("address" to JsonPrimitive(endpoint))))
+                        require(receipt.peerId.isNotBlank() && receipt.sessionId.isNotBlank() &&
+                            (if (receipt.paired) receipt.pairingRequestId == null else !receipt.pairingRequestId.isNullOrBlank())) {
+                            "The device did not return a complete connection confirmation. Try again."
+                        }
+                        if (!current()) return@transaction
+                        val snapshot = wireJson.decodeFromJsonElement<Snapshot>(callLocked("snapshot"))
+                        connectLifecycle.commitIfCurrent(replyOwner, { mutable.value.running }) {
+                            mutable.update { state ->
+                                if (state.outgoingConnection?.attemptId != attemptId) state
+                                else state.copy(outgoingConnection = state.outgoingConnection.copy(receipt = receipt)).withPairingSnapshot(snapshot)
+                            }
+                        }
+                        staged.completeFrom(snapshot.transfers)
+                    } catch (error: Exception) {
+                        if (error is CancellationException) throw error
+                        connectLifecycle.commitIfCurrent(replyOwner, { mutable.value.running }) {
+                            mutable.update { state ->
+                                if (state.outgoingConnection?.attemptId != attemptId) state
+                                else state.copy(outgoingConnection = state.outgoingConnection.copy(phase = ConnectionPhase.ENDED,
+                                    failure = error.message ?: "Could not connect. Try again when both devices are ready."))
+                            }
+                        }
+                        throw error
+                    }
+                }
+            } } catch (cancelled: CancellationException) {
+                connectLifecycle.commitIfCurrent(replyOwner, { mutable.value.running }) {
+                    mutable.update { it.interruptConnectingAttempt(attemptId) }
+                }
+                throw cancelled
+            }
+        }
+    }
+
+    fun selectPairingRequest(requestId: String) { mutable.update { it.selectIncomingPairing(requestId) } }
+
+    fun dismissConnectionFlow() {
+        connectLifecycle.invalidateForOwner(null) {
+            mutable.update { it.copy(outgoingConnection = null, incomingPairing = null, error = null) }
+        }
+    }
+
     suspend fun command(action: String, vararg fields: Pair<String, String>) {
+        if (action == "connect") { connect(fields.firstOrNull { it.first == "address" }?.second.orEmpty()); return }
         execute {
             call(action, fields.associate { it.first to JsonPrimitive(it.second) })
+            if (action == "rejectPairing") {
+                val rejected = fields.firstOrNull { it.first == "requestId" }?.second
+                mutable.update { state -> state.copy(
+                    outgoingConnection = state.outgoingConnection.takeUnless { it?.receipt?.pairingRequestId == rejected },
+                    incomingPairing = state.incomingPairing.takeUnless { it?.requestId == rejected },
+                ) }
+            }
             refresh()
         }
     }
@@ -263,7 +337,7 @@ object ConnectionRepository {
                             // Other senders may have filled capacity since the last service poll.
                             val snapshot = try { wireJson.decodeFromJsonElement<Snapshot>(callLocked("snapshot")) }
                             catch (error: Exception) { throw FileQueueStoppedException(error.message ?: "Connections are unavailable. Try again after reconnecting.") }
-                            mutable.update { it.copy(snapshot = snapshot) }
+                            mutable.update { it.withPairingSnapshot(snapshot) }
                             staged.completeFrom(snapshot.transfers)
                             if (hasOutgoingCapacity(snapshot, peerId)) {
                                 caller.ensureActive()
@@ -293,14 +367,16 @@ object ConnectionRepository {
         prepareAndDispatch(context, peerId, uri, {}, {})
     }
 
-    private suspend fun execute(operation: suspend () -> Unit) {
+    private suspend fun execute(publishErrorIf: () -> Boolean = { true }, operation: suspend () -> Unit) {
         synchronized(operationLock) {
             activeOperations++
             mutable.update { it.copy(busy = true, error = null) }
         }
         try { operation() }
         catch (error: kotlinx.coroutines.CancellationException) { throw error }
-        catch (error: Exception) { mutable.update { it.copy(error = error.message ?: "Something went wrong. Try again.") } }
+        catch (error: Exception) { mutable.update {
+            if (publishErrorIf()) it.copy(error = error.message ?: "Something went wrong. Try again.") else it
+        } }
         finally {
             synchronized(operationLock) {
                 activeOperations--

@@ -10,6 +10,8 @@ Discovery broadcasts a device name, platform, identifier and connection endpoint
 
 Trust is saved atomically before a session becomes authorized. Forgetting a device revokes protected actions and closes its session. Trusted automatic reconnect checks the expected certificate fingerprint before exchanging application identity. Device certificate/key corruption causes an error rather than silently generating a replacement identity.
 
+Connection receipts identify the exact validated peer, session and pairing request before a user interface shows its code. Completion requires the same still-current session and request under the state lock; rejection and forgetting invalidate that authority before transport cleanup. A delayed completion cannot restore revoked trust or approve a replacement session. A full writer queue leaves local approval unset and retryable, while local rejection still closes the connection. Receipt timeout/cancellation cleans up only its owned session. Dialog dismissal invalidates UI callbacks; a synchronous native connection already underway can still finish as an unapproved request, subject to pairing expiry.
+
 ## Local storage and IPC
 
 Windows signing keys are protected using current-user DPAPI and private storage ACLs. Startup explicitly protects existing state files as well as the directory, using validated no-follow handles; foreign owners, reparse points and multiply linked state files fail closed. Android stores an AES-256-GCM wrapped key using Android Keystore, with certificate data authenticated as associated data and backup disabled. Decrypted signing bytes remain in process memory. Hardware-backed key storage depends on the device; it is not promised.

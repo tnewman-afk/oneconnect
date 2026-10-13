@@ -1,5 +1,7 @@
 # OneConnect for Android
 
+Manual connections use an authenticated receipt to select the exact peer and pairing request. Incoming requests appear as named rows for explicit review. Connecting, waiting, connected and ended states never substitute another device's code. Close dismisses the flow; native work already underway can finish as an unapproved request. Disconnect and replacement service ownership invalidate pending replies before they can reopen the old flow.
+
 Native Kotlin and Jetpack Compose interface backed by the same Rust engine as Windows and Linux. Android 10 (API 29) or later, arm64 and x86_64. The first alpha targets API 36; migration to API 37 includes Android 17's local-network permission flow and remains tracked separately.
 
 ## What works

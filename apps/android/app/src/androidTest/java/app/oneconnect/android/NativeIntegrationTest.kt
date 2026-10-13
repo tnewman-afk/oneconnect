@@ -46,8 +46,14 @@ class NativeIntegrationTest {
             withContext(Dispatchers.Main) {
                 batteryObserver = BatteryObserver(context, batteryScope, batteryOwner).also { it.start() }
             }
-            rpc("connect", "address" to address!!)
-            val request = waitFor(90_000) { snapshot().pairingRequests.firstOrNull() }
+            val connection = wireJson.decodeFromJsonElement<ConnectReceipt>(rpc("connect", "address" to address!!))
+            assertFalse("Fresh fixture must require pairing", connection.paired)
+            assertFalse("A validated connection must identify its session", connection.sessionId.isBlank())
+            assertNotNull("Fresh connection must identify its own pairing request", connection.pairingRequestId)
+            val request = waitFor(90_000) { snapshot().pairingRequests.firstOrNull {
+                it.id == connection.pairingRequestId && it.peerId == connection.peerId
+            } }
+            assertEquals("The receipt must identify this exact live pairing session", connection.sessionId, request.id)
             Log.i("ONECONNECT_TEST", "ONECONNECT_PAIRING ${buildJsonObject { put("code", request.verificationCode); put("peerId", request.peerId) }}")
             waitFor(180_000) { if (approval.exists() && approval.readText().trim() == request.verificationCode) true else null }
             rpc("approvePairing", "requestId" to request.id)
@@ -123,6 +129,7 @@ class NativeIntegrationTest {
             val result = buildJsonObject {
                 put("paired", peer.paired)
                 put("peerId", peer.id)
+                put("connectionReceiptVerified", true)
                 put("batteryDefaultOff", batteryDefaultOff)
                 put("batteryConsentVerified", batteryConsentVerified)
                 put("outboundStatus", sent.status)

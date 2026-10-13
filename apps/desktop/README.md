@@ -10,9 +10,9 @@ Run `npm test` and `npm run build` for frontend checks. `npm run native:build` c
 
 ## Current behaviour
 
-- Native discovery and a direct address fallback, including existing Tailscale endpoints.
-- Pairing requires comparing the code and approving on both devices.
-- Native selection of up to 32 files, a sequential queue, per-file results and cancellation. Selected paths stay in Rust; the webview receives metadata and opaque batch IDs.
+- Native discovery and a direct address fallback, including existing Tailscale endpoints. Settings lists this computer's operational IPv4 addresses with the current connection port and explicit Copy/Refresh controls. Listed interfaces do not establish reachability.
+- Pairing requires comparing the code and approving on both devices. Outgoing connections select only their validated receipt's request; incoming requests are selected explicitly. Connecting, waiting and ended states stay attached to the chosen device.
+- Native selection of up to 32 files, a sequential queue, per-file results and cancellation. The picker starts in Downloads (Home if unavailable), then remembers the most recent accepted selection's folder for this app session. Selected paths and this temporary folder preference stay in Rust; the webview receives metadata and opaque batch IDs.
 - Explicit text/URL sends, explicit clipboard read/send, and explicit copy of received content.
 - Real connection, transfer and inbox state. Browser previews never invent online devices.
 - Native battery readings from Windows and Linux, plus fresh remote battery gauges. **Battery level** in device details is an outgoing grant, off by default for each peer; it can be configured while that peer is offline.

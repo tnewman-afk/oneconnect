@@ -87,6 +87,17 @@ pub struct PairingRequest {
     pub verification_code: String,
     pub approved_locally: bool,
 }
+/// The validated live session created by one outgoing connection attempt.
+/// Pairing dialogs must use this request, rather than an unrelated discovery
+/// or incoming request which happens to appear first in a snapshot.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectReceipt {
+    pub peer_id: String,
+    pub session_id: String,
+    pub pairing_request_id: Option<String>,
+    pub paired: bool,
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Transfer {

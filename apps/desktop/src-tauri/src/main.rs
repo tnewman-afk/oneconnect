@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod addresses;
 mod batch;
 
 use oneconnect_daemon::Client;
@@ -19,6 +20,7 @@ struct ServiceState {
     receive: PathBuf,
     binary: PathBuf,
     last_launch: Mutex<Option<Instant>>,
+    last_picker_directory: Mutex<Option<PathBuf>>,
 }
 struct ClipboardState(Mutex<Option<arboard::Clipboard>>);
 struct BatchState(std::sync::Arc<batch::Queue>);
@@ -164,6 +166,13 @@ fn launch_service(state: &ServiceState) -> Result<(), String> {
 }
 
 #[tauri::command]
+async fn connection_addresses() -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(addresses::read)
+        .await
+        .map_err(|_| "Couldn’t read this computer’s network addresses. Try Refresh.".to_owned())?
+}
+
+#[tauri::command]
 async fn service_snapshot(app: tauri::AppHandle) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<ServiceState>();
@@ -226,12 +235,24 @@ async fn select_files(app: tauri::AppHandle, peer_id: String) -> Result<batch::E
             .to_owned();
         let queue = app.state::<BatchState>().0.clone();
         let picker = queue.reserve(peer_id, name.clone())?;
-        let Some(files) = app
+        // Keep this preference in the native process only. Missing folders or
+        // unavailable platform paths must not prevent a user from choosing files.
+        let directory = state
+            .last_picker_directory
+            .lock()
+            .ok()
+            .and_then(|directory| directory.clone())
+            .filter(|directory| directory.is_dir())
+            .or_else(|| app.path().download_dir().ok().filter(|path| path.is_dir()))
+            .or_else(|| app.path().home_dir().ok().filter(|path| path.is_dir()));
+        let mut dialog = app
             .dialog()
             .file()
-            .set_title(format!("Send files to {name} · up to 32 files"))
-            .blocking_pick_files()
-        else {
+            .set_title(format!("Send files to {name} · up to 32 files"));
+        if let Some(directory) = directory {
+            dialog = dialog.set_directory(directory);
+        }
+        let Some(files) = dialog.blocking_pick_files() else {
             drop(picker);
             return Ok(queue.snapshot());
         };
@@ -242,6 +263,10 @@ async fn select_files(app: tauri::AppHandle, peer_id: String) -> Result<batch::E
                     .map_err(|_| "Choose files stored on this computer.".to_owned())
             })
             .collect::<Result<Vec<_>, _>>()?;
+        let selected_directory = paths
+            .first()
+            .and_then(|path| path.parent())
+            .map(std::path::Path::to_path_buf);
         let response = queue.start(&picker, paths)?;
         let id = response
             .batch
@@ -249,6 +274,9 @@ async fn select_files(app: tauri::AppHandle, peer_id: String) -> Result<batch::E
             .ok_or("Couldn’t start this batch.")?
             .id
             .clone();
+        if let Ok(mut directory) = state.last_picker_directory.lock() {
+            *directory = selected_directory;
+        }
         std::thread::spawn(move || queue.run(id));
         Ok(response)
     })
@@ -363,6 +391,7 @@ fn main() {
                 receive,
                 binary,
                 last_launch: Mutex::new(None),
+                last_picker_directory: Mutex::new(None),
             });
             // Keep ownership alive for Linux clipboard sessions without a manager.
             // Creation and text access stay lazy, behind explicit user actions.
@@ -370,6 +399,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            connection_addresses,
             service_snapshot,
             service_action,
             select_files,

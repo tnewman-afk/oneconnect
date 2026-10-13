@@ -11,17 +11,35 @@ class InterfaceTest {
     @get:Rule val compose = createComposeRule()
 
     @Test fun pairingShowsCodeAndRequiresAnExplicitDecision() {
-        val actions = mutableListOf<String>()
+        val selected = PairingRequest("selected-request", "selected-peer", "My laptop", "01234 56789")
+        val incoming = PairingRequest("incoming-request", "incoming-peer", "Other phone", "98765 43210")
+        val state = mutableStateOf(AppState(snapshot = Snapshot(pairingRequests = listOf(incoming, selected)), running = true))
+        val actions = mutableListOf<Pair<String, Map<String, String>>>()
         compose.setContent {
             OneConnectTheme {
-                ScreenFixture(AppState(snapshot = Snapshot(pairingRequests = listOf(PairingRequest("r", "p", "Laptop", "01234 56789"))), running = true)) { action, _ -> actions += action }
+                ScreenFixture(state.value, onSelectPairing = { state.value = state.value.selectIncomingPairing(it) }) {
+                    action, fields -> actions += action to fields.toMap()
+                }
             }
         }
-        compose.onNodeWithText("01234 56789").assertIsDisplayed()
-        compose.onNodeWithText("Codes match").assertIsDisplayed()
-        assertEquals(emptyList<String>(), actions)
+        compose.onNodeWithText(selected.verificationCode).assertDoesNotExist()
+        compose.onNodeWithText(incoming.verificationCode).assertDoesNotExist()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("pairing-request-${incoming.id}"))
+        compose.onNodeWithTag("pairing-request-${incoming.id}").performClick()
+        compose.onNodeWithText(incoming.verificationCode).assertIsDisplayed()
         compose.onNodeWithText("Reject").performClick()
-        assertEquals(listOf("rejectPairing"), actions)
+        assertEquals("rejectPairing" to mapOf("requestId" to incoming.id), actions.single())
+        compose.runOnIdle { state.value = state.value.copy(incomingPairing = null,
+            outgoingConnection = OutgoingConnection(1, "192.168.1.2:45454", ConnectReceipt(selected.peerId, "session", selected.id, false)))
+            .withPairingSnapshot(state.value.snapshot) }
+        compose.onNodeWithText("01234 56789").assertIsDisplayed()
+        compose.onNodeWithText(incoming.verificationCode).assertDoesNotExist()
+        compose.onNodeWithText("Codes match").assertIsDisplayed()
+        compose.runOnIdle { state.value = state.value.withPairingSnapshot(Snapshot(pairingRequests = listOf(incoming))) }
+        compose.onNodeWithText("Connection ended").assertIsDisplayed()
+        compose.onNodeWithText(incoming.verificationCode).assertDoesNotExist()
+        compose.onNodeWithText("Try again").performClick()
+        assertEquals("connect" to mapOf("address" to "192.168.1.2:45454"), actions.last())
     }
 
     @Test fun emptyDevicesNeverClaimsAConnection() {
@@ -52,10 +70,12 @@ class InterfaceTest {
     }
 
     @androidx.compose.runtime.Composable
-    private fun ScreenFixture(state: AppState, onCancelQueue: () -> Unit = {}, onAction: (String, List<Pair<String, String>>) -> Unit) {
+    private fun ScreenFixture(state: AppState, onCancelQueue: () -> Unit = {}, onSelectPairing: (String) -> Unit = {},
+        onAction: (String, List<Pair<String, String>>) -> Unit) {
         OneConnectScreen(state, dark = true, motion = false, onCommand = onAction, onSendText = { _, _ -> }, onPickFile = { },
             onClipboard = { "" }, onCopy = { }, onReceivedFile = { }, onSaveReceivedFile = { }, onRename = { }, onRunningChange = { }, onNotifications = { }, onThemeChange = { },
-            onMotionChange = { }, onShareTo = { }, onDiscardShare = { }, onClearMessage = { }, onCancelFileQueue = onCancelQueue)
+            onMotionChange = { }, onShareTo = { }, onDiscardShare = { }, onClearMessage = { }, onCancelFileQueue = onCancelQueue,
+            onSelectPairingRequest = onSelectPairing)
     }
 
     @Test fun fileQueueReportsFailuresAndKeepsOtherControlsAvailable() {

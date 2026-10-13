@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -72,6 +73,8 @@ private enum class Screen(val title: String, val icon: ImageVector) {
     onDiscardShare: () -> Unit,
     onClearMessage: () -> Unit,
     onCancelFileQueue: () -> Unit = {},
+    onSelectPairingRequest: (String) -> Unit = {},
+    onDismissConnectionFlow: () -> Unit = {},
 ) {
     var screen by remember { mutableStateOf(Screen.DEVICES) }
     var addDevice by remember { mutableStateOf(false) }
@@ -111,7 +114,7 @@ private enum class Screen(val title: String, val icon: ImageVector) {
                     Icon(Icons.Outlined.Link, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(24.dp))
                 }
                 Text("oneconnect", fontSize = 21.sp, fontWeight = FontWeight.Bold, letterSpacing = (-.6).sp, modifier = Modifier.padding(start = 10.dp).weight(1f))
-                IconButton(onClick = { addDevice = true }, enabled = state.running) { Icon(Icons.Outlined.Add, "Add a device") }
+                IconButton(onClick = { addDevice = true }, enabled = state.running && !state.busy && state.outgoingConnection == null) { Icon(Icons.Outlined.Add, "Add a device") }
             }
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary)
             if (state.sendQueue.active) {
@@ -127,7 +130,8 @@ private enum class Screen(val title: String, val icon: ImageVector) {
                 transitionSpec = { if (motion) (fadeIn(tween(200)) + slideInHorizontally(tween(230)) { it / 14 }) togetherWith fadeOut(tween(120)) else EnterTransition.None togetherWith ExitTransition.None },
             ) { current ->
                 when (current) {
-                    Screen.DEVICES -> DevicesPage(snapshot, state.running, motion, { addDevice = true }, { selectedPeer = it }, onRunningChange)
+                    Screen.DEVICES -> DevicesPage(snapshot, state.running, motion, { addDevice = true }, { selectedPeer = it }, onRunningChange,
+                        state.outgoingConnection, onSelectPairingRequest)
                     Screen.TRANSFERS -> TransfersPage(snapshot, state.sendQueue, onCancelFileQueue, { receivedFile = it }) { onCommand("cancelTransfer", listOf("transferId" to it)) }
                     Screen.INBOX -> InboxPage(snapshot, onCopy)
                     Screen.SETTINGS -> SettingsPage(snapshot, state.running, dark, motion, { rename = true }, onRunningChange, onNotifications, onThemeChange, onMotionChange)
@@ -140,7 +144,7 @@ private enum class Screen(val title: String, val icon: ImageVector) {
         addDevice = false
         onCommand("connect", listOf("address" to address))
     }
-    snapshot.pairingRequests.firstOrNull()?.let { request ->
+    state.pairingRequestToDisplay()?.let { request ->
         AlertDialog(
             onDismissRequest = { }, icon = { Icon(Icons.Outlined.VerifiedUser, null, tint = MaterialTheme.colorScheme.primary) },
             title = { Text("Pair with ${request.peerName}?") },
@@ -154,8 +158,41 @@ private enum class Screen(val title: String, val icon: ImageVector) {
                 }
             },
             confirmButton = { Button(enabled = !request.approvedLocally && !state.busy, onClick = { onCommand("approvePairing", listOf("requestId" to request.id)) }) { Text("Codes match") } },
-            dismissButton = { TextButton(onClick = { onCommand("rejectPairing", listOf("requestId" to request.id)) }) { Text("Reject") } },
+            dismissButton = { TextButton(enabled = !state.busy, onClick = { onCommand("rejectPairing", listOf("requestId" to request.id)) }) { Text("Reject") } },
         )
+    }
+    state.outgoingConnection?.let { outgoing ->
+        when (outgoing.phase) {
+            ConnectionPhase.CONNECTING -> AlertDialog(onDismissRequest = { },
+                title = { Text("Connecting to your device") },
+                text = { Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    if (motion) CircularProgressIndicator(Modifier.size(28.dp))
+                    else Icon(Icons.Outlined.Link, null, modifier = Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text("Waiting for the device at ${outgoing.address}.")
+                } },
+                confirmButton = { TextButton(onClick = onDismissConnectionFlow) { Text("Close") } })
+            ConnectionPhase.ENDED -> AlertDialog(onDismissRequest = onDismissConnectionFlow,
+                title = { Text("Connection ended") },
+                text = { Text(outgoing.failure ?: "This device is no longer waiting. Try again when both devices are ready.") },
+                confirmButton = { Button(enabled = state.running && !state.busy, onClick = {
+                    onCommand("connect", listOf("address" to outgoing.address))
+                }) { Text("Try again") } },
+                dismissButton = { TextButton(onClick = onDismissConnectionFlow) { Text("Close") } })
+            ConnectionPhase.CONNECTED -> AlertDialog(onDismissRequest = onDismissConnectionFlow,
+                icon = { Icon(Icons.Outlined.CheckCircle, null, tint = MaterialTheme.colorScheme.primary) },
+                title = { Text("Connected to ${outgoing.peerName ?: "your device"}") },
+                text = { Text("You're ready to share files, text and links.") },
+                confirmButton = { Button(onClick = onDismissConnectionFlow) { Text("Done") } })
+            ConnectionPhase.WAITING -> Unit
+        }
+    }
+    if (state.outgoingConnection == null && state.incomingPairing != null && state.pairingRequestToDisplay() == null) {
+        val selected = state.incomingPairing
+        val paired = snapshot.peers.any { it.id == selected.peerId && it.paired && it.online }
+        AlertDialog(onDismissRequest = onDismissConnectionFlow,
+            title = { Text(if (paired) "Connected to ${selected.peerName}" else "Request ended") },
+            text = { Text(if (paired) "You're ready to share files, text and links." else "${selected.peerName} is no longer waiting to pair.") },
+            confirmButton = { TextButton(onClick = onDismissConnectionFlow) { Text(if (paired) "Done" else "Close") } })
     }
     selectedPeer?.let { peer ->
         val livePeer = snapshot.peers.find { it.id == peer.id } ?: peer
@@ -168,7 +205,7 @@ private enum class Screen(val title: String, val icon: ImageVector) {
                         ?: Text("Battery unavailable", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 }
                 if (!livePeer.online || !livePeer.paired) {
-                    Button(onClick = { selectedPeer = null; onCommand("connect", listOf("address" to livePeer.address)) }, modifier = Modifier.fillMaxWidth(), enabled = state.running && livePeer.address.isNotBlank()) {
+                    Button(onClick = { selectedPeer = null; onCommand("connect", listOf("address" to livePeer.address)) }, modifier = Modifier.fillMaxWidth(), enabled = state.running && !state.busy && livePeer.address.isNotBlank()) {
                         Text(if (livePeer.paired) "Reconnect" else "Pair device")
                     }
                 }
@@ -243,7 +280,11 @@ private enum class Screen(val title: String, val icon: ImageVector) {
     }
 }
 
-@Composable private fun DevicesPage(snapshot: Snapshot, running: Boolean, motion: Boolean, onAdd: () -> Unit, onSelect: (Peer) -> Unit, onRunningChange: (Boolean) -> Unit) {
+@Composable private fun DevicesPage(snapshot: Snapshot, running: Boolean, motion: Boolean, onAdd: () -> Unit, onSelect: (Peer) -> Unit,
+    onRunningChange: (Boolean) -> Unit, outgoing: OutgoingConnection?, onSelectPairingRequest: (String) -> Unit) {
+    val incomingRequests = snapshot.pairingRequests.filter {
+        !(it.id == outgoing?.receipt?.pairingRequestId && it.peerId == outgoing?.receipt?.peerId)
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             Text("ALL YOUR SCREENS, ONE PLACE", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, letterSpacing = 1.6.sp, fontWeight = FontWeight.Bold)
@@ -260,6 +301,20 @@ private enum class Screen(val title: String, val icon: ImageVector) {
                     }
                     Text(if (running) "${snapshot.peers.count { it.online && it.paired }} connected · Nearby discovery ${if (snapshot.discoveryRunning) "on" else "unavailable"}" else "Tap below when you're ready", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(top = 7.dp))
                     if (!running) Button(onClick = { onRunningChange(true) }, modifier = Modifier.padding(top = 14.dp)) { Text("Connect") }
+                }
+            }
+        }
+        if (incomingRequests.isNotEmpty()) {
+            item {
+                Text("Pairing requests", style = MaterialTheme.typography.titleLarge)
+                Text("Review the device name before comparing a code.", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
+            }
+            items(incomingRequests, key = { "pairing-${it.id}" }) { request ->
+                OutlinedButton(onClick = { onSelectPairingRequest(request.id) }, enabled = running && outgoing == null,
+                    modifier = Modifier.fillMaxWidth().testTag("pairing-request-${request.id}")) {
+                    Icon(Icons.Outlined.VerifiedUser, null, Modifier.size(18.dp))
+                    Text("Review ${request.peerName}", modifier = Modifier.padding(start = 10.dp))
                 }
             }
         }

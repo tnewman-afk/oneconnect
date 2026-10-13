@@ -2384,6 +2384,7 @@ name = "oneconnect-desktop"
 version = "0.1.0"
 dependencies = [
  "arboard",
+ "if-addrs",
  "libc",
  "oneconnect-daemon",
  "serde",
