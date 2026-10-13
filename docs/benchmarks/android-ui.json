@@ -6,16 +6,18 @@
       "name": "android-main-dark.png",
       "width": 320,
       "height": 640,
-      "bytes": 46840,
-      "sha256": "c4e6f297c7f96e98acffcba0f5e2b3444d48eae8922605a14a629bf275b02d51"
+      "bytes": 46856,
+      "sha256": "80c667090f1687167c18deb04e3835d6e2906b99204da674f98d86c5930fe499"
     },
     {
       "name": "android-main-light.png",
       "width": 320,
       "height": 640,
-      "bytes": 46367,
-      "sha256": "d18387e8227035786d704e6f9f67f9fbc2b8ffd350eb5249bd2a09ca3d8ccc5e"
+      "bytes": 46392,
+      "sha256": "86c8be460e78983a17eef1086c570664fb069a1cf82eedc9e6d514f2415443c7"
     }
   ],
-  "at": "2026-10-13T13:38:25.058Z"
+  "at": "2026-10-13T13:56:48.579Z",
+  "commit": "7f4266712ed0b81f63dc12e7e6a84363cb141354",
+  "buildRun": "https://github.com/tnewman-afk/oneconnect/actions/runs/38407388177"
 }

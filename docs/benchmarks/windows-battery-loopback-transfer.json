@@ -1,0 +1,17 @@
+{
+  "passed": true,
+  "commit": "7f4266712ed0b81f63dc12e7e6a84363cb141354",
+  "at": "2026-10-13T13:54:42.932Z",
+  "platform": "win32",
+  "osRelease": "10.0.26200",
+  "cpu": "Intel(R) Core(TM) i7-10700KF CPU @ 3.80GHz",
+  "daemonSha256": "73c546c823ea732a19693127c3dc8ad7afbd3e0f59075866784322ef458b3ae5",
+  "bytes": 67108864,
+  "seconds": 0.7974131,
+  "mebibytesPerSecond": 80.25952922017458,
+  "sha256": "77a0c90e19a4122c3bb62fa54f710f121a215a2123ea7f0b38ec1b1265bcac83",
+  "verified": true,
+  "network": "same-host IPv4 loopback; no discovery",
+  "measurement": "One 64 MiB transfer, including sender prehash, TLS, receiver flush/publication and 50 ms completion polling; fixture generation and independent verification excluded.",
+  "limitations": "Single warm local sample. Disk cache, same-host networking and hardware affect the result; no real-LAN, Android throughput, cold-disk or comparative claim."
+}

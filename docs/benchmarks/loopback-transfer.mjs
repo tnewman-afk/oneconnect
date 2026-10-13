@@ -12,9 +12,14 @@ import { fileURLToPath } from 'node:url';
 import { fixtureRpc } from '../../scripts/lib/fixture-ipc.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const args = process.argv.slice(2);
+const daemonOption = args.indexOf('--daemon');
+assert(daemonOption === -1 || (args[daemonOption + 1] && !args[daemonOption + 1].startsWith('--')), 'Pass a built local daemon path after --daemon.');
 const temporaryRoot = path.resolve(tmpdir());
 const fixture = await mkdtemp(path.join(temporaryRoot, 'oc-bench-'));
-const daemonPath = path.join(root, 'target/release', `oneconnect-daemon${process.platform === 'win32' ? '.exe' : ''}`);
+const daemonPath = daemonOption === -1
+  ? path.join(root, 'target/release', `oneconnect-daemon${process.platform === 'win32' ? '.exe' : ''}`)
+  : path.resolve(root, args[daemonOption + 1]);
 const output = path.join(root, '.artifacts/benchmarks', `${process.platform}-loopback-transfer.json`);
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const digest = async file => {
@@ -38,6 +43,7 @@ async function wait(description, condition, timeout = 120_000) {
 }
 try {
   await mkdir(path.dirname(output), { recursive: true });
+  const daemonSha256 = await digest(daemonPath);
   // A 64 KiB buffer generates 64 MiB without allocating the whole source.
   const bytes = 64 * 1024 * 1024;
   const source = path.join(fixture, 'generated-64m.bin');
@@ -101,7 +107,7 @@ try {
   }
   const revision = (await promisify(execFile)('git', ['rev-parse', 'HEAD'], { cwd: root, windowsHide: true })).stdout.trim();
   const report = { passed: true, commit: revision, at: new Date().toISOString(), platform: process.platform, osRelease: release(),
-    cpu: cpus()[0]?.model, daemonSha256: await digest(daemonPath), bytes, seconds, mebibytesPerSecond: bytes / 1024 / 1024 / seconds,
+    cpu: cpus()[0]?.model, daemonSha256, bytes, seconds, mebibytesPerSecond: bytes / 1024 / 1024 / seconds,
     sha256: expectedHash, verified: true, network: 'same-host IPv4 loopback; no discovery',
     measurement: 'One 64 MiB transfer, including sender prehash, TLS, receiver flush/publication and 50 ms completion polling; fixture generation and independent verification excluded.',
     limitations: 'Single warm local sample. Disk cache, same-host networking and hardware affect the result; no real-LAN, Android throughput, cold-disk or comparative claim.' };

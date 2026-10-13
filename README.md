@@ -23,7 +23,7 @@ An existing Tailscale network can provide reachability through a manual address.
 
 File queues send one selected file at a time. You can stop the current file and remaining queue, or cancel one transfer to skip it. Keep the desktop window open for queued files; on Android, keep the connection service running. Queues do not survive process exit or restart. Original selected files remain intact.
 
-Battery gauges use native readings and show charging or low-battery states. Offline, missing or expired readings stay hidden. This development revision uses protocol v2; update both devices together because earlier v1 alpha builds cannot connect to it. The latest local changes still require the build and runtime checks recorded in [validation](docs/VALIDATION.md).
+Battery gauges use native readings and show charging or low-battery states. Offline, missing or expired readings stay hidden. This development revision uses protocol v2; update both devices together because earlier v1 alpha builds cannot connect to it. [Validation](docs/VALIDATION.md) records passing Windows/Linux/Android builds and three fresh Android battery and file-sharing rounds, alongside the remaining physical-device checks.
 
 ## Build and run
 

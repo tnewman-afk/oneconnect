@@ -1,0 +1,168 @@
+{
+  "passed": true,
+  "commit": "7f4266712ed0b81f63dc12e7e6a84363cb141354",
+  "at": "2026-10-13T13:54:42.934Z",
+  "platform": "win32",
+  "osRelease": "10.0.26200",
+  "cpu": "Intel(R) Core(TM) i7-10700KF CPU @ 3.80GHz",
+  "daemonSha256": "73c546c823ea732a19693127c3dc8ad7afbd3e0f59075866784322ef458b3ae5",
+  "scenario": "One release daemon with one mutually approved online peer, UI closed, after a generated file transfer; loopback-only listener, mDNS disabled.",
+  "durationSeconds": 30.368965199999998,
+  "samples": 30,
+  "cpuPercentOfOneCore": 0,
+  "averageWorkingSetMiB": 9.235807291666667,
+  "peakWorkingSetMiB": 9.265625,
+  "rawSamples": [
+    {
+      "elapsedSeconds": 1.0849505,
+      "workingSetBytes": 9715712,
+      "cpuSeconds": 0.421875
+    },
+    {
+      "elapsedSeconds": 2.1023443,
+      "workingSetBytes": 9715712,
+      "cpuSeconds": 0.421875
+    },
+    {
+      "elapsedSeconds": 3.1096095999999998,
+      "workingSetBytes": 9715712,
+      "cpuSeconds": 0.421875
+    },
+    {
+      "elapsedSeconds": 4.1164038,
+      "workingSetBytes": 9715712,
+      "cpuSeconds": 0.421875
+    },
+    {
+      "elapsedSeconds": 5.1269443,
+      "workingSetBytes": 9715712,
+      "cpuSeconds": 0.421875
+    },
+    {
+      "elapsedSeconds": 6.1341918,
+      "workingSetBytes": 9715712,
+      "cpuSeconds": 0.421875
+    },
+    {
+      "elapsedSeconds": 7.1435609,
+      "workingSetBytes": 9715712,
+      "cpuSeconds": 0.421875
+    },
+    {
+      "elapsedSeconds": 8.1505517,
+      "workingSetBytes": 9715712,
+      "cpuSeconds": 0.421875
+    },
+    {
+      "elapsedSeconds": 9.158499599999999,
+      "workingSetBytes": 9715712,
+      "cpuSeconds": 0.421875
+    },
+    {
+      "elapsedSeconds": 10.1635019,
+      "workingSetBytes": 9670656,
+      "cpuSeconds": 0.421875
+    },
+    {
+      "elapsedSeconds": 11.1737807,
+      "workingSetBytes": 9670656,
+      "cpuSeconds": 0.421875
+    },
+    {
+      "elapsedSeconds": 12.184166,
+      "workingSetBytes": 9670656,
+      "cpuSeconds": 0.421875
+    },
+    {
+      "elapsedSeconds": 13.199738,
+      "workingSetBytes": 9670656,
+      "cpuSeconds": 0.421875
+    },
+    {
+      "elapsedSeconds": 14.2092251,
+      "workingSetBytes": 9670656,
+      "cpuSeconds": 0.421875
+    },
+    {
+      "elapsedSeconds": 15.219523299999999,
+      "workingSetBytes": 9670656,
+      "cpuSeconds": 0.421875
+    },
+    {
+      "elapsedSeconds": 16.2338696,
+      "workingSetBytes": 9670656,
+      "cpuSeconds": 0.421875
+    },
+    {
+      "elapsedSeconds": 17.2472775,
+      "workingSetBytes": 9670656,
+      "cpuSeconds": 0.421875
+    },
+    {
+      "elapsedSeconds": 18.263152599999998,
+      "workingSetBytes": 9670656,
+      "cpuSeconds": 0.421875
+    },
+    {
+      "elapsedSeconds": 19.274851899999998,
+      "workingSetBytes": 9670656,
+      "cpuSeconds": 0.421875
+    },
+    {
+      "elapsedSeconds": 20.2811485,
+      "workingSetBytes": 9670656,
+      "cpuSeconds": 0.421875
+    },
+    {
+      "elapsedSeconds": 21.2908837,
+      "workingSetBytes": 9670656,
+      "cpuSeconds": 0.421875
+    },
+    {
+      "elapsedSeconds": 22.3039499,
+      "workingSetBytes": 9670656,
+      "cpuSeconds": 0.421875
+    },
+    {
+      "elapsedSeconds": 23.319188399999998,
+      "workingSetBytes": 9670656,
+      "cpuSeconds": 0.421875
+    },
+    {
+      "elapsedSeconds": 24.333857599999998,
+      "workingSetBytes": 9670656,
+      "cpuSeconds": 0.421875
+    },
+    {
+      "elapsedSeconds": 25.339746299999998,
+      "workingSetBytes": 9670656,
+      "cpuSeconds": 0.421875
+    },
+    {
+      "elapsedSeconds": 26.344446599999998,
+      "workingSetBytes": 9670656,
+      "cpuSeconds": 0.421875
+    },
+    {
+      "elapsedSeconds": 27.3501467,
+      "workingSetBytes": 9670656,
+      "cpuSeconds": 0.421875
+    },
+    {
+      "elapsedSeconds": 28.359496999999998,
+      "workingSetBytes": 9670656,
+      "cpuSeconds": 0.421875
+    },
+    {
+      "elapsedSeconds": 29.364607399999997,
+      "workingSetBytes": 9674752,
+      "cpuSeconds": 0.421875
+    },
+    {
+      "elapsedSeconds": 30.367994999999997,
+      "workingSetBytes": 9674752,
+      "cpuSeconds": 0.421875
+    }
+  ],
+  "limitations": "Single warm same-host sample with discovery disabled. CPU counters are quantized; a zero observed delta does not establish zero CPU work. Excludes desktop/WebView, LAN discovery, physical devices and Android battery."
+}
