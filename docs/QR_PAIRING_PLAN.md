@@ -1,6 +1,6 @@
-# QR pairing implementation gate
+# QR pairing implementation and acceptance
 
-Reviewed 13 October 2026. This is the next implementation design, not a shipped feature. Windows/Linux display an invitation; Android scans it. Manual numeric addresses and explicit incoming requests remain available. The shared engine now provides exact connection receipts, session-bound consent and enforced monotonic consent expiry as prerequisites.
+Implemented 24 October 2026 in the development alpha. Windows/Linux display an invitation; Android scans it. Manual numeric addresses and explicit incoming requests remain available. Validation for the exact revision is recorded in [VALIDATION.md](VALIDATION.md); physical screen-to-camera acceptance remains open.
 
 ## Enrollment
 
@@ -10,13 +10,13 @@ Keep only one invitation in memory, with a 120-second monotonic deadline. Store 
 
 The scanning client pins the certificate fingerprint before sending its Hello or invitation secret. Add a versioned Hello claim and atomically consume the valid invitation under the engine state lock, binding it to the actual client certificate and TLS-exporter session. Simultaneous claims, replay, replacement, expiry, wrong fingerprints and wrong secrets fail. A failed/rejected/disconnected claim remains consumed. Creating an invitation or possessing its secret never sets either approval flag: compare the existing TLS-bound code and approve on both devices.
 
-A new Hello field requires a deliberate protocol/ALPN version update because current decoding rejects unknown fields. The existing pairing-consent deadline is now monotonic and checked by approval, pending receipt and trust completion APIs, including idle/partial-read expiration. Invitations must use their own monotonic deadline as well. No downgrade or network-isolation bypass is implied by scanning.
+The claim and session-bound `InvitationAccepted` acknowledgement use protocol v3 and ALPN `oneconnect/3`. The client requires the exact invitation identifier and TLS-exporter session before delivering a receipt, including rejection of missing or mismatched acknowledgements. The pairing-consent and invitation deadlines are independently monotonic. No downgrade or network-isolation bypass is implied by scanning.
 
 ## Native interface
 
 Desktop: create/revoke commands with narrow arguments, a crisp high-contrast QR, expiry, New code and nearby/manual alternatives. Use a native Rust encoder with only the required features. Render a bounded matrix with ordinary SVG elements or use an image URI; do not inject markup. Animate the surrounding pane, keeping QR modules still.
 
-Android: request Camera only when Scan is chosen; camera hardware is optional. Handle denial, unavailable cameras and leaving the foreground. Use a bundled offline QR decoder with one analysis worker, bounded luminance frames, a modest cadence and latest-frame backpressure. Always close frame ownership and stop/unbind after result, cancellation or backgrounding. Evaluate and lock CameraX/ZXing versions against this repository's actual SDK/AGP requirements before adding dependencies. [Permission guidance](https://developer.android.com/training/permissions/requesting), [CameraX analysis](https://developer.android.com/media/camera/camerax/analyze), [optional camera features](https://developer.android.com/guide/topics/manifest/uses-feature-element).
+Android: CameraX 1.6.2 and ZXing core 3.5.4 are pinned and dependency-locked against SDK 36 / AGP 8.13.2. Camera permission is requested only by the scanner's explicit Allow camera action; camera hardware is optional and an address fallback remains available. A single analysis worker decodes QR only, with latest-frame backpressure, a 250 ms cadence and at most 921,600 luminance pixels. Padded/interleaved rows are copied with bounds checks. Every frame closes, and generation ownership prevents a decoded result from arriving after pause, resume or close. Camera use unbinds on result, cancellation and leaving the foreground. No image upload, image persistence or automatic link execution exists. [CameraX releases](https://developer.android.com/jetpack/androidx/releases/camera), [ZXing releases](https://github.com/zxing/zxing/releases), [permission guidance](https://developer.android.com/training/permissions/requesting).
 
 ## Required evidence
 

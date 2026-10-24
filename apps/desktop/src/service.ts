@@ -1,7 +1,15 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
-import type { Action, BatchEnvelope, ServiceResponse } from './model';
+import type { Action, BatchEnvelope, ServiceResponse, PairingCode } from './model';
 
 export const nativeAvailable = isTauri();
+export async function createPairingCode(): Promise<PairingCode> {
+  if (!nativeAvailable) throw new Error('Open the desktop app to show a pairing code.');
+  return invoke<PairingCode>('create_pairing_code');
+}
+export async function revokePairingCode(invitationId: string): Promise<void> {
+  if (!nativeAvailable) return;
+  return invoke<void>('revoke_pairing_code', { invitationId });
+}
 export async function snapshot(): Promise<ServiceResponse> {
   if (!nativeAvailable) throw new Error('Open the desktop app to connect your devices.');
   return invoke<ServiceResponse>('service_snapshot');

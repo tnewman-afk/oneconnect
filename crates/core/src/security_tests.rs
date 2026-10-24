@@ -39,6 +39,7 @@ async fn attacker(engine: &Engine, dir: &Path) -> (Wire, String, String) {
             platform: "test".into(),
             port: 53317,
             paired: false,
+            invitation: None,
         }),
     )
     .await

@@ -1,6 +1,14 @@
 # Validation record
 
-Development began 11 October 2026; verification continued 12–13 October. This record distinguishes implemented checks from pending hardware/CI evidence. Exact final results are updated after builds finish.
+Development began 11 October 2026; verification continued through 24 October. This record distinguishes implemented checks from pending hardware/CI evidence. Exact final results are updated after builds finish.
+
+## QR enrollment — 24 October
+
+The QR implementation passes 79 locked shared-engine/daemon/JNI tests and 18 Windows native tests, workspace formatting and strict all-target Clippy. Eight invitation cases cover strict bounded parsing, expiry/replacement/revocation/restart, no implicit approvals, wrong secret, replay, simultaneous claims, wrong issuer before application-data disclosure, and missing/wrong acknowledgement identifiers or sessions. The daemon test verifies that general snapshots and parser failures do not expose the invitation payload.
+
+Desktop passes 63 React tests and TypeScript/production assets. Added checks cover late creation replies after unmount, exact-code renewal/revocation, hidden countdown removal, monotonic expiry after visibility returns, malformed drawing data and selecting the exact invitation's request without resetting comparison during polling. Android passes 39 JVM tests with no failures, APK/test APK/unsigned shrunk AAB builds and lint (zero errors, 17 warnings). Its new decoder checks use offline generated QR images, bounded malformed frames, padded/interleaved luminance buffers and stale-frame lifecycle ownership.
+
+The emulator controller now passes a disposable Rust-generated QR matrix to Android's production decoder and connects through the production invitation repository flow, then verifies the exact invitation/session/peer match and both endpoints' initially unapproved state. Its reports require QR decode and invitation-claim results alongside all prior receipt, text, file, SAF, collision, battery consent and completion checks. The selected instrumentation suite also adds camera-optional manual recovery. These runtime and cross-platform results are pending the exact-source Actions run; earlier linked runs below do not validate this new protocol v3 source. Physical screen-to-camera scanning remains open.
 
 ## Local evidence
 
@@ -80,4 +88,4 @@ The battery-enabled packaged daemon at `7f42667` was measured separately: 30.37 
 
 ## Release gates still open
 
-Full KDE parity, QR pairing, persistent resume/directories, photo browsing, remote relays, grants for additional features, system integrations, compatibility adapter, signed installers/updates, security review, accessibility/localization, Linux installation/servicing and physical-device validation remain open. Development artifacts are alpha builds, not a consumer release.
+Full KDE parity, physical QR scanning acceptance, persistent resume/directories, photo browsing, remote relays, grants for additional features, system integrations, compatibility adapter, signed installers/updates, security review, accessibility/localization, Linux installation/servicing and physical-device validation remain open. Development artifacts are alpha builds, not a consumer release.

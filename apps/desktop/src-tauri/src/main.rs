@@ -175,6 +175,41 @@ async fn connection_addresses() -> Result<Vec<String>, String> {
 }
 
 #[tauri::command]
+async fn create_pairing_code(app: tauri::AppHandle) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let storage = &app.state::<ServiceState>().storage;
+        let current = Client::request(storage, json!({"action":"snapshot"})).map_err(|_| "Couldn’t reach the connection service.")?;
+        let port = current["snapshot"]["localDevice"]["port"].as_u64()
+            .filter(|port| (1..=65535).contains(port)).ok_or("The connection service is not ready.")?;
+        let endpoints: Vec<_> = addresses::read()?.into_iter().take(4).map(|host| format!("{host}:{port}")).collect();
+        if endpoints.is_empty() { return Err("Connect this computer to a network, then try again.".into()); }
+        let response = Client::request(storage, json!({"action":"create_invitation","endpoints":endpoints})).map_err(|_| "Couldn’t create a pairing code.")?;
+        if response["ok"] != true { return Err(response["error"].as_str().unwrap_or("Couldn’t create a pairing code.").to_owned()); }
+        let code = &response["invitation"];
+        // The raw URL/token stays native; the webview receives only drawing
+        // modules, an opaque ID and an advisory countdown.
+        Ok(json!({"id":code["id"],"modules":code["modules"],"expiresInSeconds":code["expiresInSeconds"]}))
+    }).await.map_err(|_| "Couldn’t create a pairing code.".to_owned())?
+}
+
+#[tauri::command]
+async fn revoke_pairing_code(app: tauri::AppHandle, invitation_id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let response = Client::request(
+            &app.state::<ServiceState>().storage,
+            json!({"action":"revoke_invitation","invitationId":invitation_id}),
+        )
+        .map_err(|_| "Couldn’t close this pairing code.".to_owned())?;
+        if response["ok"] != true {
+            return Err("Couldn’t close this pairing code.".into());
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|_| "Couldn’t close this pairing code.".to_owned())?
+}
+
+#[tauri::command]
 async fn service_snapshot(app: tauri::AppHandle) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<ServiceState>();
@@ -408,6 +443,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             connection_addresses,
+            create_pairing_code,
+            revoke_pairing_code,
             service_snapshot,
             service_action,
             select_files,

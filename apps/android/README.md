@@ -6,6 +6,8 @@ Native Kotlin and Jetpack Compose interface backed by the same Rust engine as Wi
 
 ## What works
 
+- Offline QR scanning of a Windows/Linux pairing invitation. Choose **Add a device → Scan a code** and explicitly allow the camera. Scanning checks the issuing identity before disclosing the claim, then uses the same code comparison and both-device approval. The code lasts two minutes and works once. Camera images stay on the phone; leaving the scanner releases camera use, and **Use an address** remains available. Real screen-to-camera checks are still required.
+
 - Local discovery and manual IP/port connections, including an existing private network such as Tailscale.
 - Pairing requires matching TLS-bound verification codes and approval on both devices. Forgetting a device removes trust.
 - Encrypted file transfer with progress/cancellation and SHA-256 verification; select up to 32 files through Android's document picker without broad storage permission. The queue prepares and sends one file at a time.

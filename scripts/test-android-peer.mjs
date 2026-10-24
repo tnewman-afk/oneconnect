@@ -48,7 +48,7 @@ const endpoint = process.platform === 'win32'
   : path.join(storage, 'control.sock');
 const rpc = request => fixtureRpc(endpoint, request);
 async function writeFixtureMarker(name, contents) {
-  assert(['test-approved-code', 'test-controller-complete', 'test-battery-grant'].includes(name));
+  assert(['test-approved-code', 'test-controller-complete', 'test-battery-grant', 'test-pairing-invitation'].includes(name));
   const writer = spawn(adb, [...adbArgs, 'shell', `run-as app.oneconnect.android sh -c 'cat > files/${name}'`], { windowsHide: true, signal: AbortSignal.timeout(10_000) });
   const written = new Promise((resolve, reject) => {
     writer.on('error', reject);
@@ -89,6 +89,11 @@ try {
   await runAdb('install', '-r', testApk);
   const cleared = await runAdb('shell', 'pm', 'clear', 'app.oneconnect.android');
   assert.equal(cleared.stdout.trim(), 'Success', 'The disposable app data must be cleared before starting a fresh native pairing fixture.');
+  // Android Emulator's host alias reaches this disposable daemon. Keep the
+  // invitation out of process arguments, diagnostics and durable reports.
+  const invitation = (await rpc({ action: 'create_invitation', endpoints: ['10.0.2.2:45454'] })).invitation;
+  assert(invitation && invitation.payload && Array.isArray(invitation.modules));
+  await writeFixtureMarker('test-pairing-invitation', JSON.stringify({ payload: invitation.payload, modules: invitation.modules }));
   await runAdb('reverse', 'tcp:45454', 'tcp:45454');
   await runAdb('logcat', '-c');
   instrument = spawn(adb, [...adbArgs, 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', 'app.oneconnect.android.NativeIntegrationTest#localPeerRoundTrip', '-e', 'peerAddress', '127.0.0.1:45454', '-e', 'bidirectional', 'true', 'app.oneconnect.android.test/androidx.test.runner.AndroidJUnitRunner'], { windowsHide: true });
@@ -107,6 +112,11 @@ try {
     const androidRequest = JSON.parse(match[1]);
     assert.equal(snapshot.pairingRequests.length, 1, 'A fresh disposable fixture must have only its expected pairing request.');
     const desktopRequest = snapshot.pairingRequests[0];
+    assert.equal(snapshot.invitationMatch?.invitationId, invitation.id);
+    assert.equal(snapshot.invitationMatch?.sessionId, desktopRequest.id);
+    assert.equal(snapshot.invitationMatch?.peerId, desktopRequest.peerId);
+    assert.equal(snapshot.invitationMatch?.active, true);
+    assert.equal(desktopRequest.approvedLocally, false, 'Scanning cannot approve the issuing endpoint.');
     assert.equal(androidRequest.peerId, snapshot.localDevice.id);
     assert.equal(androidRequest.code, desktopRequest.verificationCode, 'Pairing codes must match before approval');
     assert.match(androidRequest.code, /^\d{5} \d{5}$/);
@@ -175,6 +185,8 @@ try {
   assert.equal(result.batteryDefaultOff, true);
   assert.equal(result.batteryConsentVerified, true);
   assert.equal(result.connectionReceiptVerified, true, 'Android must validate the exact receipt peer, request and session before pairing.');
+  assert.equal(result.qrDecodeVerified, true, 'Android must decode the actual Rust-generated QR modules.');
+  assert.equal(result.invitationClaimVerified, true, 'The scanning repository must receive the acknowledged invitation session.');
   // Keep Android's engine alive until the desktop has received its final ACK
   // and independently verified both generated files and exact text.
   await writeFixtureMarker('test-controller-complete', 'complete');
@@ -184,14 +196,15 @@ try {
   const report = { passed: true, platform: process.platform, bytesPerFile: generated.length,
     desktopToAndroidFiles: 1, androidToDesktopFiles: 2, desktopToAndroidBytes: generated.length, androidToDesktopBytes: generated.length * 2,
     sha256: sha256(generated), matchingCodes: true, mutualApproval: true, androidSafQueueVerified: true, androidCollisionPreserved: true,
-    androidBatteryOptInVerified: true, androidBatteryWithdrawalVerified: true, androidConnectionReceiptVerified: true, android: result, at: new Date().toISOString() };
+    androidBatteryOptInVerified: true, androidBatteryWithdrawalVerified: true, androidConnectionReceiptVerified: true,
+    androidQrDecodeVerified: true, androidInvitationClaimVerified: true, android: result, at: new Date().toISOString() };
   await writeFile(path.join(artifacts, 'result.json'), `${JSON.stringify(report, null, 2)}\n`);
   console.log(`PASS: Android ↔ desktop mutual pairing, encrypted text and three 256 KiB files, actual SAF queue and SHA-256 checked. Report: ${path.join(artifacts, 'result.json')}`);
 } catch (error) {
-  const safeError = error.message.replace(/\b\d{5} \d{5}\b/g, '[code redacted]');
+  const safeError = error.message.replace(/oneconnect:\/\/pair\/v1#[A-Za-z0-9_-]+/g, '[invitation redacted]').replace(/\b\d{5} \d{5}\b/g, '[code redacted]');
   console.error(safeError);
   // No pairing codes or shared contents are written to diagnostics.
-  const redact = output => output.replace(/ONECONNECT_PAIRING[^\r\n]*/g, '[pairing details redacted]').replace(/\b\d{5} \d{5}\b/g, '[code redacted]');
+  const redact = output => output.replace(/oneconnect:\/\/pair\/v1#[A-Za-z0-9_-]+/g, '[invitation redacted]').replace(/ONECONNECT_PAIRING[^\r\n]*/g, '[pairing details redacted]').replace(/\b\d{5} \d{5}\b/g, '[code redacted]');
   // This device was explicitly selected and its app data cleared for generated
   // fixtures. Capture crash/system termination details before stopping the app.
   const deviceLogs = await Promise.all([

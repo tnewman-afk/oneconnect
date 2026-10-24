@@ -4,7 +4,9 @@
 mod battery_tests;
 #[cfg(test)]
 mod connect_tests;
+mod invitation;
 mod models;
+pub use invitation::PairingInvitation;
 #[cfg(test)]
 mod permissions_tests;
 mod protocol;
@@ -204,6 +206,7 @@ impl BatteryDispatch {
     }
 }
 struct State {
+    invitation: Option<invitation::InvitationRecord>,
     snapshot: Snapshot,
     trusted: BTreeMap<String, Peer>,
     sessions: HashMap<String, Arc<Session>>,
@@ -279,6 +282,7 @@ impl Engine {
             .filter(|v| valid_label(v))
             .unwrap_or_else(|| config.name.clone());
         let snapshot = Snapshot {
+            invitation_match: None,
             local_device: LocalDevice {
                 id: identity.id.clone(),
                 name: stored_name,
@@ -304,6 +308,7 @@ impl Engine {
             config,
             identity,
             state: Mutex::new(State {
+                invitation: None,
                 snapshot,
                 trusted,
                 sessions: HashMap::new(),
@@ -338,7 +343,7 @@ impl Engine {
                         tokio::time::timeout(Duration::from_secs(10), a.accept(stream)).await
                     {
                         let _ = e
-                            .run_session(TlsStream::Server(stream), address, None)
+                            .run_session(TlsStream::Server(stream), address, None, None)
                             .await;
                     }
                 });
@@ -477,6 +482,18 @@ impl Engine {
         expected_peer: Option<String>,
         deadline: tokio::time::Instant,
     ) -> Result<ConnectReceipt> {
+        let stream = self
+            .dial_until(address, expected_peer.as_deref(), deadline)
+            .await?;
+        self.register_connection(stream, address, deadline, None)
+            .await
+    }
+    async fn dial_until(
+        &self,
+        address: SocketAddr,
+        expected_peer: Option<&str>,
+        deadline: tokio::time::Instant,
+    ) -> Result<tokio_rustls::client::TlsStream<TcpStream>> {
         ensure!(
             !self.stopped.load(Ordering::SeqCst),
             "OneConnect is stopped"
@@ -504,11 +521,20 @@ impl Engine {
                 "Paired device identity changed"
             );
         }
+        Ok(stream)
+    }
+    async fn register_connection(
+        self: Arc<Self>,
+        stream: tokio_rustls::client::TlsStream<TcpStream>,
+        address: SocketAddr,
+        deadline: tokio::time::Instant,
+        invitation: Option<invitation::InvitationClaim>,
+    ) -> Result<ConnectReceipt> {
         let (ready, receipt) = oneshot::channel();
         let task = self.runtime.spawn({
             let e = self.clone();
             async move {
-                e.run_session(TlsStream::Client(stream), address, Some(ready))
+                e.run_session(TlsStream::Client(stream), address, Some(ready), invitation)
                     .await
             }
         });
@@ -886,6 +912,8 @@ impl Engine {
         }
         let mut state = lock(&self.state);
         state.sessions.clear();
+        state.invitation = None;
+        state.snapshot.invitation_match = None;
         state.snapshot.discovery_running = false;
         state.snapshot.pairing_requests.clear();
         state.snapshot.local_battery = None;
@@ -1090,6 +1118,15 @@ impl Engine {
             .find(|(_, v)| v.id == id)
             .map(|(p, _)| p.clone());
         if let Some(peer) = peer {
+            if s.snapshot
+                .invitation_match
+                .as_ref()
+                .is_some_and(|matched| matched.session_id == id)
+            {
+                if let Some(matched) = s.snapshot.invitation_match.as_mut() {
+                    matched.active = false;
+                }
+            }
             s.sessions.remove(&peer);
             s.snapshot.pairing_requests.retain(|r| r.peer_id != peer);
             if let Some(p) = s.snapshot.peers.iter_mut().find(|p| p.id == peer) {
@@ -1129,9 +1166,10 @@ impl Engine {
         stream: TlsStream<TcpStream>,
         address: SocketAddr,
         mut readiness: Option<oneshot::Sender<Result<ConnectReceipt>>>,
+        invitation: Option<invitation::InvitationClaim>,
     ) -> Result<()> {
         let result = self
-            .run_session_inner(stream, address, &mut readiness)
+            .run_session_inner(stream, address, &mut readiness, invitation)
             .await;
         if let Some(ready) = readiness {
             let error = result
@@ -1148,7 +1186,9 @@ impl Engine {
         mut stream: TlsStream<TcpStream>,
         address: SocketAddr,
         readiness: &mut Option<oneshot::Sender<Result<ConnectReceipt>>>,
+        invitation: Option<invitation::InvitationClaim>,
     ) -> Result<()> {
+        let accepts_invitation = matches!(&stream, TlsStream::Server(_));
         let (cert, exporter) = match &stream {
             TlsStream::Client(s) => (
                 s.get_ref()
@@ -1184,6 +1224,7 @@ impl Engine {
         );
         let local = self.snapshot().local_device;
         let trusted = lock(&self.state).trusted.contains_key(&peer_id);
+        let expected_invitation = invitation.as_ref().map(|claim| claim.id.clone());
         protocol::write_frame(
             &mut stream,
             Frame::Control(Control::Hello {
@@ -1193,6 +1234,7 @@ impl Engine {
                 platform: local.platform,
                 port: local.port,
                 paired: trusted,
+                invitation,
             }),
         )
         .await?;
@@ -1206,11 +1248,16 @@ impl Engine {
             platform,
             port,
             paired,
+            invitation,
         }) = hello
         else {
             bail!("Expected device identity");
         };
         ensure!(version == protocol::VERSION, "Unsupported protocol version");
+        ensure!(
+            accepts_invitation || invitation.is_none(),
+            "Unexpected pairing invitation"
+        );
         ensure!(
             id == peer_id,
             "Device identity does not match its certificate"
@@ -1243,12 +1290,18 @@ impl Engine {
             incoming_changed: tokio::sync::Notify::new(),
             battery_changed: tokio::sync::Notify::new(),
         });
+        let mut accepted_invitation = None;
         {
             let mut state = lock(&self.state);
             ensure!(
                 !self.stopped.load(Ordering::SeqCst),
                 "OneConnect is stopped"
             );
+            let invitation_id = invitation
+                .as_ref()
+                .map(|claim| Self::consume_invitation(&mut state, claim))
+                .transpose()?;
+            accepted_invitation.clone_from(&invitation_id);
             ensure!(state.sessions.len() < 16, "Too many device sessions");
             ensure!(
                 !state.sessions.contains_key(&peer_id),
@@ -1311,11 +1364,41 @@ impl Engine {
                 });
             }
             state.sessions.insert(peer_id.clone(), session.clone());
+            if let Some(invitation_id) = invitation_id {
+                state.snapshot.invitation_match = Some(InvitationMatch {
+                    invitation_id,
+                    peer_id: peer_id.clone(),
+                    session_id: session_id.clone(),
+                    active: true,
+                });
+            }
         }
         let _cleanup = SessionCleanup {
             engine: self.clone(),
             session: session.clone(),
         };
+        if let Some(id) = accepted_invitation {
+            protocol::write_frame(
+                &mut stream,
+                Frame::Control(Control::InvitationAccepted {
+                    id,
+                    session: session.id.clone(),
+                }),
+            )
+            .await?;
+        }
+        if let Some(expected) = expected_invitation {
+            let acknowledgement =
+                tokio::time::timeout(Duration::from_secs(10), protocol::read_frame(&mut stream))
+                    .await
+                    .context("Pairing code was not accepted. Ask for a new code.")?
+                    .context("Pairing code was not accepted. Ask for a new code.")?;
+            ensure!(
+                matches!(acknowledgement, Frame::Control(Control::InvitationAccepted { id, session: acknowledged })
+                if id == expected && acknowledged == session.id),
+                "Pairing code was not accepted. Ask for a new code."
+            );
+        }
         let (read, mut write) = tokio::io::split(stream);
         let writer_engine = Arc::downgrade(&self);
         let writer_peer = peer_id.clone();
@@ -1476,7 +1559,9 @@ impl Engine {
                     self.save_trust(&s)?;
                     bail!("Device removed pairing");
                 }
-                Frame::Control(Control::Hello { .. }) => bail!("Repeated identity message"),
+                Frame::Control(Control::Hello { .. } | Control::InvitationAccepted { .. }) => {
+                    bail!("Unexpected identity message")
+                }
                 frame => {
                     ensure!(
                         session.authorized.load(Ordering::SeqCst)

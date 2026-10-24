@@ -1,5 +1,7 @@
 # Interface and motion
 
+QR pairing adds a compact choice between a desktop pairing code and nearby/address connections. The high-contrast QR sits on a white surface with four clear modules around every edge; its modules remain still while the surrounding card enters. Expiry and New code stay beside the drawing, followed by the explicit next step: compare on both screens. Android offers Scan a code before the address form, explains camera privacy before permission, frames the preview in mint and retains Use an address throughout. An ended scan asks for a fresh code, avoiding secret persistence or silent reuse.
+
 OneConnect uses charcoal (`#101416`, `#1C2325`), mint (`#5FE0CD`) and lime (`#CEF780`), with corresponding accessible light-theme colors. Desktop bundles Manrope locally; Android uses native Compose typography. The linked-loop mark and device illustrations use vector/CSS drawing, keeping assets compact and crisp at different display scales.
 
 Both apps prioritize a device's current state, a clear destination and a direct action. Desktop uses Devices, Transfers, Clipboard, Inbox, Photos and Settings. Android uses four compact navigation destinations and the system share/document picker. Empty states explain the next step; unavailable features are labelled as in development. No fabricated devices, transfers or connection health appear in the product.

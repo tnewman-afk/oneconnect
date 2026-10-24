@@ -126,6 +126,7 @@ class MainActivity : ComponentActivity() {
                     onCancelFileQueue = { ConnectionRepository.cancelFileQueue() },
                     onSelectPairingRequest = { ConnectionRepository.selectPairingRequest(it) },
                     onDismissConnectionFlow = { ConnectionRepository.dismissConnectionFlow() },
+                    onScanCode = { payload -> lifecycleScope.launch { ConnectionRepository.connectInvitation(payload) } },
                 )
             }
         }

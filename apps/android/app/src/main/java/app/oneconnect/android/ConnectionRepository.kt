@@ -165,19 +165,30 @@ object ConnectionRepository {
 
     /** Connect and register the exact authenticated receipt before any poll can select a request. */
     suspend fun connect(address: String) {
+        connectRequest(address, false)
+    }
+
+    suspend fun connectInvitation(payload: String) {
+        connectRequest(payload, true)
+    }
+
+    private suspend fun connectRequest(input: String, fromScan: Boolean) {
         val replyOwner = connectLifecycle.beginAttempt()
         val attemptId = replyOwner.attemptId
         fun current() = connectLifecycle.isCurrent(replyOwner, mutable.value.running)
         execute(publishErrorIf = { current() }) {
-            val endpoint = requireManualAddress(address)
+            val value = if (fromScan) requirePairingCode(input) else requireManualAddress(input)
+            val endpoint = if (fromScan) "Scanned device" else value
             if (!connectLifecycle.commitIfCurrent(replyOwner, { mutable.value.running }) {
-                mutable.update { it.copy(outgoingConnection = OutgoingConnection(attemptId, endpoint), incomingPairing = null) }
+                mutable.update { it.copy(outgoingConnection = OutgoingConnection(attemptId, endpoint, fromScan = fromScan), incomingPairing = null) }
             }) return@execute
             try { withContext(Dispatchers.IO) {
                 nativeGate.transaction {
                     if (!current()) return@transaction
                     try {
-                        val receipt = wireJson.decodeFromJsonElement<ConnectReceipt>(callLocked("connect", mapOf("address" to JsonPrimitive(endpoint))))
+                        val receipt = wireJson.decodeFromJsonElement<ConnectReceipt>(callLocked(
+                            if (fromScan) "connectInvitation" else "connect",
+                            mapOf((if (fromScan) "payload" else "address") to JsonPrimitive(value))))
                         require(receipt.peerId.isNotBlank() && receipt.sessionId.isNotBlank() &&
                             (if (receipt.paired) receipt.pairingRequestId == null else !receipt.pairingRequestId.isNullOrBlank())) {
                             "The device did not return a complete connection confirmation. Try again."

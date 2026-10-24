@@ -4,7 +4,7 @@ enum class ConnectionPhase { CONNECTING, WAITING, CONNECTED, ENDED }
 
 data class OutgoingConnection(val attemptId: Long, val address: String,
     val receipt: ConnectReceipt? = null, val phase: ConnectionPhase = ConnectionPhase.CONNECTING,
-    val peerName: String? = null, val failure: String? = null)
+    val peerName: String? = null, val failure: String? = null, val fromScan: Boolean = false)
 
 data class IncomingPairing(val requestId: String, val peerId: String, val peerName: String)
 

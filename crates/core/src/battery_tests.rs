@@ -31,7 +31,9 @@ fn fixture() -> (State, Arc<Session>) {
     });
     (
         State {
+            invitation: None,
             snapshot: Snapshot {
+                invitation_match: None,
                 local_device: LocalDevice {
                     id: "local".into(),
                     name: "Local".into(),
@@ -574,8 +576,8 @@ fn disconnect_unpair_and_stop_clear_runtime_battery() {
 }
 
 #[test]
-fn battery_wire_schema_has_no_remote_timestamp_and_protocol_is_version_two() {
-    assert_eq!(protocol::VERSION, 2);
+fn battery_wire_schema_has_no_remote_timestamp_and_protocol_is_version_three() {
+    assert_eq!(protocol::VERSION, 3);
     let frame = Control::Battery {
         status: Some(status(0, true)),
     };

@@ -37,6 +37,7 @@ export interface Message {
   receivedAt: number;
 }
 export interface Snapshot {
+  invitationMatch?: { invitationId: string; peerId: string; sessionId: string; active: boolean } | null;
   localDevice: { id: string; name: string; platform: string; port: number };
   peers: Peer[];
   pairingRequests: PairingRequest[];
@@ -46,6 +47,7 @@ export interface Snapshot {
   receiveDirectory: string;
   localBattery?: LocalBattery | null;
 }
+export interface PairingCode { id: string; modules: string[]; expiresInSeconds: number }
 export interface ConnectReceipt { peerId: string; sessionId: string; pairingRequestId: string | null; paired: boolean }
 export interface ServiceResponse { ok: boolean; snapshot?: Snapshot; result?: string | null; connection?: ConnectReceipt; error?: string }
 export type BatchStatus = 'running' | 'waiting' | 'complete' | 'partial' | 'stopped' | 'cancelled' | 'interrupted';

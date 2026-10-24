@@ -13,7 +13,7 @@ OneConnect is a Windows, Linux and Android device hub built with a shared Rust e
 ## First connection
 
 1. Open OneConnect on both devices on a reachable network.
-2. Choose **Pair a device**, then select a nearby device. If discovery is unavailable, enter its numeric IP address and connection port from Settings.
+2. On your computer, choose **Pair a device → Show a pairing code**. On Android, choose **Add a device → Scan a code**. You can also select a nearby device or enter its numeric IP address and connection port from Settings.
 3. Compare the complete verification code on both screens and approve on each device.
 4. Choose a paired device and send files, text or your current clipboard. Select up to 32 files and follow the queue in Transfers. Received text stays in Inbox until you choose to copy it.
 5. In device details, choose whether that device may send you files and photos or text and links. These choices also apply to clipboard shares and remain after restart.
@@ -23,7 +23,9 @@ An existing Tailscale network can provide reachability through a manual address.
 
 File queues send one selected file at a time. You can stop the current file and remaining queue, or cancel one transfer to skip it. Keep the desktop window open for queued files; on Android, keep the connection service running. Queues do not survive process exit or restart. Original selected files remain intact.
 
-Battery gauges use native readings and show charging or low-battery states. Offline, missing or expired readings stay hidden. This development revision uses protocol v2; update both devices together because earlier v1 alpha builds cannot connect to it. [Validation](docs/VALIDATION.md) records passing Windows/Linux/Android builds and three fresh Android battery and file-sharing rounds, alongside the remaining physical-device checks.
+Pairing codes work once and expire after two minutes. Closing the code view cancels its unfinished pairing. QR scanning uses the camera only while the scanner is open; camera images stay on the phone. Physical screen-to-camera validation remains open.
+
+Battery gauges use native readings and show charging or low-battery states. Offline, missing or expired readings stay hidden. This development revision uses protocol v3; update both devices together because earlier alpha builds cannot connect to it. [Validation](docs/VALIDATION.md) identifies the exact revisions tested and the remaining physical-device checks.
 
 ## Build and run
 

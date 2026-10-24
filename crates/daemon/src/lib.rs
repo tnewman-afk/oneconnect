@@ -124,11 +124,27 @@ pub fn dispatch(engine: &Arc<Engine>, request: Value) -> Value {
             .with_context(|| format!("Missing {k}"))
     }
     let mut connection = None;
+    let mut invitation = None;
     let result = (|| -> Result<Option<String>> {
         match field(&request, "action")? {
             "snapshot" => {}
             "connect" => {
                 connection = Some(engine.connect_with_receipt(field(&request, "address")?)?);
+            }
+            "connect_invitation" => {
+                connection = Some(engine.connect_pairing_invitation(field(&request, "payload")?)?);
+            }
+            "create_invitation" => {
+                let endpoints: Vec<String> = serde_json::from_value(
+                    request
+                        .get("endpoints")
+                        .context("Missing endpoints")?
+                        .clone(),
+                )?;
+                invitation = Some(engine.create_pairing_invitation(endpoints)?);
+            }
+            "revoke_invitation" => {
+                engine.revoke_pairing_invitation(field(&request, "invitationId")?)
             }
             "approve_pairing" => engine.approve_pairing(field(&request, "requestId")?)?,
             "reject_pairing" => engine.reject_pairing(field(&request, "requestId")?)?,
@@ -162,6 +178,9 @@ pub fn dispatch(engine: &Arc<Engine>, request: Value) -> Value {
             let mut response = json!({"ok":true,"snapshot":engine.snapshot(),"result":result});
             if let Some(connection) = connection {
                 response["connection"] = json!(connection);
+            }
+            if let Some(invitation) = invitation {
+                response["invitation"] = json!(invitation);
             }
             response
         }
@@ -310,6 +329,41 @@ pub async fn serve(engine: Arc<Engine>, storage_dir: &Path) -> Result<()> {
 mod dispatch_tests {
     use super::*;
     use oneconnect_core::EngineConfig;
+
+    #[test]
+    fn invitation_payload_is_returned_only_by_explicit_creation_and_revoke_is_exact() {
+        let root = tempfile::tempdir().unwrap();
+        let local = Engine::start(EngineConfig {
+            storage_dir: root.path().join("state"),
+            receive_dir: root.path().join("inbox"),
+            bind_address: "127.0.0.1".into(),
+            ..Default::default()
+        })
+        .unwrap();
+        let response = dispatch(
+            &local,
+            json!({"action":"create_invitation","endpoints":[format!("10.0.2.2:{}",local.snapshot().local_device.port)]}),
+        );
+        assert_eq!(response["ok"], true);
+        let payload = response["invitation"]["payload"].as_str().unwrap();
+        assert!(payload.starts_with("oneconnect://pair/v1#"));
+        let snapshot = dispatch(&local, json!({"action":"snapshot"}));
+        assert!(snapshot.get("invitation").is_none());
+        assert!(!snapshot.to_string().contains(payload));
+        let revoked = dispatch(
+            &local,
+            json!({"action":"revoke_invitation","invitationId":response["invitation"]["id"]}),
+        );
+        assert_eq!(revoked["ok"], true);
+        let malformed = dispatch(
+            &local,
+            json!({"action":"connect_invitation","payload":"oneconnect://pair/v1#PRIVATE"}),
+        );
+        assert_eq!(malformed["ok"], false);
+        assert!(!malformed.to_string().contains("PRIVATE"));
+        assert!(malformed.get("connection").is_none());
+        local.stop();
+    }
 
     #[test]
     fn connect_response_adds_its_exact_receipt_and_preserves_nullable_string_result() {

@@ -46,7 +46,29 @@ class NativeIntegrationTest {
             withContext(Dispatchers.Main) {
                 batteryObserver = BatteryObserver(context, batteryScope, batteryOwner).also { it.start() }
             }
-            val connection = wireJson.decodeFromJsonElement<ConnectReceipt>(rpc("connect", "address" to address!!))
+            val invitationFile = File(context.filesDir, "test-pairing-invitation")
+            var qrDecodeVerified = false
+            val connection = if (invitationFile.isFile) {
+                val fixture = try { wireJson.parseToJsonElement(invitationFile.readText()).jsonObject } finally { invitationFile.delete() }
+                val modules = fixture.getValue("modules").jsonArray.map { it.jsonPrimitive.content }
+                val width = modules.size
+                assertTrue("Rust QR matrix must be bounded and square", width in 21..129 && modules.all { it.length == width && it.all { bit -> bit == '0' || bit == '1' } })
+                val side = (width + 8) * 3
+                val luminance = ByteArray(side * side) { index ->
+                    val x = index % side / 3 - 4
+                    val y = index / side / 3 - 4
+                    if (x in 0 until width && y in 0 until width && modules[y][x] == '1') 0 else 255.toByte()
+                }
+                val decoded = PairingQrDecoder().decode(luminance, side, side)
+                assertTrue("The offline phone decoder must recover the Rust-generated invitation", decoded != null && decoded == fixture.getValue("payload").jsonPrimitive.content)
+                qrDecodeVerified = true
+                ConnectionRepository.connectInvitation(decoded!!)
+                val state = ConnectionRepository.state.value
+                assertTrue("Scanning must not retain the invitation in the address field", state.outgoingConnection?.address == "Scanned device")
+                assertTrue("Scanning must use the receipt-owned repository flow", state.outgoingConnection?.fromScan == true)
+                assertNotNull("A valid invitation must return an acknowledged receipt", state.outgoingConnection?.receipt)
+                state.outgoingConnection!!.receipt!!
+            } else wireJson.decodeFromJsonElement<ConnectReceipt>(rpc("connect", "address" to address!!))
             assertFalse("Fresh fixture must require pairing", connection.paired)
             assertFalse("A validated connection must identify its session", connection.sessionId.isBlank())
             assertNotNull("Fresh connection must identify its own pairing request", connection.pairingRequestId)
@@ -54,6 +76,7 @@ class NativeIntegrationTest {
                 it.id == connection.pairingRequestId && it.peerId == connection.peerId
             } }
             assertEquals("The receipt must identify this exact live pairing session", connection.sessionId, request.id)
+            assertFalse("Scanning cannot approve the phone", request.approvedLocally)
             Log.i("ONECONNECT_TEST", "ONECONNECT_PAIRING ${buildJsonObject { put("code", request.verificationCode); put("peerId", request.peerId) }}")
             waitFor(180_000) { if (approval.exists() && approval.readText().trim() == request.verificationCode) true else null }
             rpc("approvePairing", "requestId" to request.id)
@@ -130,6 +153,8 @@ class NativeIntegrationTest {
                 put("paired", peer.paired)
                 put("peerId", peer.id)
                 put("connectionReceiptVerified", true)
+                put("qrDecodeVerified", qrDecodeVerified)
+                put("invitationClaimVerified", qrDecodeVerified && ConnectionRepository.state.value.outgoingConnection?.receipt == connection)
                 put("batteryDefaultOff", batteryDefaultOff)
                 put("batteryConsentVerified", batteryConsentVerified)
                 put("outboundStatus", sent.status)

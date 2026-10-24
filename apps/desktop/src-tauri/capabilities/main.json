@@ -3,5 +3,5 @@
   "identifier": "main",
   "description": "Local main window. Files are selected through a native picker; no shell, filesystem or remote web permissions.",
   "windows": ["main"],
-  "permissions": ["core:default", "allow-connection-addresses", "allow-service-snapshot", "allow-service-action", "allow-select-files", "allow-batch-snapshot", "allow-cancel-batch", "allow-read-clipboard", "allow-write-clipboard"]
+  "permissions": ["core:default", "allow-pairing-code", "allow-connection-addresses", "allow-service-snapshot", "allow-service-action", "allow-select-files", "allow-batch-snapshot", "allow-cancel-batch", "allow-read-clipboard", "allow-write-clipboard"]
 }

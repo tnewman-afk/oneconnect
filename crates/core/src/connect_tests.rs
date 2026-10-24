@@ -31,7 +31,7 @@ fn runtime() -> Runtime {
         .build()
         .unwrap()
 }
-fn controlled<F, Fut>(
+pub(super) fn controlled<F, Fut>(
     runtime: &Runtime,
     identity: Identity,
     interaction: F,
@@ -60,6 +60,7 @@ fn hello(id: String) -> Frame {
         platform: "test".into(),
         port: 53317,
         paired: false,
+        invitation: None,
     })
 }
 
@@ -169,6 +170,7 @@ fn invalid_hello_and_early_close_fail_the_connection_instead_of_returning_succes
                     platform: "test".into(),
                     port: 53317,
                     paired: false,
+                    invitation: None,
                 }),
                 "identity" => hello("ff".repeat(32)),
                 "frame" => Frame::Control(Control::Ping),
@@ -246,7 +248,7 @@ fn abandoned_receipt_and_aborted_session_do_not_leave_pairing_state() {
                     .await
                     .unwrap();
                 local
-                    .run_session(TlsStream::Client(stream), address, Some(ready))
+                    .run_session(TlsStream::Client(stream), address, Some(ready), None)
                     .await
             }
         });

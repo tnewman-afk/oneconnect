@@ -7,7 +7,8 @@ Status at the first development alpha. **Implemented** means real source paths e
 | Capability | Windows / Linux | Android | Remaining acceptance work |
 | --- | --- | --- | --- |
 | Discovery and manual numeric address | Implemented mDNS + address | Implemented mDNS + address | Real home/guest network, firewall/refused permission tests. |
-| Code comparison, both-side pairing, trust and forgetting | Implemented exact connection receipts and explicit incoming selection | Same, with service-owner reply gating | Physical-device usability; QR invitations; grants for additional features. |
+| Code comparison, both-side pairing, trust and forgetting | Implemented exact connection receipts and explicit incoming selection | Same, with service-owner reply gating | Physical-device usability; grants for additional features. |
+| QR invitations | Implemented single-use display, expiry and cancellation | Implemented offline camera scanner and receipt-owned connection | Real Windows/Linux display scanning, camera denial/rotation and physical-device lifecycle. |
 | Per-device sharing controls | Implemented incoming file/text controls and outgoing battery opt-in, persisted and enforced in Rust | Same, native switches | Separate grants for future notifications, photos, input and commands; permission audit history. |
 | Battery level and charging | Implemented Windows/Linux native providers and fresh remote gauges | Implemented system broadcasts and fresh remote gauges | CI verifies opt-in and withdrawal across three fresh Android pairings; physical laptops/phones, sleep/charging transitions and privacy usability remain. |
 | Reconnect after trusted peer restart | Implemented shared engine | Implemented shared engine | Wi-Fi changes, NAT/tailnet endpoints, service lifecycle tests. |
@@ -16,7 +17,7 @@ Status at the first development alpha. **Implemented** means real source paths e
 | Clipboard | Partial: explicit read/send/copy | Partial: foreground read/send/copy | Approved desktop automatic provider; respect Android restrictions. |
 | Background connection | Independent per-user daemon | Connected-device foreground service | Tray/autostart/service shutdown UX, manufacturer/battery tests. |
 | Appearance | Modern dark/light, vector artwork, transitions, reduced motion | Modern dark/light, spring/page motion, animation preference | Complete accessibility, zoom, contrast and low-end-device review. |
-| Connections across networks | Manual existing reachable/Tailscale address | Same | Built-in invitation, NAT traversal, relay, relay auth/revocation. |
+| Connections across networks | Existing reachable/Tailscale address, manual or QR | Same | Built-in NAT traversal, relay, relay auth/revocation. |
 | Photo library / albums / backups | Planned; UI explains development status | Planned | Media grants, bounded thumbnails, large-library tests. |
 | KDE protocol interoperability | Planned adapter | Planned adapter | Pinned KDE protocol/authentication/downgrade compatibility tests. |
 

@@ -26,6 +26,7 @@ async fn paired_wire(engine: &Engine, identity: &Identity) -> Wire {
             platform: "test".into(),
             port: 53317,
             paired: false,
+            invitation: None,
         }),
     )
     .await
@@ -118,6 +119,7 @@ fn revocation_cancels_active_receive_mid_frame_without_losing_framing() {
                 platform: "test".into(),
                 port: 53317,
                 paired: false,
+                invitation: None,
             }),
         )
         .await

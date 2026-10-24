@@ -75,9 +75,11 @@ private enum class Screen(val title: String, val icon: ImageVector) {
     onCancelFileQueue: () -> Unit = {},
     onSelectPairingRequest: (String) -> Unit = {},
     onDismissConnectionFlow: () -> Unit = {},
+    onScanCode: (String) -> Unit = {},
 ) {
     var screen by remember { mutableStateOf(Screen.DEVICES) }
     var addDevice by remember { mutableStateOf(false) }
+    var scanCode by remember { mutableStateOf(false) }
     var selectedPeer by remember { mutableStateOf<Peer?>(null) }
     var textPeer by remember { mutableStateOf<Peer?>(null) }
     var textDraft by remember { mutableStateOf("") }
@@ -86,6 +88,9 @@ private enum class Screen(val title: String, val icon: ImageVector) {
     var receivedFile by remember { mutableStateOf<Transfer?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val snapshot = state.snapshot
+    LaunchedEffect(state.running) {
+        if (!state.running) { scanCode = false; addDevice = false }
+    }
     LaunchedEffect(state.sendQueue.files.firstOrNull()?.id) {
         if (state.sendQueue.active) screen = Screen.TRANSFERS
     }
@@ -140,10 +145,15 @@ private enum class Screen(val title: String, val icon: ImageVector) {
         }
     }
 
-    if (addDevice) AddressDialog(onDismiss = { addDevice = false }) { address ->
+    if (addDevice) AddressDialog(onDismiss = { addDevice = false }, onScan = { addDevice = false; scanCode = true }) { address ->
         addDevice = false
         onCommand("connect", listOf("address" to address))
     }
+    if (scanCode && state.running) ScanCodeDialog(
+        onDismiss = { scanCode = false },
+        onUseAddress = { scanCode = false; addDevice = true },
+        onCode = { payload -> scanCode = false; onScanCode(payload) },
+    )
     state.pairingRequestToDisplay()?.let { request ->
         AlertDialog(
             onDismissRequest = { }, icon = { Icon(Icons.Outlined.VerifiedUser, null, tint = MaterialTheme.colorScheme.primary) },
@@ -168,15 +178,16 @@ private enum class Screen(val title: String, val icon: ImageVector) {
                 text = { Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     if (motion) CircularProgressIndicator(Modifier.size(28.dp))
                     else Icon(Icons.Outlined.Link, null, modifier = Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
-                    Text("Waiting for the device at ${outgoing.address}.")
+                    Text(if (outgoing.fromScan) "Confirming your scanned device." else "Waiting for the device at ${outgoing.address}.")
                 } },
                 confirmButton = { TextButton(onClick = onDismissConnectionFlow) { Text("Close") } })
             ConnectionPhase.ENDED -> AlertDialog(onDismissRequest = onDismissConnectionFlow,
                 title = { Text("Connection ended") },
                 text = { Text(outgoing.failure ?: "This device is no longer waiting. Try again when both devices are ready.") },
                 confirmButton = { Button(enabled = state.running && !state.busy, onClick = {
-                    onCommand("connect", listOf("address" to outgoing.address))
-                }) { Text("Try again") } },
+                    if (outgoing.fromScan) { onDismissConnectionFlow(); scanCode = true }
+                    else onCommand("connect", listOf("address" to outgoing.address))
+                }) { Text(if (outgoing.fromScan) "Scan a new code" else "Try again") } },
                 dismissButton = { TextButton(onClick = onDismissConnectionFlow) { Text("Close") } })
             ConnectionPhase.CONNECTED -> AlertDialog(onDismissRequest = onDismissConnectionFlow,
                 icon = { Icon(Icons.Outlined.CheckCircle, null, tint = MaterialTheme.colorScheme.primary) },
@@ -636,12 +647,19 @@ private enum class Screen(val title: String, val icon: ImageVector) {
     }
 }
 
-@Composable private fun AddressDialog(onDismiss: () -> Unit, onConnect: (String) -> Unit) {
+@Composable private fun AddressDialog(onDismiss: () -> Unit, onScan: () -> Unit, onConnect: (String) -> Unit) {
     var address by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Add a device") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                FilledTonalButton(onClick = onScan, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Outlined.QrCodeScanner, null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text("Scan a code")
+                }
+                Text("Show a pairing code in OneConnect on your computer, then scan it here.", style = MaterialTheme.typography.bodyMedium)
+                HorizontalDivider()
                 Text("Enter the address shown in OneConnect on your other device.")
                 OutlinedTextField(address, { address = it; error = null }, label = { Text("IP address and port") }, placeholder = { Text("192.168.1.5:45454") }, singleLine = true, isError = error != null,
                     supportingText = { Text(error ?: "Works on your Wi-Fi or your private network") })

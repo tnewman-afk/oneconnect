@@ -10,6 +10,25 @@ import org.junit.Test
 class InterfaceTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun scannerKeepsCameraOptionalAndReturnsToManualPairing() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        // The fixture starts with cleared app data and never grants CAMERA.
+        assertEquals(android.content.pm.PackageManager.PERMISSION_DENIED,
+            androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA))
+        val actions = mutableListOf<Pair<String, Map<String, String>>>()
+        compose.setContent { OneConnectTheme { ScreenFixture(AppState(running = true)) { action, fields -> actions += action to fields.toMap() } } }
+        compose.onNodeWithContentDescription("Add a device").performClick()
+        compose.onNodeWithText("Scan a code").performClick()
+        compose.onNodeWithText("Camera images stay on this phone.").assertIsDisplayed()
+        compose.onNodeWithText("Allow camera").assertIsDisplayed()
+        assertEquals(android.content.pm.PackageManager.PERMISSION_DENIED,
+            androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA))
+        compose.onNodeWithText("Use an address").performClick()
+        compose.onNodeWithText("IP address and port").performTextInput("192.168.1.5:45454")
+        compose.onNodeWithText("Connect", useUnmergedTree = true).performClick()
+        assertEquals("connect" to mapOf("address" to "192.168.1.5:45454"), actions.single())
+    }
+
     @Test fun pairingShowsCodeAndRequiresAnExplicitDecision() {
         val selected = PairingRequest("selected-request", "selected-peer", "My laptop", "01234 56789")
         val incoming = PairingRequest("incoming-request", "incoming-peer", "Other phone", "98765 43210")

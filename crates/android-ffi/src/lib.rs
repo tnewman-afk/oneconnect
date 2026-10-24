@@ -76,6 +76,9 @@ fn dispatch(
         "connect" => Ok(serde_json::to_value(
             engine.connect_with_receipt(string(request, "address")?)?,
         )?),
+        "connectInvitation" => Ok(serde_json::to_value(
+            engine.connect_pairing_invitation(string(request, "payload")?)?,
+        )?),
         "approvePairing" => {
             engine.approve_pairing(string(request, "requestId")?)?;
             Ok(Value::Null)

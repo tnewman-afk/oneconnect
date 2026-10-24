@@ -100,6 +100,14 @@ pub struct ConnectReceipt {
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct InvitationMatch {
+    pub invitation_id: String,
+    pub peer_id: String,
+    pub session_id: String,
+    pub active: bool,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Transfer {
     pub id: String,
     pub peer_id: String,
@@ -122,6 +130,8 @@ pub struct Message {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
+    #[serde(default)]
+    pub invitation_match: Option<InvitationMatch>,
     pub local_device: LocalDevice,
     pub peers: Vec<Peer>,
     pub pairing_requests: Vec<PairingRequest>,
