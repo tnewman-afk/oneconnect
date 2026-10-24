@@ -98,7 +98,10 @@ jobs:
         run: |
           rustup toolchain install 1.99.0 --profile minimal --target aarch64-linux-android --target x86_64-linux-android
       - name: Build shared Rust for both Android architectures
-        run: bash scripts/build-android-native.sh
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          cat "$ANDROID_NDK_HOME/source.properties"
+          bash scripts/build-android-native.sh
       - name: Build and verify Android app
         working-directory: apps/android
         run: |
@@ -163,6 +166,8 @@ jobs:
         run: rustup toolchain install 1.99.0 --profile minimal --target aarch64-linux-android --target x86_64-linux-android
       - name: Rebuild matching test inputs without artifact storage
         run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          cat "$ANDROID_NDK_HOME/source.properties"
           bash scripts/build-android-native.sh
           cargo build --locked --release -p oneconnect-daemon
           chmod +x apps/android/gradlew
