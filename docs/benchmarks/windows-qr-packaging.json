@@ -1,0 +1,57 @@
+{
+  "sourceRevision": "d708b6174854916d022c8da2cc5f9be1408e1ad1",
+  "recordedAtUtc": "2026-10-24T16:50:15.220929+00:00",
+  "platform": "windows-x64",
+  "artifacts": [
+    {
+      "path": "target/release/oneconnect-desktop.exe",
+      "bytes": 9778688,
+      "sha256": "40e3837524a579b7e359a92fca76c0e5eb7cfa11d6791a0e6ad153ab304095ad"
+    },
+    {
+      "path": "target/release/bundle/nsis/OneConnect_0.1.0_x64-setup.exe",
+      "bytes": 3546956,
+      "sha256": "f34025d1a35d047361b4329f05a10527b62f1ac08b1f763a3fdb568a9883bd3c"
+    },
+    {
+      "path": "target/release/binaries/oneconnect-daemon.exe",
+      "bytes": 4376064,
+      "sha256": "0372aa38da77e94b296999eeffa1876a814d9e70aab7edf1e1d04b6a20f2479d"
+    },
+    {
+      "path": "apps/desktop/src-tauri/binaries/oneconnect-daemon.exe",
+      "bytes": 4376064,
+      "sha256": "0372aa38da77e94b296999eeffa1876a814d9e70aab7edf1e1d04b6a20f2479d"
+    },
+    {
+      "path": "target/x86_64-pc-windows-msvc/release/oneconnect-daemon.exe",
+      "bytes": 4376064,
+      "sha256": "0372aa38da77e94b296999eeffa1876a814d9e70aab7edf1e1d04b6a20f2479d"
+    }
+  ],
+  "productionAssets": [
+    {
+      "path": "apps/desktop/dist/assets/index-CEZmGfZS.css",
+      "bytes": 49003,
+      "sha256": "2df3d20022988410d23569c5fe0ec6e8f9396ba4f07e7e97f15f030718bd71ca"
+    },
+    {
+      "path": "apps/desktop/dist/assets/index-CGHG4hS-.js",
+      "bytes": 289057,
+      "sha256": "63436a562d4bc193a5827225a7976101b03f5814415222f687158ac935b54e02"
+    }
+  ],
+  "validation": {
+    "sharedRustTests": 79,
+    "windowsNativeTests": 18,
+    "reactTests": 63,
+    "strictClippy": true,
+    "productionBuild": true,
+    "nativePreview": true,
+    "qrDisplayed": true,
+    "renewalDisplayed": true,
+    "escapeDismissed": true,
+    "installerServicingRepeated": false,
+    "physicalCameraScanning": false
+  }
+}

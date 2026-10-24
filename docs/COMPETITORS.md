@@ -1,5 +1,11 @@
 # Competitive review
 
+## 24 October QR milestone review
+
+Rechecked [LocalSend's setup and FAQ](https://localsend.org/) and [Syncthing's synchronization design](https://docs.syncthing.net/users/syncing). LocalSend keeps account-free nearby sharing to a short install/select/send flow and offers optional PIN verification. That sets a useful usability standard for OneConnect's pairing: put Scan a code before manual address entry on Android, retain discovery/address recovery, and show the comparison step clearly after scanning. Our additional verification steps are a trust choice, not evidence of better usability; time-to-pair and physical-camera success still need measured comparison.
+
+Syncthing's verified block reuse, retained temporary data and explicit conflict copies remain a stronger recovery baseline. QR pairing removes address typing but does not improve transfer recovery. Durable manifests/resume and directory queues therefore remain priorities before backups or synchronization are offered. OneConnect still publishes only complete hash-verified files and preserves filename collisions. This review uses primary documentation; it does not claim comparative speed, battery life or a completed reference-device test.
+
 Reviewed 11 October 2026. This is a source-backed capability review, not a measured ranking. OneConnect is an alpha and is not yet the strongest tool in this category. Benchmarks must use the same devices, files, network and task instructions.
 
 | Reference | Where it sets a stronger standard today | OneConnect response |

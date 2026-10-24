@@ -1,0 +1,23 @@
+{
+  "passed": true,
+  "sourceRevision": "fc98f9680204b45b34cad1622f4eae21e5bca1c4",
+  "daemonSha256": "0372aa38da77e94b296999eeffa1876a814d9e70aab7edf1e1d04b6a20f2479d",
+  "atUtc": "2026-10-24T16:52:11.360Z",
+  "platform": "win32",
+  "network": "Two disposable release daemons on one host using an operational private IPv4 interface; discovery disabled. Address omitted.",
+  "exactInvitationReceipt": true,
+  "noImplicitApproval": true,
+  "protectedActionsBlocked": true,
+  "cancellationClosesPending": true,
+  "replayRejected": true,
+  "mutualApproval": true,
+  "pairedRevocationPreservesTrust": true,
+  "textRoundTrip": true,
+  "fileBytes": 4194304,
+  "fileSha256": "a117210941a0b00dcb2d8577e680d84b6fa0eaf760d2afc654c953b9859d54fa",
+  "finalAcknowledgement": true,
+  "noSecretInTrustOrSnapshot": true,
+  "limitations": "Same-host routing/IPC/TLS evidence. No QR camera, independent LAN computer, throughput ranking or physical Android claim.",
+  "fixtureDaemonsStopped": true,
+  "ownedTemporaryDataRemoved": true
+}
