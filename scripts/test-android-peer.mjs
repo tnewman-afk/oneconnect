@@ -19,6 +19,8 @@ const serial = option('--serial', process.env.ANDROID_SERIAL);
 assert(serial && !serial.startsWith('--') && !/\s/.test(serial), 'Pass --serial for a dedicated emulator or disposable test device.');
 assert(args.includes('--disposable-device'), 'This test clears app.oneconnect.android data. Pass --disposable-device only for a test device.');
 const adbArgs = ['-s', serial];
+const invitationEndpoint = option('--invitation-endpoint', serial.startsWith('emulator-') ? '10.0.2.2:45454' : undefined);
+assert(invitationEndpoint && /^\d{1,3}(\.\d{1,3}){3}:45454$/.test(invitationEndpoint), 'A physical test device needs --invitation-endpoint with this disposable desktop peer’s reachable IPv4 address and port 45454.');
 const runAdb = (...parameters) => exec(adb, [...adbArgs, ...parameters], { timeout: 30_000, maxBuffer: 8 * 1024 * 1024, windowsHide: true });
 const apk = option('--apk', path.join(root, 'apps/android/app/build/outputs/apk/debug/app-debug.apk'));
 const testApk = option('--test-apk', path.join(root, 'apps/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk'));
@@ -49,7 +51,7 @@ const endpoint = process.platform === 'win32'
 const rpc = request => fixtureRpc(endpoint, request);
 async function writeFixtureMarker(name, contents) {
   assert(['test-approved-code', 'test-controller-complete', 'test-battery-grant', 'test-pairing-invitation'].includes(name));
-  const writer = spawn(adb, [...adbArgs, 'shell', `run-as app.oneconnect.android sh -c 'cat > files/${name}'`], { windowsHide: true, signal: AbortSignal.timeout(10_000) });
+  const writer = spawn(adb, [...adbArgs, 'shell', `run-as app.oneconnect.android sh -c 'mkdir -p files && cat > files/${name}'`], { windowsHide: true, signal: AbortSignal.timeout(10_000) });
   const written = new Promise((resolve, reject) => {
     writer.on('error', reject);
     writer.on('close', code => code === 0 ? resolve() : reject(new Error(`Could not write fixture ${name}`)));
@@ -91,7 +93,7 @@ try {
   assert.equal(cleared.stdout.trim(), 'Success', 'The disposable app data must be cleared before starting a fresh native pairing fixture.');
   // Android Emulator's host alias reaches this disposable daemon. Keep the
   // invitation out of process arguments, diagnostics and durable reports.
-  const invitation = (await rpc({ action: 'create_invitation', endpoints: ['10.0.2.2:45454'] })).invitation;
+  const invitation = (await rpc({ action: 'create_invitation', endpoints: [invitationEndpoint] })).invitation;
   assert(invitation && invitation.payload && Array.isArray(invitation.modules));
   await writeFixtureMarker('test-pairing-invitation', JSON.stringify({ payload: invitation.payload, modules: invitation.modules }));
   await runAdb('reverse', 'tcp:45454', 'tcp:45454');
