@@ -1,0 +1,21 @@
+{
+  "passed": true,
+  "sourceRevision": "2599277e3fbbd2e9dfdbbf34fc49748f85ce594a",
+  "atUtc": "2026-10-13T20:29:20.707Z",
+  "platform": "win32",
+  "osRelease": "10.0.26200",
+  "cpu": "Intel(R) Core(TM) i7-10700KF CPU @ 3.80GHz",
+  "daemonSha256": "16dc3969c343e56466788de977332cf1be4232dce12af4c064503465d32fd0ff",
+  "network": "Two disposable same-host IPv4 loopback release daemons; discovery disabled",
+  "matchingCodes": true,
+  "exactReceipt": true,
+  "protectedTextRejected": true,
+  "noApprovalRecorded": true,
+  "lastBothPendingSeconds": 119.8346104,
+  "observedExpirySeconds": 120.8386463,
+  "lateApprovalRejected": true,
+  "noTrustFileSaved": true,
+  "limitations": "One release-process sample, with one-second snapshot polling. Does not change the system clock or test physical-device suspend; unit tests exercise the monotonic boundary and partial frames.",
+  "fixtureDaemonsStopped": true,
+  "ownedTemporaryDataRemoved": true
+}

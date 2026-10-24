@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "sourceRevision": "2599277e3fbbd2e9dfdbbf34fc49748f85ce594a",
+  "atUtc": "2026-10-13T20:28:19.2240034Z",
+  "platform": "windows-x64",
+  "artifacts": [
+    {
+      "path": "target/release/oneconnect-desktop.exe",
+      "bytes": 9709568,
+      "sha256": "ad98895d1b4ce7412f4796f7698d4e16787e88fc86e85846c3567dd10203648f"
+    },
+    {
+      "path": "target/release/bundle/nsis/OneConnect_0.1.0_x64-setup.exe",
+      "bytes": 3481131,
+      "sha256": "af76760ac18d38e8bb81be15d2dacc4bbe70674be0b407cb0e014d5f46631792"
+    },
+    {
+      "path": "target/release/binaries/oneconnect-daemon.exe",
+      "bytes": 4176896,
+      "sha256": "16dc3969c343e56466788de977332cf1be4232dce12af4c064503465d32fd0ff"
+    },
+    {
+      "path": "apps/desktop/src-tauri/binaries/oneconnect-daemon.exe",
+      "bytes": 4176896,
+      "sha256": "16dc3969c343e56466788de977332cf1be4232dce12af4c064503465d32fd0ff"
+    },
+    {
+      "path": "target/x86_64-pc-windows-msvc/release/oneconnect-daemon.exe",
+      "bytes": 4176896,
+      "sha256": "16dc3969c343e56466788de977332cf1be4232dce12af4c064503465d32fd0ff"
+    }
+  ],
+  "productionAssets": [
+    {
+      "name": "index-Bp_lNmbk.js",
+      "sha256": "ed06d806f1f5bc028d77086f5168d2442c719fdb56ca9c1b8fbbe43a607e3518"
+    },
+    {
+      "name": "index-Y0tfyVyu.css",
+      "sha256": "95d20128b2898ad7392c3a78b3ece6a83bc96650074bfd13440a161a51664c75"
+    }
+  ],
+  "validation": {
+    "lockedRustTests": 70,
+    "windowsNativeTests": 18,
+    "coreAndDesktopStrictClippyPassed": true,
+    "typeCheckAndProductionAssetsPassed": true,
+    "workspaceFormatPassed": true
+  },
+  "limitations": "Unsigned alpha packaging. Installer servicing was not rerun. Performance samples identify the earlier executables separately.",
+  "finalNativePreviewStarted": true,
+  "finalNativePreviewDiscoveryRunning": true
+}

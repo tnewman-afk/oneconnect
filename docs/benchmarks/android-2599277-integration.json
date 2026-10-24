@@ -1,0 +1,184 @@
+{
+  "passed": true,
+  "sourceRevision": "2599277e3fbbd2e9dfdbbf34fc49748f85ce594a",
+  "buildRun": "https://github.com/tnewman-afk/oneconnect/actions/runs/38462394078",
+  "checksRun": "https://github.com/tnewman-afk/oneconnect/actions/runs/38462394153",
+  "independentlyCheckedAtUtc": "2026-10-13T20:42:30.905Z",
+  "scenario": "API 36 x86_64 Android emulator and Linux daemon; three fresh pairings, exact JNI connection receipts, mutual consent, SAF queues, text and battery disclosure",
+  "uiTests": 11,
+  "freshPairings": 3,
+  "independentDesktopIdentities": 3,
+  "sha256VerifiedFiles": 9,
+  "totalFileBytes": 2359296,
+  "uiScreenshots": [
+    {
+      "artifactName": "android-main-dark.png",
+      "repositoryFile": "docs/images/android-2599277-dark.png",
+      "width": 320,
+      "height": 640,
+      "bytes": 46880,
+      "sha256": "bfafd3475c0e507133c126868ecc5d75d49ae50cec4d92c6ff093c086d6f4d76"
+    },
+    {
+      "artifactName": "android-main-light.png",
+      "repositoryFile": "docs/images/android-2599277-light.png",
+      "width": 320,
+      "height": 640,
+      "bytes": 46423,
+      "sha256": "7395bea42413fec2750c53989205d1f8ead2082028bc6287dc3f01b8b9762190"
+    }
+  ],
+  "rounds": [
+    {
+      "passed": true,
+      "platform": "linux",
+      "bytesPerFile": 262144,
+      "desktopToAndroidFiles": 1,
+      "androidToDesktopFiles": 2,
+      "desktopToAndroidBytes": 262144,
+      "androidToDesktopBytes": 524288,
+      "sha256": "31a1f9dea0169551092d05e8bf4a446228c8c3eb4c9b713c66adcb7fd53c89be",
+      "matchingCodes": true,
+      "mutualApproval": true,
+      "androidSafQueueVerified": true,
+      "androidCollisionPreserved": true,
+      "androidBatteryOptInVerified": true,
+      "androidBatteryWithdrawalVerified": true,
+      "androidConnectionReceiptVerified": true,
+      "android": {
+        "paired": true,
+        "peerId": "d245e26101a491f3c5e5c0d1c5de32e09ae6cae16de6cf52576ebaf5080c920a",
+        "connectionReceiptVerified": true,
+        "batteryDefaultOff": true,
+        "batteryConsentVerified": true,
+        "outboundStatus": "complete",
+        "outboundBytes": 262144,
+        "outboundSha256": "31a1f9dea0169551092d05e8bf4a446228c8c3eb4c9b713c66adcb7fd53c89be",
+        "outboundFiles": [
+          {
+            "fileName": "android-roundtrip.bin",
+            "status": "complete",
+            "totalBytes": 262144,
+            "transferredBytes": 262144,
+            "sha256": "31a1f9dea0169551092d05e8bf4a446228c8c3eb4c9b713c66adcb7fd53c89be"
+          },
+          {
+            "fileName": "android-second.bin",
+            "status": "complete",
+            "totalBytes": 262144,
+            "transferredBytes": 262144,
+            "sha256": "31a1f9dea0169551092d05e8bf4a446228c8c3eb4c9b713c66adcb7fd53c89be"
+          }
+        ],
+        "inboundTextReceived": true,
+        "inboundTextCorrect": true,
+        "inboundCollisionPreserved": true,
+        "inboundFileReceived": true,
+        "inboundBytes": 262144,
+        "inboundSha256": "31a1f9dea0169551092d05e8bf4a446228c8c3eb4c9b713c66adcb7fd53c89be"
+      },
+      "at": "2026-10-13T20:38:50.035Z"
+    },
+    {
+      "passed": true,
+      "platform": "linux",
+      "bytesPerFile": 262144,
+      "desktopToAndroidFiles": 1,
+      "androidToDesktopFiles": 2,
+      "desktopToAndroidBytes": 262144,
+      "androidToDesktopBytes": 524288,
+      "sha256": "31a1f9dea0169551092d05e8bf4a446228c8c3eb4c9b713c66adcb7fd53c89be",
+      "matchingCodes": true,
+      "mutualApproval": true,
+      "androidSafQueueVerified": true,
+      "androidCollisionPreserved": true,
+      "androidBatteryOptInVerified": true,
+      "androidBatteryWithdrawalVerified": true,
+      "androidConnectionReceiptVerified": true,
+      "android": {
+        "paired": true,
+        "peerId": "61278bf4c05c270ce6997092df962c4a46a310d6ecfc012dcebc5e479dfefc88",
+        "connectionReceiptVerified": true,
+        "batteryDefaultOff": true,
+        "batteryConsentVerified": true,
+        "outboundStatus": "complete",
+        "outboundBytes": 262144,
+        "outboundSha256": "31a1f9dea0169551092d05e8bf4a446228c8c3eb4c9b713c66adcb7fd53c89be",
+        "outboundFiles": [
+          {
+            "fileName": "android-roundtrip.bin",
+            "status": "complete",
+            "totalBytes": 262144,
+            "transferredBytes": 262144,
+            "sha256": "31a1f9dea0169551092d05e8bf4a446228c8c3eb4c9b713c66adcb7fd53c89be"
+          },
+          {
+            "fileName": "android-second.bin",
+            "status": "complete",
+            "totalBytes": 262144,
+            "transferredBytes": 262144,
+            "sha256": "31a1f9dea0169551092d05e8bf4a446228c8c3eb4c9b713c66adcb7fd53c89be"
+          }
+        ],
+        "inboundTextReceived": true,
+        "inboundTextCorrect": true,
+        "inboundCollisionPreserved": true,
+        "inboundFileReceived": true,
+        "inboundBytes": 262144,
+        "inboundSha256": "31a1f9dea0169551092d05e8bf4a446228c8c3eb4c9b713c66adcb7fd53c89be"
+      },
+      "at": "2026-10-13T20:39:31.511Z"
+    },
+    {
+      "passed": true,
+      "platform": "linux",
+      "bytesPerFile": 262144,
+      "desktopToAndroidFiles": 1,
+      "androidToDesktopFiles": 2,
+      "desktopToAndroidBytes": 262144,
+      "androidToDesktopBytes": 524288,
+      "sha256": "31a1f9dea0169551092d05e8bf4a446228c8c3eb4c9b713c66adcb7fd53c89be",
+      "matchingCodes": true,
+      "mutualApproval": true,
+      "androidSafQueueVerified": true,
+      "androidCollisionPreserved": true,
+      "androidBatteryOptInVerified": true,
+      "androidBatteryWithdrawalVerified": true,
+      "androidConnectionReceiptVerified": true,
+      "android": {
+        "paired": true,
+        "peerId": "98eba754b9518a673b3bcac56a9b8f014cf8b4bbbe9eaf740a30b37246495161",
+        "connectionReceiptVerified": true,
+        "batteryDefaultOff": true,
+        "batteryConsentVerified": true,
+        "outboundStatus": "complete",
+        "outboundBytes": 262144,
+        "outboundSha256": "31a1f9dea0169551092d05e8bf4a446228c8c3eb4c9b713c66adcb7fd53c89be",
+        "outboundFiles": [
+          {
+            "fileName": "android-roundtrip.bin",
+            "status": "complete",
+            "totalBytes": 262144,
+            "transferredBytes": 262144,
+            "sha256": "31a1f9dea0169551092d05e8bf4a446228c8c3eb4c9b713c66adcb7fd53c89be"
+          },
+          {
+            "fileName": "android-second.bin",
+            "status": "complete",
+            "totalBytes": 262144,
+            "transferredBytes": 262144,
+            "sha256": "31a1f9dea0169551092d05e8bf4a446228c8c3eb4c9b713c66adcb7fd53c89be"
+          }
+        ],
+        "inboundTextReceived": true,
+        "inboundTextCorrect": true,
+        "inboundCollisionPreserved": true,
+        "inboundFileReceived": true,
+        "inboundBytes": 262144,
+        "inboundSha256": "31a1f9dea0169551092d05e8bf4a446228c8c3eb4c9b713c66adcb7fd53c89be"
+      },
+      "at": "2026-10-13T20:40:10.209Z"
+    }
+  ],
+  "limitations": "Emulator integration, not physical Android, real LAN or long-term battery validation. This suite verifies successful pairing and does not wait for the literal 120-second expiry; the Windows release-process and Rust boundary receipts cover expiry separately."
+}

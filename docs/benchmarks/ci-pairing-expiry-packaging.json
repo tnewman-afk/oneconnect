@@ -1,0 +1,63 @@
+{
+  "sourceRevision": "2599277e3fbbd2e9dfdbbf34fc49748f85ce594a",
+  "run": "https://github.com/tnewman-afk/oneconnect/actions/runs/38462394078",
+  "checkedAtUtc": "2026-10-13T20:39:53.4590629Z",
+  "artifacts": [
+    {
+      "name": "app-debug-androidTest.apk",
+      "bytes": 2517855,
+      "sha256": "caeed6ecce2f290a3d7d78618bf537a3e5e0baf891ba5ce5b04479a6a065fe37"
+    },
+    {
+      "name": "app-debug.apk",
+      "bytes": 69525329,
+      "sha256": "b9d92d3b97bd423954ad68b9ff27f4adc6ea3cae39b19f2fcf388c4b3ca0332f"
+    },
+    {
+      "name": "app-release.aab",
+      "bytes": 6996376,
+      "sha256": "e5f0658e21aba63672fcb6c5e19afd0bc3f4dbc96f8cf075f11b3fca1196e4fb"
+    },
+    {
+      "name": "OneConnect_0.1.0_x64-setup.exe",
+      "bytes": 3479106,
+      "sha256": "9adc7f41fa48c82cd9e443f6b367df2db6175e00d94d74f01ff61ccb601eb52f"
+    }
+  ],
+  "androidDebugZipAlignment16KiB": true,
+  "androidJni": [
+    {
+      "Package": "apk",
+      "Abi": "arm64-v8a",
+      "Bytes": 3224400,
+      "Sha256": "5715adafe2bc530fb9e50fdd965b545e1c063eff651261de85effc76c79ac02b",
+      "LoadSegments": 4,
+      "LoadAlignmentAtLeast16KiB": true
+    },
+    {
+      "Package": "apk",
+      "Abi": "x86_64",
+      "Bytes": 3715432,
+      "Sha256": "2714b6c86743ca45e87e2c61e88ad15702db8bd73b5f065cc8adbb2a3b3c87ca",
+      "LoadSegments": 4,
+      "LoadAlignmentAtLeast16KiB": true
+    },
+    {
+      "Package": "aab",
+      "Abi": "arm64-v8a",
+      "Bytes": 3224400,
+      "Sha256": "5715adafe2bc530fb9e50fdd965b545e1c063eff651261de85effc76c79ac02b",
+      "LoadSegments": 4,
+      "LoadAlignmentAtLeast16KiB": true
+    },
+    {
+      "Package": "aab",
+      "Abi": "x86_64",
+      "Bytes": 3715432,
+      "Sha256": "2714b6c86743ca45e87e2c61e88ad15702db8bd73b5f065cc8adbb2a3b3c87ca",
+      "LoadSegments": 4,
+      "LoadAlignmentAtLeast16KiB": true
+    }
+  ],
+  "limitations": "Downloaded unsigned/development artifacts. Binary equality is checked between JNI APK/AAB entries, not against the different local Windows build."
+}
