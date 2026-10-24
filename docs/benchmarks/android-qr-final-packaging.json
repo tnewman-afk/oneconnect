@@ -1,0 +1,184 @@
+{
+  "sourceRevision": "ff1830cc724e4343325ace35a1e18032447333af",
+  "runtimeSourceDirty": false,
+  "recordedAtUtc": "2026-10-24T17:19:42.212393+00:00",
+  "artifacts": [
+    {
+      "path": "apps/android/app/build/outputs/apk/debug/app-debug.apk",
+      "bytes": 99720677,
+      "sha256": "512d2e9804b882e1aa6a40bd5e4a73cfba4a92b963b3badac63ebe9fa239dff4",
+      "native": [
+        {
+          "entry": "lib/arm64-v8a/libandroidx.graphics.path.so",
+          "bytes": 10096,
+          "sha256": "41e9a793c43a0f4fddb19e33f346bace464f30f888ba7b9eaf96294ea115bfb6",
+          "loadAlignments": [
+            16384,
+            16384,
+            16384
+          ]
+        },
+        {
+          "entry": "lib/arm64-v8a/libimage_processing_util_jni.so",
+          "bytes": 32528,
+          "sha256": "0292b063fafccf734472cbb59588e756c2dbca907c72021ba6fbf126385508a2",
+          "loadAlignments": [
+            16384,
+            16384,
+            16384
+          ]
+        },
+        {
+          "entry": "lib/arm64-v8a/liboneconnect_android.so",
+          "bytes": 3296120,
+          "sha256": "dc15db1539af5ef5ae1da8885dbac7868a1afe45a175729811d367bc8c6420e6",
+          "loadAlignments": [
+            16384,
+            16384,
+            16384,
+            16384
+          ]
+        },
+        {
+          "entry": "lib/arm64-v8a/libsurface_util_jni.so",
+          "bytes": 4896,
+          "sha256": "a5c9d1928ea92ec7a94dff8cf666e7739cd734198b9f0ae1d4e28ea3c86516ba",
+          "loadAlignments": [
+            16384,
+            16384
+          ]
+        },
+        {
+          "entry": "lib/x86_64/libandroidx.graphics.path.so",
+          "bytes": 10760,
+          "sha256": "4e56c996f13670e70082658de7880c4020eabf4f25e43387f88ed78a713fc9f0",
+          "loadAlignments": [
+            16384,
+            16384,
+            16384
+          ]
+        },
+        {
+          "entry": "lib/x86_64/libimage_processing_util_jni.so",
+          "bytes": 49416,
+          "sha256": "112703727717651e69e91f3ea2c3c2311737ee5809a909c9d342a811b6c7c069",
+          "loadAlignments": [
+            16384,
+            16384,
+            16384
+          ]
+        },
+        {
+          "entry": "lib/x86_64/libsurface_util_jni.so",
+          "bytes": 4912,
+          "sha256": "e5311942b4fce0f7f2505d41150cf9921e558a6368929cb73127450f74dd4fe4",
+          "loadAlignments": [
+            16384,
+            16384
+          ]
+        },
+        {
+          "entry": "lib/x86_64/liboneconnect_android.so",
+          "bytes": 3801440,
+          "sha256": "a5dd2db1d9de08d4c0d64aa1c76d95904e539f33b0f2c1bfece7720950fea4f0",
+          "loadAlignments": [
+            16384,
+            16384,
+            16384,
+            16384
+          ]
+        }
+      ]
+    },
+    {
+      "path": "apps/android/app/build/outputs/bundle/release/app-release.aab",
+      "bytes": 8823967,
+      "sha256": "d13fdf762799149d2deb48a5b1fd84bad5407bbc0c95408254d3ffc48ef2f395",
+      "native": [
+        {
+          "entry": "base/lib/arm64-v8a/libandroidx.graphics.path.so",
+          "bytes": 10096,
+          "sha256": "41e9a793c43a0f4fddb19e33f346bace464f30f888ba7b9eaf96294ea115bfb6",
+          "loadAlignments": [
+            16384,
+            16384,
+            16384
+          ]
+        },
+        {
+          "entry": "base/lib/arm64-v8a/libimage_processing_util_jni.so",
+          "bytes": 32528,
+          "sha256": "0292b063fafccf734472cbb59588e756c2dbca907c72021ba6fbf126385508a2",
+          "loadAlignments": [
+            16384,
+            16384,
+            16384
+          ]
+        },
+        {
+          "entry": "base/lib/arm64-v8a/liboneconnect_android.so",
+          "bytes": 3296120,
+          "sha256": "dc15db1539af5ef5ae1da8885dbac7868a1afe45a175729811d367bc8c6420e6",
+          "loadAlignments": [
+            16384,
+            16384,
+            16384,
+            16384
+          ]
+        },
+        {
+          "entry": "base/lib/arm64-v8a/libsurface_util_jni.so",
+          "bytes": 4896,
+          "sha256": "a5c9d1928ea92ec7a94dff8cf666e7739cd734198b9f0ae1d4e28ea3c86516ba",
+          "loadAlignments": [
+            16384,
+            16384
+          ]
+        },
+        {
+          "entry": "base/lib/x86_64/libandroidx.graphics.path.so",
+          "bytes": 10760,
+          "sha256": "4e56c996f13670e70082658de7880c4020eabf4f25e43387f88ed78a713fc9f0",
+          "loadAlignments": [
+            16384,
+            16384,
+            16384
+          ]
+        },
+        {
+          "entry": "base/lib/x86_64/libimage_processing_util_jni.so",
+          "bytes": 49416,
+          "sha256": "112703727717651e69e91f3ea2c3c2311737ee5809a909c9d342a811b6c7c069",
+          "loadAlignments": [
+            16384,
+            16384,
+            16384
+          ]
+        },
+        {
+          "entry": "base/lib/x86_64/liboneconnect_android.so",
+          "bytes": 3801440,
+          "sha256": "a5dd2db1d9de08d4c0d64aa1c76d95904e539f33b0f2c1bfece7720950fea4f0",
+          "loadAlignments": [
+            16384,
+            16384,
+            16384,
+            16384
+          ]
+        },
+        {
+          "entry": "base/lib/x86_64/libsurface_util_jni.so",
+          "bytes": 4912,
+          "sha256": "e5311942b4fce0f7f2505d41150cf9921e558a6368929cb73127450f74dd4fe4",
+          "loadAlignments": [
+            16384,
+            16384
+          ]
+        }
+      ]
+    }
+  ],
+  "allNativeLoadSegmentsAtLeast16KiB": true,
+  "packagedJniMatchesSource": true,
+  "apk16KiBZipAlignment": true
+}
