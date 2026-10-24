@@ -21,6 +21,8 @@ assert(args.includes('--disposable-device'), 'This test clears app.oneconnect.an
 const adbArgs = ['-s', serial];
 const invitationEndpoint = option('--invitation-endpoint', serial.startsWith('emulator-') ? '10.0.2.2:45454' : undefined);
 assert(invitationEndpoint && /^\d{1,3}(\.\d{1,3}){3}:45454$/.test(invitationEndpoint), 'A physical test device needs --invitation-endpoint with this disposable desktop peer’s reachable IPv4 address and port 45454.');
+const fixtureBindAddress = serial.startsWith('emulator-') && invitationEndpoint === '10.0.2.2:45454'
+  ? '127.0.0.1' : invitationEndpoint.slice(0, -':45454'.length);
 const runAdb = (...parameters) => exec(adb, [...adbArgs, ...parameters], { timeout: 30_000, maxBuffer: 8 * 1024 * 1024, windowsHide: true });
 const apk = option('--apk', path.join(root, 'apps/android/app/build/outputs/apk/debug/app-debug.apk'));
 const testApk = option('--test-apk', path.join(root, 'apps/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk'));
@@ -82,7 +84,7 @@ let instrumentExitCode;
 let instrumentSignal;
 let daemonLog = '';
 try {
-  daemon = spawn(daemonExe, ['--storage-dir', storage, '--receive-dir', inbox, '--name', 'Desktop integration fixture', '--bind-address', '127.0.0.1', '--port', '45454'], { windowsHide: true });
+  daemon = spawn(daemonExe, ['--storage-dir', storage, '--receive-dir', inbox, '--name', 'Desktop integration fixture', '--bind-address', fixtureBindAddress, '--port', '45454'], { windowsHide: true });
   daemon.on('error', error => { daemonLog += error.message; });
   daemon.stderr.on('data', bytes => { daemonLog += bytes; });
   await waitFor('desktop fixture start', () => rpc({ action: 'snapshot' }), 30_000);

@@ -43,6 +43,8 @@ Linux uses `./gradlew`. Release AABs are unsigned; supply private signing creden
 
 ## Real-device integration test
 
+The automated emulator controller also reads a generated QR matrix from a private fixture file, decodes it with the production offline decoder and connects through the production invitation repository. It checks the exact issuer match, session and unapproved state before comparing codes. Payloads stay out of process arguments and reports. Its default `10.0.2.2` host alias is specific to Android Emulator. For an explicitly selected disposable physical device, pass `--invitation-endpoint DESKTOP_IPV4:45454` to the controller; the fixture then binds that host interface. Actual camera scanning remains a separate manual acceptance check.
+
 `app.oneconnect.android.NativeIntegrationTest#localPeerRoundTrip` runs only with a `peerAddress` instrumentation argument. It starts the real Rust engine, connects to a real desktop peer, logs a comparison code, and waits for the operator to verify both devices. The debug test's approval file is consumed only by instrumentation; the production app exposes no automation receiver.
 
 ```powershell
