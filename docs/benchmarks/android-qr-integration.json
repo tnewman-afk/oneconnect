@@ -1,0 +1,76 @@
+{
+  "passed": true,
+  "sourceRevision": "3b0f6da2e0d5d5665d6d666df793eeadab76451c",
+  "uiTests": 12,
+  "screenshots": [
+    {
+      "name": "android-main-dark.png",
+      "width": 320,
+      "height": 640,
+      "bytes": 46752,
+      "sha256": "1b96cc70dd29d7f75596c350a34efee7742457f75baa636c54298d5c17869754"
+    },
+    {
+      "name": "android-main-light.png",
+      "width": 320,
+      "height": 640,
+      "bytes": 46243,
+      "sha256": "9e133ccbe02543dbddab687bf763352c88f1ca3015abe470bc7c294ab953f92a"
+    }
+  ],
+  "rounds": [
+    {
+      "attempt": 1,
+      "at": "2026-10-24T17:57:54.968Z",
+      "sha256": "31a1f9dea0169551092d05e8bf4a446228c8c3eb4c9b713c66adcb7fd53c89be",
+      "qrDecodeVerified": true,
+      "invitationClaimVerified": true,
+      "connectionReceiptVerified": true,
+      "mutualApproval": true,
+      "batteryOptIn": true,
+      "batteryWithdrawal": true,
+      "controllerCompletionVerified": true,
+      "files": 3
+    },
+    {
+      "attempt": 2,
+      "at": "2026-10-24T17:58:39.369Z",
+      "sha256": "31a1f9dea0169551092d05e8bf4a446228c8c3eb4c9b713c66adcb7fd53c89be",
+      "qrDecodeVerified": true,
+      "invitationClaimVerified": true,
+      "connectionReceiptVerified": true,
+      "mutualApproval": true,
+      "batteryOptIn": true,
+      "batteryWithdrawal": true,
+      "controllerCompletionVerified": true,
+      "files": 3
+    },
+    {
+      "attempt": 3,
+      "at": "2026-10-24T17:59:18.936Z",
+      "sha256": "31a1f9dea0169551092d05e8bf4a446228c8c3eb4c9b713c66adcb7fd53c89be",
+      "qrDecodeVerified": true,
+      "invitationClaimVerified": true,
+      "connectionReceiptVerified": true,
+      "mutualApproval": true,
+      "batteryOptIn": true,
+      "batteryWithdrawal": true,
+      "controllerCompletionVerified": true,
+      "files": 3
+    }
+  ],
+  "freshPairings": 3,
+  "independentDesktopIdentities": 3,
+  "sha256VerifiedFiles": 9,
+  "bytesPerFile": 262144,
+  "totalFileBytes": 2359296,
+  "checkedAtUtc": "2026-10-24T17:59:50.613Z",
+  "limitations": "API 36 x86_64 emulator decoder/claim flow and Linux daemon; no physical camera or screen-scanning claim.",
+  "workflowRun": "https://github.com/tnewman-afk/oneconnect/actions/runs/40117456751",
+  "checksRun": "https://github.com/tnewman-afk/oneconnect/actions/runs/40117456717",
+  "runtimeJob": 120942959755,
+  "ndkRevisionVerifiedInLog": "28.2.13676358",
+  "artifactUploads": "Blocked by GitHub artifact storage quota; development uploads are best-effort.",
+  "verificationScope": "Runner verifier reads the actual PNG bytes and all generated reports; root independently parses the logged receipt. PNG files were not downloaded or visually inspected for this revision because uploads failed.",
+  "rootCheckedAtUtc": "2026-10-24 18:00:32 UTC"
+}
