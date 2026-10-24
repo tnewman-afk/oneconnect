@@ -76,4 +76,4 @@ const summary = { passed: true, sourceRevision, uiTests: ui.tests, screenshots: 
   totalFileBytes: generated.length * 9, checkedAtUtc: new Date().toISOString(),
   limitations: 'API 36 x86_64 emulator decoder/claim flow and Linux daemon; no physical camera or screen-scanning claim.' };
 await writeFile(path.join(directory, 'verified-qr-receipts.json'), JSON.stringify(summary, null, 2) + '\n');
-console.log(JSON.stringify(summary, null, 2));
+console.log(`ONECONNECT_QR_VERIFIED_RECEIPT ${JSON.stringify(summary)}`);
