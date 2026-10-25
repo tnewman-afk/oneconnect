@@ -255,12 +255,47 @@ object ConnectionRepository {
         }
     }
 
-    suspend fun sendText(peerId: String, text: String) = execute {
+    suspend fun sendText(peerId: String, text: String, kind: String = "text") = execute {
         require(text.isNotBlank()) { "Add some text to send." }
         require(text.toByteArray().size <= 32 * 1024) { "Text is too long. Share it as a file instead." }
-        call("sendText", mapOf("peerId" to JsonPrimitive(peerId), "text" to JsonPrimitive(text)))
-        mutable.update { it.copy(notice = "Text sent") }
+        call("sendText", mapOf("peerId" to JsonPrimitive(peerId), "text" to JsonPrimitive(text), "kind" to JsonPrimitive(kind)))
+        mutable.update { it.copy(notice = when (kind) { "clipboardSync" -> it.notice; "text" -> "Text sent"; else -> "Clipboard sent" }) }
         refresh()
+    }
+
+    suspend fun publishFiles(context: Context, files: List<Uri>) = execute {
+        require(files.size <= 32) { "Choose up to 32 files at a time." }
+        withContext(Dispatchers.IO) {
+            for (uri in files) {
+                require(uri.scheme == "content") { "Choose a file from the picker." }
+                var name = "Shared file"
+                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) name = cursor.getString(0) ?: name
+                }
+                val directory = File(context.cacheDir, "library-${UUID.randomUUID()}").apply { mkdirs() }
+                val file = File(directory, safeFileName(name))
+                try {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        file.outputStream().use { output ->
+                            val buffer = ByteArray(64 * 1024)
+                            var written = 0L
+                            val budget = minOf(directory.usableSpace / 2 - 32L * 1024 * 1024, 10L * 1024 * 1024 * 1024)
+                            while (true) {
+                                coroutineContext.ensureActive()
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                written += count
+                                require(written <= budget) { "Not enough storage to share this file." }
+                                output.write(buffer, 0, count)
+                            }
+                        }
+                    } ?: error("Could not open this file.")
+                    call("publishFile", mapOf("path" to JsonPrimitive(file.absolutePath)))
+                } finally { file.delete(); directory.delete() }
+                refresh()
+            }
+        }
+        mutable.update { it.copy(notice = "Added to shared library") }
     }
 
     fun enqueueFiles(context: Context, peerId: String, selected: List<Uri>) {

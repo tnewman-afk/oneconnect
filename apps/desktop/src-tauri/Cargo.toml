@@ -13,6 +13,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
+base64 = "0.22"
 arboard = { version = "3.6", default-features = false }
 if-addrs = "=0.14.0"
 oneconnect-daemon = { path = "../../../crates/daemon" }

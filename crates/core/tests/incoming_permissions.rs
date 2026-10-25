@@ -169,7 +169,8 @@ fn blocked_settings_survive_restart_reconnect_and_offline_updates() {
         PeerPermissions {
             receive_files: false,
             receive_text: false,
-            share_battery: false
+            share_battery: false,
+            ..Default::default()
         }
     );
     b.set_permission(&aid, "files", "allow").unwrap();
@@ -194,7 +195,8 @@ fn blocked_settings_survive_restart_reconnect_and_offline_updates() {
         PeerPermissions {
             receive_files: false,
             receive_text: false,
-            share_battery: false
+            share_battery: false,
+            ..Default::default()
         }
     );
     assert!(b.snapshot().pairing_requests.is_empty());
@@ -238,7 +240,7 @@ fn legacy_records_default_to_allow_and_invalid_updates_do_not_mutate() {
     assert_eq!(permissions(&a, &bid), PeerPermissions::default());
     for (permission, value) in [
         ("Files", "block"),
-        ("clipboard", "block"),
+        ("unknown", "block"),
         ("text", "deny"),
         ("files", "Allow"),
     ] {
@@ -256,7 +258,8 @@ fn legacy_records_default_to_allow_and_invalid_updates_do_not_mutate() {
         PeerPermissions {
             receive_files: false,
             receive_text: true,
-            share_battery: false
+            share_battery: false,
+            ..Default::default()
         }
     );
 }

@@ -79,6 +79,9 @@ enum FeaturePermission {
     Files,
     Text,
     Battery,
+    Clipboard,
+    Library,
+    Media,
 }
 
 #[derive(Deserialize, serde::Serialize)]
@@ -123,6 +126,30 @@ enum ServiceAction {
     CancelTransfer {
         #[serde(rename = "transferId")]
         transfer_id: String,
+    },
+    BrowseLibrary {
+        #[serde(rename = "peerId")]
+        peer_id: String,
+        offset: u32,
+    },
+    DownloadSharedFile {
+        #[serde(rename = "peerId")]
+        peer_id: String,
+        #[serde(rename = "itemId")]
+        item_id: String,
+    },
+    RemoveSharedFile {
+        #[serde(rename = "itemId")]
+        item_id: String,
+    },
+    MediaCommand {
+        #[serde(rename = "peerId")]
+        peer_id: String,
+        #[serde(rename = "sessionId")]
+        session_id: String,
+        command: String,
+        #[serde(rename = "positionMs")]
+        position_ms: u64,
     },
     RenameLocal {
         name: String,
@@ -322,6 +349,131 @@ async fn select_files(app: tauri::AppHandle, peer_id: String) -> Result<batch::E
 }
 
 #[tauri::command]
+async fn publish_library_files(app: tauri::AppHandle, photos: bool) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut dialog = app
+            .dialog()
+            .file()
+            .set_title("Add to shared library (up to 32 files)");
+        if photos {
+            dialog = dialog.add_filter(
+                "Photos",
+                &["jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "avif"],
+            );
+        }
+        let Some(files) = dialog.blocking_pick_files() else {
+            return Client::request(
+                &app.state::<ServiceState>().storage,
+                json!({"action":"snapshot"}),
+            )
+            .map_err(|e| e.to_string());
+        };
+        if files.len() > 32 {
+            return Err("Choose up to 32 files at a time".into());
+        }
+        for file in files {
+            let path = file
+                .into_path()
+                .map_err(|_| "Choose a file on this computer")?;
+            let response = Client::request(
+                &app.state::<ServiceState>().storage,
+                json!({"action":"publish_file","path":path}),
+            )
+            .map_err(|e| e.to_string())?;
+            if response["ok"] != true {
+                return Ok(response);
+            }
+        }
+        Client::request(
+            &app.state::<ServiceState>().storage,
+            json!({"action":"snapshot"}),
+        )
+        .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|_| "Could not add shared files".to_owned())?
+}
+
+#[tauri::command]
+async fn library_preview(
+    app: tauri::AppHandle,
+    item_id: Option<String>,
+    transfer_id: Option<String>,
+) -> Result<String, String> {
+    use base64::Engine as _;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<ServiceState>();
+        let snapshot = Client::request(&state.storage, json!({"action":"snapshot"}))
+            .map_err(|_| "Service unavailable")?;
+        let (root, path) = if let Some(id) = item_id {
+            let id = uuid::Uuid::parse_str(&id)
+                .map_err(|_| "Invalid file")?
+                .to_string();
+            let item = snapshot["snapshot"]["sharedItems"]
+                .as_array()
+                .and_then(|items| items.iter().find(|v| v["id"] == id))
+                .ok_or("Shared file unavailable")?;
+            let root = state.storage.with_extension("shared");
+            let path = root.join(format!(
+                "{id}-{}",
+                item["name"].as_str().ok_or("Invalid file")?
+            ));
+            (root, path)
+        } else if let Some(id) = transfer_id {
+            let item = snapshot["snapshot"]["transfers"]
+                .as_array()
+                .and_then(|items| {
+                    items.iter().find(|v| {
+                        v["id"] == id && v["direction"] == "receive" && v["status"] == "complete"
+                    })
+                })
+                .ok_or("Download the file first")?;
+            (
+                state.receive.clone(),
+                state
+                    .receive
+                    .join(item["fileName"].as_str().ok_or("Invalid file")?),
+            )
+        } else {
+            return Err("Choose a file".into());
+        };
+        let path = path.canonicalize().map_err(|_| "File unavailable")?;
+        if !path.starts_with(root.canonicalize().map_err(|_| "File unavailable")?) {
+            return Err("Invalid preview".into());
+        }
+        let mime = match path
+            .extension()
+            .and_then(|v| v.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "jpg" | "jpeg" => "image/jpeg",
+            "png" => "image/png",
+            "webp" => "image/webp",
+            "gif" => "image/gif",
+            _ => return Err("This photo format cannot be previewed".into()),
+        };
+        use std::io::Read;
+        let mut bytes = Vec::new();
+        std::fs::File::open(path)
+            .map_err(|_| "Could not open photo")?
+            .take(8 * 1024 * 1024 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| "Could not read photo")?;
+        if bytes.len() > 8 * 1024 * 1024 {
+            return Err("Preview is limited to photos under 8 MB".into());
+        }
+        Ok(format!(
+            "data:{mime};base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(bytes)
+        ))
+    })
+    .await
+    .map_err(|_| "Could not preview photo".to_owned())?
+}
+
+#[tauri::command]
 async fn batch_snapshot(app: tauri::AppHandle) -> Result<batch::Envelope, String> {
     tauri::async_runtime::spawn_blocking(move || app.state::<BatchState>().0.snapshot())
         .await
@@ -449,6 +601,8 @@ fn main() {
             service_action,
             select_files,
             batch_snapshot,
+            publish_library_files,
+            library_preview,
             cancel_batch,
             read_clipboard,
             write_clipboard
@@ -477,14 +631,12 @@ mod tests {
     }
 
     #[test]
-    fn permissions_allow_only_the_three_supported_feature_grants() {
-        let request =
-            json!({"action":"set_permission","peerId":"peer","permission":"files","value":"block"});
-        let parsed = serde_json::from_value::<ServiceAction>(request.clone()).unwrap();
-        assert_eq!(serde_json::to_value(parsed).unwrap(), request);
-        let battery = json!({"action":"set_permission","peerId":"peer","permission":"battery","value":"allow"});
-        let parsed = serde_json::from_value::<ServiceAction>(battery.clone()).unwrap();
-        assert_eq!(serde_json::to_value(parsed).unwrap(), battery);
+    fn permissions_allow_only_supported_feature_grants() {
+        for feature in ["files", "text", "battery", "clipboard", "library", "media"] {
+            let request = json!({"action":"set_permission","peerId":"peer","permission":feature,"value":"allow"});
+            let parsed = serde_json::from_value::<ServiceAction>(request.clone()).unwrap();
+            assert_eq!(serde_json::to_value(parsed).unwrap(), request);
+        }
         assert!(serde_json::from_value::<ServiceAction>(
             json!({"action":"set_battery","level":99,"charging":true})
         )

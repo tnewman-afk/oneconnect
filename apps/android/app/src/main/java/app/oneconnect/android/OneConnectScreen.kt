@@ -21,6 +21,15 @@ import androidx.compose.material.icons.automirrored.outlined.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,6 +61,14 @@ private enum class Screen(val title: String, val icon: ImageVector) {
     SETTINGS("Settings", Icons.Outlined.Tune),
 }
 
+private enum class DeviceTab(val title: String, val icon: ImageVector) {
+    OVERVIEW("Device", Icons.Outlined.Devices), FILES("Files", Icons.Outlined.Folder),
+    PHOTOS("Photos", Icons.Outlined.PhotoLibrary), MEDIA("Media", Icons.Outlined.PlayCircle),
+    ACTIVITY("Activity", Icons.Outlined.SwapVert),
+}
+private fun Snapshot.forPeer(id: String) = copy(transfers = transfers.filter { it.peerId == id }, messages = messages.filter { it.peerId == id })
+private fun SendQueueState.forPeer(id: String) = if (files.firstOrNull()?.peerId == id) this else SendQueueState()
+
 @Composable fun OneConnectScreen(
     state: AppState,
     dark: Boolean,
@@ -76,12 +93,24 @@ private enum class Screen(val title: String, val icon: ImageVector) {
     onSelectPairingRequest: (String) -> Unit = {},
     onDismissConnectionFlow: () -> Unit = {},
     onScanCode: (String) -> Unit = {},
+    onSendClipboard: (String, String) -> Unit = { _, _ -> },
+    onPublishFiles: (Boolean) -> Unit = {},
+    onPickPhotos: (String) -> Unit = {},
+    notificationOptions: NotificationOptions = NotificationOptions(),
+    onNotificationOptions: (NotificationOptions) -> Unit = {},
 ) {
-    var screen by remember { mutableStateOf(Screen.DEVICES) }
+    var screen by rememberSaveable { mutableStateOf(Screen.DEVICES) }
     var addDevice by remember { mutableStateOf(false) }
     var scanCode by remember { mutableStateOf(false) }
-    var selectedPeer by remember { mutableStateOf<Peer?>(null) }
+    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+    var deviceTab by rememberSaveable { mutableStateOf(DeviceTab.OVERVIEW) }
+    val selectedPeer = state.snapshot.peers.find { it.id == selectedId }
+    BackHandler(enabled = selectedId != null) { selectedId = null; screen = Screen.DEVICES }
+    LaunchedEffect(selectedId, state.snapshot.peers.map { it.id }) {
+        if (selectedId != null && selectedPeer == null) { selectedId = null; screen = Screen.DEVICES }
+    }
     var textPeer by remember { mutableStateOf<Peer?>(null) }
+    var clipboardDraft by remember { mutableStateOf(false) }
     var textDraft by remember { mutableStateOf("") }
     var rename by remember { mutableStateOf(false) }
     var unpair by remember { mutableStateOf<Peer?>(null) }
@@ -103,22 +132,28 @@ private enum class Screen(val title: String, val icon: ImageVector) {
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.background, tonalElevation = 0.dp) {
-                Screen.entries.forEach { item ->
-                    NavigationBarItem(
-                        selected = screen == item, onClick = { screen = item },
+                if (selectedPeer != null) DeviceTab.entries.forEach { item ->
+                    NavigationBarItem(selected = deviceTab == item && screen == Screen.DEVICES,
+                        onClick = { deviceTab = item; screen = Screen.DEVICES },
                         icon = { Icon(item.icon, item.title) }, label = { Text(item.title, fontSize = 11.sp) },
-                        colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = .14f)),
-                    )
+                        colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = .14f)))
+                } else Screen.entries.forEach { item ->
+                    NavigationBarItem(selected = screen == item, onClick = { screen = item },
+                        icon = { Icon(item.icon, item.title) }, label = { Text(item.title, fontSize = 11.sp) },
+                        colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = .14f)))
                 }
             }
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (selectedPeer != null) IconButton(onClick = { selectedId = null; screen = Screen.DEVICES }) {
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, "All devices")
+                }
                 Box(Modifier.size(36.dp).clip(RoundedCornerShape(11.dp)).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
                     Icon(Icons.Outlined.Link, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(24.dp))
                 }
-                Text("oneconnect", fontSize = 21.sp, fontWeight = FontWeight.Bold, letterSpacing = (-.6).sp, modifier = Modifier.padding(start = 10.dp).weight(1f))
+                Text(selectedPeer?.name ?: "oneconnect", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 21.sp, fontWeight = FontWeight.Bold, letterSpacing = (-.6).sp, modifier = Modifier.padding(start = 10.dp).weight(1f))
                 IconButton(onClick = { addDevice = true }, enabled = state.running && !state.busy && state.outgoingConnection == null) { Icon(Icons.Outlined.Add, "Add a device") }
             }
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary)
@@ -135,11 +170,22 @@ private enum class Screen(val title: String, val icon: ImageVector) {
                 transitionSpec = { if (motion) (fadeIn(tween(200)) + slideInHorizontally(tween(230)) { it / 14 }) togetherWith fadeOut(tween(120)) else EnterTransition.None togetherWith ExitTransition.None },
             ) { current ->
                 when (current) {
-                    Screen.DEVICES -> DevicesPage(snapshot, state.running, motion, { addDevice = true }, { selectedPeer = it }, onRunningChange,
-                        state.outgoingConnection, onSelectPairingRequest)
-                    Screen.TRANSFERS -> TransfersPage(snapshot, state.sendQueue, onCancelFileQueue, { receivedFile = it }) { onCommand("cancelTransfer", listOf("transferId" to it)) }
-                    Screen.INBOX -> InboxPage(snapshot, onCopy)
-                    Screen.SETTINGS -> SettingsPage(snapshot, state.running, dark, motion, { rename = true }, onRunningChange, onNotifications, onThemeChange, onMotionChange)
+                    Screen.DEVICES -> if (selectedPeer == null) DevicesPage(snapshot, state.running, motion, { addDevice = true },
+                        { selectedId = it.id; deviceTab = DeviceTab.OVERVIEW }, onRunningChange, state.outgoingConnection, onSelectPairingRequest)
+                    else when (deviceTab) {
+                        DeviceTab.OVERVIEW -> DeviceOverview(selectedPeer, state, motion, onCommand, onPickFile, onPickPhotos,
+                            { clipboard -> clipboardDraft = clipboard; textDraft = if (clipboard) onClipboard() else ""; textPeer = selectedPeer },
+                            { unpair = selectedPeer }, { screen = Screen.INBOX })
+                        DeviceTab.FILES, DeviceTab.PHOTOS -> LibraryPage(selectedPeer, state, deviceTab == DeviceTab.PHOTOS, onCommand, onPublishFiles)
+                        DeviceTab.MEDIA -> MediaPage(selectedPeer, state, onCommand)
+                        DeviceTab.ACTIVITY -> TransfersPage(snapshot.forPeer(selectedPeer.id), state.sendQueue.forPeer(selectedPeer.id), onCancelFileQueue,
+                            { receivedFile = it }, showSaved = false) { onCommand("cancelTransfer", listOf("transferId" to it)) }
+                    }
+                    Screen.TRANSFERS -> TransfersPage(selectedPeer?.let { snapshot.forPeer(it.id) } ?: snapshot,
+                        selectedPeer?.let { state.sendQueue.forPeer(it.id) } ?: state.sendQueue, onCancelFileQueue,
+                        { receivedFile = it }, showSaved = selectedPeer == null) { onCommand("cancelTransfer", listOf("transferId" to it)) }
+                    Screen.INBOX -> InboxPage(selectedPeer?.let { snapshot.forPeer(it.id) } ?: snapshot, onCopy)
+                    Screen.SETTINGS -> SettingsPage(snapshot, state.running, dark, motion, { rename = true }, onRunningChange, onNotifications, onThemeChange, onMotionChange, notificationOptions, onNotificationOptions)
                 }
             }
         }
@@ -205,54 +251,10 @@ private enum class Screen(val title: String, val icon: ImageVector) {
             text = { Text(if (paired) "You're ready to share files, text and links." else "${selected.peerName} is no longer waiting to pair.") },
             confirmButton = { TextButton(onClick = onDismissConnectionFlow) { Text(if (paired) "Done" else "Close") } })
     }
-    selectedPeer?.let { peer ->
-        val livePeer = snapshot.peers.find { it.id == peer.id } ?: peer
-        ModalBottomSheet(onDismissRequest = { selectedPeer = null }, containerColor = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text(livePeer.name, style = MaterialTheme.typography.headlineMedium)
-                Text(if (livePeer.paired) "${livePeer.platform.replaceFirstChar(Char::uppercase)} · ${if (livePeer.online) "Connected" else "Offline"}" else "Compare a code to connect securely", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (livePeer.paired && livePeer.online) {
-                    livePeer.visibleBattery()?.let { BatteryBadge(it, motion) }
-                        ?: Text("Battery unavailable", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                }
-                if (!livePeer.online || !livePeer.paired) {
-                    Button(onClick = { selectedPeer = null; onCommand("connect", listOf("address" to livePeer.address)) }, modifier = Modifier.fillMaxWidth(), enabled = state.running && !state.busy && livePeer.address.isNotBlank()) {
-                        Text(if (livePeer.paired) "Reconnect" else "Pair device")
-                    }
-                }
-                if (livePeer.paired && livePeer.online) {
-                    ActionTile(Icons.AutoMirrored.Outlined.Send, "Send files", if (state.sendQueue.active) "A file queue is already running" else "Choose photos or documents · up to 32", enabled = !state.sendQueue.active) { selectedPeer = null; onPickFile(livePeer.id) }
-                    ActionTile(Icons.Outlined.ContentPaste, "Send clipboard", "Share what's copied on this phone") { selectedPeer = null; textDraft = onClipboard(); textPeer = livePeer }
-                    ActionTile(Icons.AutoMirrored.Outlined.Chat, "Send text", "A note, a link, a little something") { selectedPeer = null; textDraft = ""; textPeer = livePeer }
-                }
-                if (livePeer.paired) {
-                    Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Allow from this device", style = MaterialTheme.typography.titleLarge)
-                        Text("Choose what ${livePeer.name} can send to this phone.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                    }
-                    DevicePermissionToggle("Files and photos", livePeer.permissions.receiveFiles, state.running && !state.busy, motion) { allow ->
-                        onCommand("setPermission", listOf("peerId" to livePeer.id, "permission" to "files", "value" to if (allow) "allow" else "block"))
-                    }
-                    DevicePermissionToggle("Text and links", livePeer.permissions.receiveText, state.running && !state.busy, motion) { allow ->
-                        onCommand("setPermission", listOf("peerId" to livePeer.id, "permission" to "text", "value" to if (allow) "allow" else "block"))
-                    }
-                    Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Share from this phone", style = MaterialTheme.typography.titleLarge)
-                        Text("Let ${livePeer.name} see this phone's charge level. Battery sharing starts off.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                    }
-                    DevicePermissionToggle("Share my battery", livePeer.permissions.shareBattery, state.running && !state.busy, motion,
-                        checkedDescription = "Sharing", uncheckedDescription = "Private") { allow ->
-                        onCommand("setPermission", listOf("peerId" to livePeer.id, "permission" to "battery", "value" to if (allow) "allow" else "block"))
-                    }
-                    TextButton(onClick = { selectedPeer = null; unpair = livePeer }, modifier = Modifier.fillMaxWidth()) { Text("Forget device", color = MaterialTheme.colorScheme.error) }
-                }
-            }
-        }
-    }
     textPeer?.let { peer ->
-        AlertDialog(onDismissRequest = { textPeer = null }, title = { Text("Send to ${peer.name}") },
+        AlertDialog(onDismissRequest = { textPeer = null }, title = { Text(if (clipboardDraft) "Set ${peer.name} clipboard" else "Send to ${peer.name}") },
             text = { OutlinedTextField(value = textDraft, onValueChange = { textDraft = it }, label = { Text("Text or link") }, modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 8) },
-            confirmButton = { Button(enabled = textDraft.isNotBlank(), onClick = { onSendText(peer.id, textDraft); textPeer = null }) { Text("Send") } },
+            confirmButton = { Button(enabled = textDraft.isNotBlank(), onClick = { if (clipboardDraft) onSendClipboard(peer.id, textDraft) else onSendText(peer.id, textDraft); textPeer = null }) { Text("Send") } },
             dismissButton = { TextButton(onClick = { textPeer = null }) { Text("Cancel") } },
         )
     }
@@ -298,9 +300,9 @@ private enum class Screen(val title: String, val icon: ImageVector) {
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
-            Text("ALL YOUR SCREENS, ONE PLACE", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, letterSpacing = 1.6.sp, fontWeight = FontWeight.Bold)
-            Text("Your devices.\nTogether.", style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(top = 12.dp))
-            Text("Less friction. More flow.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
+            Text("DEVICES", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, letterSpacing = 1.6.sp, fontWeight = FontWeight.Bold)
+            Text("Your devices", style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(top = 12.dp))
+            Text("Select a device to send files, use its clipboard or control media.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
         }
         item {
             Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
@@ -413,12 +415,12 @@ private enum class Screen(val title: String, val icon: ImageVector) {
     }
 }
 
-@Composable private fun TransfersPage(snapshot: Snapshot, queue: SendQueueState, onCancelQueue: () -> Unit, onReceivedFile: (Transfer) -> Unit, onCancel: (String) -> Unit) {
+@Composable private fun TransfersPage(snapshot: Snapshot, queue: SendQueueState, onCancelQueue: () -> Unit, onReceivedFile: (Transfer) -> Unit, showSaved: Boolean = true, onCancel: (String) -> Unit) {
     val completed = snapshot.transfers.filter { it.direction == "receive" && it.status == "complete" }.map { it.id }
     val saved by produceState<List<Transfer>>(emptyList(), snapshot.receiveDirectory, completed) {
         value = withContext(Dispatchers.IO) {
             val directory = java.io.File(snapshot.receiveDirectory)
-            if (!directory.isDirectory) emptyList() else runCatching {
+            if (!showSaved || !directory.isDirectory) emptyList() else runCatching {
                 val newest = java.util.PriorityQueue<java.io.File>(compareBy { it.lastModified() })
                 java.nio.file.Files.newDirectoryStream(directory.toPath()).use { files ->
                     files.forEach { path ->
@@ -435,7 +437,7 @@ private enum class Screen(val title: String, val icon: ImageVector) {
     val previousFiles = saved.filter { file -> snapshot.transfers.none { it.fileName == file.fileName && it.direction == "receive" && it.status == "complete" } }
     val queueTransfers = queue.files.mapNotNull { it.transferId }.toSet()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item { PageHeading("Transfers", "Big files. Small effort.") }
+        item { PageHeading("Transfers", "Sent and received files") }
         if (queue.files.isNotEmpty()) item {
             Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = .09f)) {
                 Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -452,7 +454,7 @@ private enum class Screen(val title: String, val icon: ImageVector) {
             val native = snapshot.transfers.find { it.id == file.transferId }
             QueuedFileCard(file, native) { native?.let { onCancel(it.id) } }
         }
-        if (snapshot.transfers.isEmpty() && saved.isEmpty() && queue.files.isEmpty()) item { EmptyCard(Icons.Outlined.SwapVert, "A clean slate", "Send files from a device card. Received files will appear here too.") }
+        if (snapshot.transfers.isEmpty() && saved.isEmpty() && queue.files.isEmpty()) item { EmptyCard(Icons.Outlined.SwapVert, "No transfers yet", "Send files from a device card. Received files will appear here too.") }
         items(snapshot.transfers.asReversed().filter { it.id !in queueTransfers }, key = { it.id }) { transfer ->
             Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
                 Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -510,7 +512,7 @@ private enum class Screen(val title: String, val icon: ImageVector) {
 
 @Composable private fun InboxPage(snapshot: Snapshot, onCopy: (String) -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item { PageHeading("Inbox", "Good things, passed along.") }
+        item { PageHeading("Inbox", "Text and links from your devices") }
         if (snapshot.messages.isEmpty()) item { EmptyCard(Icons.AutoMirrored.Outlined.Chat, "Nothing here yet", "Text, links and copied snippets from your devices land here.") }
         items(snapshot.messages.asReversed(), key = { it.id }) { message ->
             Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
@@ -524,7 +526,7 @@ private enum class Screen(val title: String, val icon: ImageVector) {
     }
 }
 
-@Composable private fun SettingsPage(snapshot: Snapshot, running: Boolean, dark: Boolean, motion: Boolean, onRename: () -> Unit, onRunningChange: (Boolean) -> Unit, onNotifications: () -> Unit, onThemeChange: (Boolean) -> Unit, onMotionChange: (Boolean) -> Unit) {
+@Composable private fun SettingsPage(snapshot: Snapshot, running: Boolean, dark: Boolean, motion: Boolean, onRename: () -> Unit, onRunningChange: (Boolean) -> Unit, onNotifications: () -> Unit, onThemeChange: (Boolean) -> Unit, onMotionChange: (Boolean) -> Unit, options: NotificationOptions, onOptions: (NotificationOptions) -> Unit) {
     val addresses by produceState<List<String>>(emptyList(), snapshot.localDevice.port) {
         while (true) {
             value = withContext(Dispatchers.IO) {
@@ -539,7 +541,7 @@ private enum class Screen(val title: String, val icon: ImageVector) {
         }
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item { PageHeading("Make it yours", "A few details. Your kind of flow.") }
+        item { PageHeading("Settings", "This phone and app preferences") }
         item { ActionTile(Icons.Outlined.Smartphone, snapshot.localDevice.name, "Change this phone's name", onClick = onRename) }
         item {
             Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
@@ -556,8 +558,19 @@ private enum class Screen(val title: String, val icon: ImageVector) {
             }
         }
         item { SwitchTile("Keep devices connected", "Show this phone to nearby devices", running, onRunningChange) }
-        item { SwitchTile("Dark appearance", "A softer glow after hours", dark, onThemeChange) }
-        item { SwitchTile("Animations", "Gentle motion throughout the app", motion, onMotionChange) }
+        item { SwitchTile("Dark appearance", "Use a dark background", dark, onThemeChange) }
+        item { SwitchTile("Animations", "Animate page and device changes", motion, onMotionChange) }
+        item { Text("Notifications and island", style = MaterialTheme.typography.titleLarge) }
+        item { SwitchTile("Media controls", "Show a PC's player in Android media controls", options.media) { onOptions(options.copy(media = it)) } }
+        item { SwitchTile("Transfer progress", "Show sending and receiving progress with a cancel action", options.transfers) { onOptions(options.copy(transfers = it)) } }
+        item { SwitchTile("Live updates", "Request a status chip for active transfers on supported phones", options.liveUpdates) { onOptions(options.copy(liveUpdates = it)) } }
+        item { SwitchTile("Xiaomi HyperIsland", "Use Xiaomi's island format when the phone allows it", options.xiaomiIsland) { onOptions(options.copy(xiaomiIsland = it)) } }
+        item { SwitchTile("Show titles and file names", "Include details in media and transfer notifications", options.showDetails) { onOptions(options.copy(showDetails = it)) } }
+        item { Text("Media notification device", style = MaterialTheme.typography.titleMedium) }
+        item { FilterChip(selected = options.mediaPeerId.isBlank(), onClick = { onOptions(options.copy(mediaPeerId = "")) }, label = { Text("Automatic") }) }
+        items(snapshot.peers.filter { it.paired }, key = { "media-choice-${it.id}" }) { peer ->
+            FilterChip(selected = options.mediaPeerId == peer.id, onClick = { onOptions(options.copy(mediaPeerId = peer.id)) }, label = { Text(peer.name) })
+        }
         item { ActionTile(Icons.Outlined.NotificationsNone, "Connection alerts", "Allow pairing and received item alerts", onClick = onNotifications) }
         item {
             Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
@@ -582,14 +595,14 @@ private enum class Screen(val title: String, val icon: ImageVector) {
     }
 }
 
-@Composable private fun PageHeading(title: String, subtitle: String) {
+@Composable internal fun PageHeading(title: String, subtitle: String) {
     Column(Modifier.padding(top = 4.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(title, style = MaterialTheme.typography.headlineMedium)
         Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
-@Composable private fun EmptyCard(icon: ImageVector, title: String, description: String) {
+@Composable internal fun EmptyCard(icon: ImageVector, title: String, description: String) {
     Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
@@ -668,4 +681,58 @@ private enum class Screen(val title: String, val icon: ImageVector) {
         confirmButton = { Button(enabled = address.isNotBlank(), onClick = { runCatching { requireManualAddress(address) }.onSuccess(onConnect).onFailure { error = it.message } }) { Text("Connect") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+@Composable private fun DeviceOverview(peer: Peer, state: AppState, motion: Boolean,
+    onCommand: (String, List<Pair<String, String>>) -> Unit, onPickFile: (String) -> Unit, onPickPhotos: (String) -> Unit,
+    onText: (Boolean) -> Unit, onForget: () -> Unit, onInbox: () -> Unit) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text(peer.name, style = MaterialTheme.typography.headlineMedium)
+                Text(if (peer.paired) "${peer.platform.replaceFirstChar(Char::uppercase)} · ${if (peer.online) "Connected" else "Offline"}" else "Compare a code to connect securely", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (peer.paired && peer.online) {
+                    peer.visibleBattery()?.let { BatteryBadge(it, motion) }
+                        ?: Text("Battery unavailable", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
+                if (!peer.online || !peer.paired) {
+                    Button(onClick = { onCommand("connect", listOf("address" to peer.address)) }, modifier = Modifier.fillMaxWidth(), enabled = state.running && !state.busy && peer.address.isNotBlank()) {
+                        Text(if (peer.paired) "Reconnect" else "Pair device")
+                    }
+                }
+                if (peer.paired && peer.online) {
+                    ActionTile(Icons.AutoMirrored.Outlined.Send, "Send files", if (state.sendQueue.active) "A file queue is already running" else "Choose photos or documents · up to 32", enabled = !state.sendQueue.active) { onPickFile(peer.id) }
+                    ActionTile(Icons.Outlined.ContentPaste, "Send clipboard", "Replace the other device's clipboard") { onText(true) }
+                    ActionTile(Icons.Outlined.PhotoLibrary, "Send photos", "Choose photos from this phone", enabled = !state.sendQueue.active) { onPickPhotos(peer.id) }
+                    ActionTile(Icons.AutoMirrored.Outlined.Chat, "Send text", "Write a message or paste a link") { onText(false) }
+                }
+                if (peer.paired) {
+                    ActionTile(Icons.AutoMirrored.Outlined.Chat, "Received text", "Messages from this device", onClick = onInbox)
+                    DevicePermissionToggle("Synced clipboard", peer.permissions.syncClipboard, state.running && !state.busy, motion) { allow ->
+                        onCommand("setPermission", listOf("peerId" to peer.id, "permission" to "clipboard", "value" to if (allow) "allow" else "block"))
+                    }
+                    Text("Enable on both devices. Copies from this phone sync while OneConnect is open.", style = MaterialTheme.typography.bodySmall)
+                    DevicePermissionToggle("Share my library", peer.permissions.shareLibrary, state.running && !state.busy, motion) { allow ->
+                        onCommand("setPermission", listOf("peerId" to peer.id, "permission" to "library", "value" to if (allow) "allow" else "block"))
+                    }
+                    Text("This device can browse and download the files you add in Files or Photos.", style = MaterialTheme.typography.bodySmall)
+                    Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Allow from this device", style = MaterialTheme.typography.titleLarge)
+                        Text("Choose what ${peer.name} can send to this phone.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    DevicePermissionToggle("Files and photos", peer.permissions.receiveFiles, state.running && !state.busy, motion) { allow ->
+                        onCommand("setPermission", listOf("peerId" to peer.id, "permission" to "files", "value" to if (allow) "allow" else "block"))
+                    }
+                    DevicePermissionToggle("Text and links", peer.permissions.receiveText, state.running && !state.busy, motion) { allow ->
+                        onCommand("setPermission", listOf("peerId" to peer.id, "permission" to "text", "value" to if (allow) "allow" else "block"))
+                    }
+                    Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Share from this phone", style = MaterialTheme.typography.titleLarge)
+                        Text("Let ${peer.name} see this phone's charge level. Battery sharing starts off.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    DevicePermissionToggle("Share my battery", peer.permissions.shareBattery, state.running && !state.busy, motion,
+                        checkedDescription = "Sharing", uncheckedDescription = "Private") { allow ->
+                        onCommand("setPermission", listOf("peerId" to peer.id, "permission" to "battery", "value" to if (allow) "allow" else "block"))
+                    }
+                    TextButton(onClick = { onForget() }, modifier = Modifier.fillMaxWidth()) { Text("Forget device", color = MaterialTheme.colorScheme.error) }
+                }
+            }
 }

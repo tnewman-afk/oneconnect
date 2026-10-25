@@ -1,6 +1,18 @@
 # Validation record
 
-Development began 11 October 2026; verification continued through 24 October. This record distinguishes implemented checks from pending hardware/CI evidence. Exact final results are updated after builds finish.
+Development began 11 October 2026; verification continued through 25 October. This record distinguishes implemented checks from pending hardware/CI evidence. Exact final results are updated after builds finish.
+
+## Device tools and Xiaomi checks, 25 October
+
+Local working-tree checks pass strict workspace Clippy, formatting, 85 shared-engine/service/JNI tests, 18 Windows native tests, 65 desktop React tests, 41 Android JVM tests, Android APK/test APK builds and lint (zero errors, 20 warnings). The shared-engine suite includes library consent/downloads, repeated imports and restart persistence, development-layout migration, clipboard grants at both ends, media command validation and fresh grants after forgetting/re-pairing. The Windows native suite covers all six supported permission names and rejects arbitrary file paths from the webview.
+
+The connected Xiaomi 17 (model 2509FPN0BC) reports Android 17/API 37 and HyperOS OS4.0. Its existing app data and original trusted computer were preserved. Two new Compose instrumentation tests pass on the phone: device navigation/manual clipboard routing and exact-player media/seek controls. The inherited Espresso 3.5.0 dependency failed before UI execution because Android 17 removed the reflected InputManager.getInstance method; pinning stable Espresso 3.7.0 fixes that test-runner failure.
+
+An isolated desktop identity paired with the phone after comparing both verification codes. The real Android UI browsed and downloaded a published text file. A generated photo and 128 MiB file completed from PC to phone with matching SHA-256 hashes; a generated phone screenshot completed in the reverse direction with a matching hash. A generated silent Windows MediaPlayer fixture published a title and artist through the Windows system session. Android displayed them and its in-app pause and 15-second seek reached that player. The Android system MediaSession also paused and resumed the Windows player through its transport controls. HyperOS rendered the standard remote-media card, and notification diagnostics recognized the client island payload as focusType=PARAMS.
+
+Island placement itself is not verified. No Xiaomi app ID or scenario approval was supplied; those remain requirements for an approved HyperIsland rollout. Linux playerctl/MPRIS playback, full-gallery indexing, third-party island app layouts, physical clipboard automation in both directions, and physical transfer-cancel/live-update promotion remain unverified. Photo previews use downloaded originals rather than remote thumbnail streaming. The final debug APK was installed over the existing app. Its arm64 and x86_64 JNI bytes match the new engine outputs and both retain 16 KiB LOAD alignment. The [local receipt](benchmarks/android-device-tools-local.json) records the package hash and exact scope. The test pairing, forwarded USB ports, generated phone files and test processes were removed after checking results; generated evidence is kept locally under `.artifacts/device-tools/`.
+
+The actual installed PC app and service were then updated to the matching optimized protocol-v4 build. The original Windows and Xiaomi identities and trust were retained. The PC service reports the original phone paired and online, and the real Android device page shows the original PC connected over Tailscale without USB forwarding. The installed app and service hashes match the release outputs; the normal PC shortcut opens the updated app. PC media control is enabled for this trusted phone. Clipboard sync and library sharing remain opt-in. An older installed service was the cause of the original offline state.
 
 ## QR enrollment — 24 October
 

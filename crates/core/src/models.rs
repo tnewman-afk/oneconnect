@@ -68,6 +68,9 @@ pub struct PeerPermissions {
     pub receive_files: bool,
     pub receive_text: bool,
     pub share_battery: bool,
+    pub sync_clipboard: bool,
+    pub share_library: bool,
+    pub share_media: bool,
 }
 impl Default for PeerPermissions {
     fn default() -> Self {
@@ -75,6 +78,9 @@ impl Default for PeerPermissions {
             receive_files: true,
             receive_text: true,
             share_battery: false,
+            sync_clipboard: false,
+            share_library: false,
+            share_media: false,
         }
     }
 }
@@ -141,4 +147,58 @@ pub struct Snapshot {
     pub receive_directory: String,
     #[serde(default)]
     pub local_battery: Option<BatteryStatus>,
+    #[serde(default)]
+    pub shared_items: Vec<SharedItem>,
+    #[serde(default)]
+    pub libraries: Vec<RemoteLibrary>,
+    #[serde(default)]
+    pub media: Vec<RemoteMedia>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MediaStatus {
+    pub session_id: String,
+    pub title: String,
+    pub artist: String,
+    pub playing: bool,
+    pub position_ms: u64,
+    pub duration_ms: u64,
+    pub actions: Vec<String>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteMedia {
+    pub peer_id: String,
+    pub status: MediaStatus,
+    pub updated_at: u64,
+    pub error: Option<String>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MediaCommand {
+    pub peer_id: String,
+    pub session_id: String,
+    pub action: String,
+    pub position_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SharedItem {
+    pub id: String,
+    pub name: String,
+    pub size: u64,
+    pub photo: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteLibrary {
+    pub peer_id: String,
+    pub request_id: String,
+    pub items: Vec<SharedItem>,
+    pub next_offset: Option<u32>,
+    pub loading: bool,
+    pub error: Option<String>,
 }

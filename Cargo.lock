@@ -2371,6 +2371,7 @@ name = "oneconnect-daemon"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "arboard",
  "fs2",
  "hex",
  "libc",
@@ -2379,6 +2380,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "tokio",
+ "windows",
  "windows-sys 0.61.2",
 ]
 
@@ -2387,6 +2389,7 @@ name = "oneconnect-desktop"
 version = "0.1.0"
 dependencies = [
  "arboard",
+ "base64 0.22.1",
  "if-addrs",
  "libc",
  "oneconnect-daemon",

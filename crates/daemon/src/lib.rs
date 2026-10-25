@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Same-user IPC for the desktop background process. No TCP control endpoint.
 pub mod battery;
+pub mod clipboard;
+pub mod media;
 use anyhow::{ensure, Context, Result};
 use oneconnect_core::Engine;
 use serde_json::{json, Value};
@@ -23,7 +25,7 @@ pub struct DaemonLock {
 impl DaemonLock {
     pub fn acquire(storage_dir: &Path) -> Result<Self> {
         use fs2::FileExt;
-        oneconnect_core::security::secure_directory(storage_dir)?;
+        Engine::prepare_storage(storage_dir)?;
         let file = std::fs::OpenOptions::new()
             .read(true)
             .write(true)
@@ -161,6 +163,24 @@ pub fn dispatch(engine: &Arc<Engine>, request: Value) -> Value {
                     field(&request, "kind")?,
                 )?))
             }
+            "media_command" => engine.send_media_command(
+                field(&request, "peerId")?,
+                field(&request, "sessionId")?,
+                field(&request, "command")?,
+                request["positionMs"].as_u64().unwrap_or(0),
+            )?,
+            "publish_file" => {
+                return Ok(Some(
+                    engine.add_shared_file(Path::new(field(&request, "path")?))?,
+                ))
+            }
+            "remove_shared_file" => engine.remove_shared_file(field(&request, "itemId")?)?,
+            "browse_library" => engine.browse_library(
+                field(&request, "peerId")?,
+                request["offset"].as_u64().unwrap_or(0).try_into()?,
+            )?,
+            "download_shared_file" => engine
+                .download_shared_file(field(&request, "peerId")?, field(&request, "itemId")?)?,
             "send_file" => {
                 return Ok(Some(engine.send_file(
                     field(&request, "peerId")?,

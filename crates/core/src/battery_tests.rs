@@ -47,11 +47,16 @@ fn fixture() -> (State, Arc<Session>) {
                 discovery_running: false,
                 receive_directory: String::new(),
                 local_battery: Some(status(67, false)),
+                shared_items: vec![],
+                libraries: vec![],
+                media: vec![],
             },
             trusted: BTreeMap::from([("peer".into(), peer)]),
             sessions: HashMap::from([("peer".into(), session.clone())]),
             battery_received: HashMap::new(),
             local_battery_received: Some(Instant::now()),
+            local_media: None,
+            media_commands: vec![],
         },
         session,
     )
@@ -576,8 +581,8 @@ fn disconnect_unpair_and_stop_clear_runtime_battery() {
 }
 
 #[test]
-fn battery_wire_schema_has_no_remote_timestamp_and_protocol_is_version_three() {
-    assert_eq!(protocol::VERSION, 3);
+fn battery_wire_schema_has_no_remote_timestamp_and_protocol_is_version_four() {
+    assert_eq!(protocol::VERSION, 4);
     let frame = Control::Battery {
         status: Some(status(0, true)),
     };

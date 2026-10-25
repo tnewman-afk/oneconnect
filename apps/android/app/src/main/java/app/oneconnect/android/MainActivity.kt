@@ -19,6 +19,9 @@ import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -66,6 +69,10 @@ class MainActivity : ComponentActivity() {
         fileRecipient = null
     }
 
+    private val libraryPicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { files ->
+        if (files.isNotEmpty()) lifecycleScope.launch { ConnectionRepository.publishFiles(this@MainActivity, files) }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -74,10 +81,27 @@ class MainActivity : ComponentActivity() {
             File(value).canonicalFile.takeIf { it.parentFile == File(filesDir, "received").canonicalFile && it.isFile }
         }
         readShare(intent)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (true) {
+                    if (hasWindowFocus()) {
+                        val snapshot = ConnectionRepository.state.value.snapshot
+                        ClipboardSync.receive(this@MainActivity, snapshot)
+                        if (snapshot.peers.any { it.paired && it.online && it.permissions.syncClipboard }) {
+                            val clipboard = getSystemService(ClipboardManager::class.java)
+                            val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString().orEmpty()
+                            ClipboardSync.changed(text, snapshot.peers).forEach { peer -> ConnectionRepository.sendText(peer, text, "clipboardSync") }
+                        } else ClipboardSync.changed("", emptyList())
+                    }
+                    delay(1000)
+                }
+            }
+        }
         setContent {
             val state by ConnectionRepository.state.collectAsStateWithLifecycle()
             val prefs = remember { getSharedPreferences("oneconnect", Context.MODE_PRIVATE) }
             var dark by remember { mutableStateOf(prefs.getBoolean("dark_theme", true)) }
+            var notificationOptions by remember { mutableStateOf(NotificationOptions.load(this@MainActivity)) }
             var motion by remember { mutableStateOf(prefs.getBoolean("motion", true)) }
             SideEffect {
                 WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -90,6 +114,11 @@ class MainActivity : ComponentActivity() {
                     state = state.copy(busy = state.busy || exporting), dark = dark, motion = motion, pendingShare = pendingShare,
                     onCommand = { action, fields -> lifecycleScope.launch { ConnectionRepository.command(action, *fields.toTypedArray()) } },
                     onSendText = { peer, text -> lifecycleScope.launch { ConnectionRepository.sendText(peer, text) } },
+                    notificationOptions = notificationOptions,
+                    onNotificationOptions = { notificationOptions = it; it.save(this@MainActivity) },
+                    onSendClipboard = { peer, text -> lifecycleScope.launch { ConnectionRepository.sendText(peer, text, "clipboard") } },
+                    onPublishFiles = { photos -> libraryPicker.launch(arrayOf(if (photos) "image/*" else "*/*")) },
+                    onPickPhotos = { peer -> fileRecipient = peer; filePicker.launch(arrayOf("image/*")) },
                     onPickFile = { peer -> fileRecipient = peer; filePicker.launch(arrayOf("*/*")) },
                     onClipboard = {
                         val clipboard = getSystemService(ClipboardManager::class.java)

@@ -42,3 +42,11 @@ export async function connectionAddresses(): Promise<string[]> {
   if (!nativeAvailable) throw new Error('Network addresses are available in the desktop app.');
   return invoke<string[]>('connection_addresses');
 }
+
+export async function publishLibraryFiles(photos: boolean): Promise<ServiceResponse> {
+  if (!nativeAvailable) throw new Error('Open the desktop app to share a library.');
+  return invoke<ServiceResponse>('publish_library_files', { photos });
+}
+export async function libraryPreview(itemId?: string, transferId?: string): Promise<string> {
+  return invoke<string>('library_preview', { itemId: itemId ?? null, transferId: transferId ?? null });
+}

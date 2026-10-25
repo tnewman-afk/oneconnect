@@ -4,7 +4,7 @@ use anyhow::{bail, ensure, Result};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
-pub const VERSION: u16 = 3;
+pub const VERSION: u16 = 4;
 pub const CHUNK_SIZE: usize = 64 * 1024;
 pub const MAX_FRAME: usize = CHUNK_SIZE + 17;
 pub const MAX_FILE_SIZE: u64 = 10 * 1024 * 1024 * 1024;
@@ -41,6 +41,35 @@ pub(crate) enum Control {
     },
     Battery {
         status: Option<BatteryStatus>,
+    },
+    LibraryList {
+        id: String,
+        offset: u32,
+    },
+    LibraryPage {
+        id: String,
+        items: Vec<crate::SharedItem>,
+        next_offset: Option<u32>,
+        error: Option<String>,
+    },
+    LibraryDownload {
+        id: String,
+        item_id: String,
+    },
+    LibraryResult {
+        id: String,
+        error: Option<String>,
+    },
+    Media {
+        status: Option<crate::MediaStatus>,
+    },
+    MediaCommand {
+        session_id: String,
+        action: String,
+        position_ms: u64,
+    },
+    MediaResult {
+        error: Option<String>,
     },
     FileOffer {
         id: String,

@@ -1,4 +1,4 @@
-export interface PeerPermissions { receiveFiles: boolean; receiveText: boolean; shareBattery?: boolean }
+export interface PeerPermissions { receiveFiles: boolean; receiveText: boolean; shareBattery?: boolean; syncClipboard?: boolean; shareLibrary?: boolean; shareMedia?: boolean }
 export interface LocalBattery { level: number; charging: boolean }
 export interface PeerBattery extends LocalBattery { updatedAt: number }
 export interface Peer {
@@ -36,6 +36,10 @@ export interface Message {
   kind: string;
   receivedAt: number;
 }
+export interface SharedItem { id: string; name: string; size: number; photo: boolean }
+export interface RemoteLibrary { peerId: string; requestId: string; items: SharedItem[]; nextOffset?: number | null; loading: boolean; error?: string | null }
+export interface MediaStatus { sessionId: string; title: string; artist: string; playing: boolean; positionMs: number; durationMs: number; actions: string[] }
+export interface RemoteMedia { peerId: string; status: MediaStatus; updatedAt: number; error?: string | null }
 export interface Snapshot {
   invitationMatch?: { invitationId: string; peerId: string; sessionId: string; active: boolean } | null;
   localDevice: { id: string; name: string; platform: string; port: number };
@@ -46,6 +50,9 @@ export interface Snapshot {
   discoveryRunning: boolean;
   receiveDirectory: string;
   localBattery?: LocalBattery | null;
+  sharedItems?: SharedItem[];
+  libraries?: RemoteLibrary[];
+  media?: RemoteMedia[];
 }
 export interface PairingCode { id: string; modules: string[]; expiresInSeconds: number }
 export interface ConnectReceipt { peerId: string; sessionId: string; pairingRequestId: string | null; paired: boolean }
@@ -74,9 +81,13 @@ export type Action =
   | { action: 'connect'; address: string }
   | { action: 'approve_pairing' | 'reject_pairing'; requestId: string }
   | { action: 'unpair'; peerId: string }
-  | { action: 'set_permission'; peerId: string; permission: 'files' | 'text' | 'battery'; value: 'allow' | 'block' }
-  | { action: 'send_text'; peerId: string; text: string; kind: 'text' | 'clipboard' | 'link' }
+  | { action: 'set_permission'; peerId: string; permission: 'files' | 'text' | 'battery' | 'clipboard' | 'library' | 'media'; value: 'allow' | 'block' }
+  | { action: 'send_text'; peerId: string; text: string; kind: 'text' | 'clipboard' | 'clipboardSync' | 'link' }
   | { action: 'cancel_transfer'; transferId: string }
+  | { action: 'browse_library'; peerId: string; offset: number }
+  | { action: 'download_shared_file'; peerId: string; itemId: string }
+  | { action: 'remove_shared_file'; itemId: string }
+  | { action: 'media_command'; peerId: string; sessionId: string; command: string; positionMs: number }
   | { action: 'rename_local'; name: string };
 
 export const MAX_SHARED_TEXT_BYTES = 32_768;

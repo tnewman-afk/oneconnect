@@ -1,0 +1,49 @@
+{
+  "date": "2026-10-25",
+  "sourceHead": "251acd26acaf7ae8ababd7e739ae2061e642fc97",
+  "sourceState": "local working tree; changes not committed",
+  "device": {
+    "model": "2509FPN0BC",
+    "androidApi": 37,
+    "hyperos": "OS4.0"
+  },
+  "checks": {
+    "rustWorkspaceNonDesktop": 85,
+    "windowsNative": 18,
+    "desktopReact": 65,
+    "androidJvm": 41,
+    "physicalCompose": 2,
+    "androidLintErrors": 0,
+    "androidLintWarnings": 20
+  },
+  "physical": {
+    "androidMediaSessionPause": true,
+    "androidMediaSessionPlay": true,
+    "pcToPhonePhotoSha256": true,
+    "pcToPhone128MiBSha256": true,
+    "phoneToPcScreenshotSha256": true,
+    "libraryTextDownload": true,
+    "composeDeviceTests": 2
+  },
+  "limits": [
+    "Xiaomi island placement not verified; app/scenario approval not supplied",
+    "Linux media provider not tested on hardware",
+    "Whole-gallery access and folder trees are not implemented",
+    "Physical clipboard sync, transfer cancel and live update promotion remain unverified"
+  ],
+  "apk": {
+    "path": "apps/android/app/build/outputs/apk/debug/app-debug.apk",
+    "bytes": 99720677,
+    "sha256": "4e80ebf2ae9b99cdea737a0139e901ff5fc1c0b04db454558b0b1244d7d4365e"
+  },
+  "installedPair": {
+    "originalIdentitiesPreserved": true,
+    "pcReportsPhonePairedOnline": true,
+    "phoneUiReportsPcConnected": true,
+    "network": "Tailscale, without USB forwarding",
+    "protocol": 4,
+    "mediaControlEnabled": true,
+    "installedWindowsAppSha256": "8dafea610a4fb1c700b82a73ed8cb98d944de52c6732254939a1f1fc6d674558",
+    "installedWindowsServiceSha256": "c4b7a60514fc4646ae45b0b87576b2eec457b1cca9d781493c0a11a8ccdae45c"
+  }
+}

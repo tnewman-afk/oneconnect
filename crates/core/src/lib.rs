@@ -5,6 +5,8 @@ mod battery_tests;
 #[cfg(test)]
 mod connect_tests;
 mod invitation;
+mod library;
+mod media;
 mod models;
 pub use invitation::PairingInvitation;
 #[cfg(test)]
@@ -212,6 +214,8 @@ struct State {
     sessions: HashMap<String, Arc<Session>>,
     battery_received: HashMap<String, Instant>,
     local_battery_received: Option<Instant>,
+    local_media: Option<MediaStatus>,
+    media_commands: Vec<MediaCommand>,
 }
 pub struct Engine {
     config: EngineConfig,
@@ -224,7 +228,14 @@ pub struct Engine {
 }
 
 impl Engine {
+    /// Validate identity storage and migrate the earlier development library layout.
+    /// Daemon locks call this before opening files in the identity directory.
+    pub fn prepare_storage(path: &Path) -> Result<()> {
+        library::migrate_legacy(path)?;
+        security::secure_directory(path)
+    }
     pub fn start(config: EngineConfig) -> Result<Arc<Self>> {
+        Self::prepare_storage(&config.storage_dir)?;
         let identity = Identity::load(&config.storage_dir)?;
         Self::start_identity(config, identity)
     }
@@ -235,7 +246,7 @@ impl Engine {
         certificate_der: Vec<u8>,
         private_key_pkcs8: Vec<u8>,
     ) -> Result<Arc<Self>> {
-        security::secure_directory(&config.storage_dir)?;
+        Self::prepare_storage(&config.storage_dir)?;
         Self::start_identity(
             config,
             Identity::from_material(certificate_der, private_key_pkcs8)?,
@@ -303,6 +314,9 @@ impl Engine {
             discovery_running: false,
             receive_directory: config.receive_dir.display().to_string(),
             local_battery: None,
+            shared_items: vec![],
+            libraries: vec![],
+            media: vec![],
         };
         let engine = Arc::new(Self {
             config,
@@ -314,12 +328,15 @@ impl Engine {
                 sessions: HashMap::new(),
                 battery_received: HashMap::new(),
                 local_battery_received: None,
+                local_media: None,
+                media_commands: vec![],
             }),
             runtime,
             tasks: Mutex::new(vec![]),
             stopped: AtomicBool::new(false),
             mdns: Mutex::new(None),
         });
+        lock(&engine.state).snapshot.shared_items = engine.read_shared_items()?;
         let acceptor = TlsAcceptor::from(engine.identity.server()?);
         let weak = Arc::downgrade(&engine);
         let handle = engine.runtime.spawn(async move {
@@ -360,6 +377,10 @@ impl Engine {
     pub fn snapshot(&self) -> Snapshot {
         let mut state = lock(&self.state);
         Self::expire_batteries(&mut state, Instant::now());
+        state
+            .snapshot
+            .media
+            .retain(|m| now().saturating_sub(m.updated_at) <= 10);
         state.snapshot.clone()
     }
     /// Update this device's battery reading. Publishing is opt-in for each
@@ -693,6 +714,9 @@ impl Engine {
                 p.paired = false;
                 p.battery = None;
                 p.permissions.share_battery = false;
+                p.permissions.sync_clipboard = false;
+                p.permissions.share_library = false;
+                p.permissions.share_media = false;
             }
             s.battery_received.remove(peer);
             (session, self.save_trust(&s))
@@ -710,8 +734,8 @@ impl Engine {
     /// active transfers unchanged; callers receive an error and may retry.
     pub fn set_permission(&self, peer: &str, permission: &str, value: &str) -> Result<()> {
         ensure!(
-            ["files", "text", "battery"].contains(&permission),
-            "Permission must be files, text or battery"
+            ["files", "text", "battery", "clipboard", "library", "media"].contains(&permission),
+            "Unknown sharing permission"
         );
         let allowed = match value {
             "allow" => true,
@@ -729,6 +753,9 @@ impl Engine {
                 "files" => paired.permissions.receive_files = allowed,
                 "text" => paired.permissions.receive_text = allowed,
                 "battery" => paired.permissions.share_battery = allowed,
+                "clipboard" => paired.permissions.sync_clipboard = allowed,
+                "library" => paired.permissions.share_library = allowed,
+                "media" => paired.permissions.share_media = allowed,
                 _ => unreachable!(),
             }
             let permissions = paired.permissions.clone();
@@ -754,6 +781,11 @@ impl Engine {
             (state.sessions.get(peer).cloned(), cancelled)
         };
         if let Some(session) = session {
+            if permission == "media" && !allowed {
+                let _ = session
+                    .tx
+                    .try_send(Frame::Control(Control::Media { status: None }));
+            }
             if permission == "battery" {
                 session.battery_changed.notify_one();
             }
@@ -809,10 +841,19 @@ impl Engine {
             "Text must contain 1–32768 bytes"
         );
         ensure!(
-            ["text", "clipboard", "link"].contains(&kind),
+            ["text", "clipboard", "clipboardSync", "link"].contains(&kind),
             "Unsupported message kind"
         );
         let s = self.authorized_session(peer)?;
+        if kind == "clipboardSync" {
+            ensure!(
+                lock(&self.state)
+                    .trusted
+                    .get(peer)
+                    .is_some_and(|p| p.permissions.sync_clipboard),
+                "Enable synced clipboard for this device first"
+            );
+        }
         let id = uuid::Uuid::new_v4().to_string();
         let control = Control::Text {
             id: id.clone(),
@@ -828,6 +869,15 @@ impl Engine {
         Ok(id)
     }
     pub fn send_file(self: &Arc<Self>, peer: &str, path: &Path) -> Result<String> {
+        self.send_file_kind(peer, path, false, None)
+    }
+    fn send_file_kind(
+        self: &Arc<Self>,
+        peer: &str,
+        path: &Path,
+        library: bool,
+        shared_name: Option<&str>,
+    ) -> Result<String> {
         let session = self.authorized_session(peer)?;
         let metadata = std::fs::metadata(path).context("Read selected file")?;
         ensure!(metadata.is_file(), "Select a regular file");
@@ -835,9 +885,8 @@ impl Engine {
             metadata.len() <= protocol::MAX_FILE_SIZE,
             "File exceeds the 10 GiB transfer limit"
         );
-        let name = path
-            .file_name()
-            .and_then(|n| n.to_str())
+        let name = shared_name
+            .or_else(|| path.file_name().and_then(|n| n.to_str()))
             .context("File name must be valid Unicode")?
             .to_string();
         protocol::validate_file_name(&name)?;
@@ -859,7 +908,7 @@ impl Engine {
         let task = self.runtime.spawn(async move {
             let sender = session.tx.clone();
             if let Err(err) = e
-                .send_file_async(&peer, session, id, &path, &name, metadata.len())
+                .send_file_async(&peer, session, id, &path, (&name, metadata.len()), library)
                 .await
             {
                 if e.transfer_status(&id.to_string()) != "failed" {
@@ -914,6 +963,10 @@ impl Engine {
         state.sessions.clear();
         state.invitation = None;
         state.snapshot.invitation_match = None;
+        state.snapshot.media.clear();
+        state.media_commands.clear();
+        state.local_media = None;
+        state.snapshot.libraries.clear();
         state.snapshot.discovery_running = false;
         state.snapshot.pairing_requests.clear();
         state.snapshot.local_battery = None;
@@ -1133,6 +1186,9 @@ impl Engine {
                 p.online = false;
                 p.battery = None;
             }
+            s.media_commands.retain(|c| c.peer_id != peer);
+            s.snapshot.media.retain(|m| m.peer_id != peer);
+            s.snapshot.libraries.retain(|m| m.peer_id != peer);
             s.battery_received.remove(&peer);
             for t in &mut s.snapshot.transfers {
                 if t.peer_id == peer
@@ -1333,6 +1389,9 @@ impl Engine {
             // old battery opt-in after either side forgets trust is unsafe.
             if !(trusted && paired) {
                 permissions.share_battery = false;
+                permissions.sync_clipboard = false;
+                permissions.share_library = false;
+                permissions.share_media = false;
             }
             let peer = Peer {
                 id: peer_id.clone(),
@@ -1424,7 +1483,26 @@ impl Engine {
                         frame
                     }
                 };
-                let Some(frame) = frame else { continue };
+                let Some(mut frame) = frame else { continue };
+                if let Some(engine) = writer_engine.upgrade() {
+                    let state = lock(&engine.state);
+                    if matches!(&frame, Frame::Control(Control::Media { .. }))
+                        && !state
+                            .trusted
+                            .get(&writer_peer)
+                            .is_some_and(|p| p.permissions.share_media)
+                    {
+                        frame = Frame::Control(Control::Media { status: None });
+                    }
+                    if matches!(&frame, Frame::Control(Control::Text { kind, .. }) if kind == "clipboardSync")
+                        && !state
+                            .trusted
+                            .get(&writer_peer)
+                            .is_some_and(|p| p.permissions.sync_clipboard)
+                    {
+                        continue;
+                    }
+                }
                 if protocol::write_frame(&mut write, frame).await.is_err() {
                     break;
                 }
@@ -1467,13 +1545,14 @@ impl Engine {
         outcome.context("Device session ended")?
     }
     async fn read_session<R: tokio::io::AsyncRead + Unpin>(
-        &self,
+        self: &Arc<Self>,
         mut read: R,
         peer: &str,
         session: Arc<Session>,
     ) -> Result<()> {
         let mut incoming: HashMap<String, Incoming> = HashMap::new();
         let mut seen = HashSet::new();
+        let mut last_library_request: Option<Instant> = None;
         loop {
             ensure!(!self.stopped.load(Ordering::SeqCst), "OneConnect stopped");
             ensure!(
@@ -1554,6 +1633,9 @@ impl Engine {
                         p.paired = false;
                         p.battery = None;
                         p.permissions.share_battery = false;
+                        p.permissions.sync_clipboard = false;
+                        p.permissions.share_library = false;
+                        p.permissions.share_media = false;
                     }
                     s.battery_received.remove(peer);
                     self.save_trust(&s)?;
@@ -1569,6 +1651,146 @@ impl Engine {
                         "Unpaired device attempted a protected action"
                     );
                     match frame {
+                        Frame::Control(Control::Media { status }) => {
+                            if let Some(status) = &status {
+                                media::validate(status)?;
+                            }
+                            let mut state = lock(&self.state);
+                            state.snapshot.media.retain(|m| m.peer_id != peer);
+                            if let Some(status) = status {
+                                state.snapshot.media.push(RemoteMedia {
+                                    peer_id: peer.into(),
+                                    status,
+                                    updated_at: now(),
+                                    error: None,
+                                });
+                            }
+                        }
+                        Frame::Control(Control::MediaCommand {
+                            session_id,
+                            action,
+                            position_ms,
+                        }) => {
+                            let command = MediaCommand {
+                                peer_id: peer.into(),
+                                session_id,
+                                action,
+                                position_ms,
+                            };
+                            if self.media_command_allowed(&command) {
+                                let mut state = lock(&self.state);
+                                if state.media_commands.len() < 32 {
+                                    state.media_commands.push(command);
+                                }
+                            } else {
+                                let _ = session.tx.try_send(Frame::Control(Control::MediaResult {
+                                    error: Some(
+                                        "Media control is unavailable or has been turned off"
+                                            .into(),
+                                    ),
+                                }));
+                            }
+                        }
+                        Frame::Control(Control::MediaResult { error }) => {
+                            ensure!(
+                                error.as_ref().is_none_or(|v| v.len() <= 1024),
+                                "Invalid media result"
+                            );
+                            if let Some(media) = lock(&self.state)
+                                .snapshot
+                                .media
+                                .iter_mut()
+                                .find(|m| m.peer_id == peer)
+                            {
+                                media.error = error;
+                            }
+                        }
+                        Frame::Control(Control::LibraryList { id, offset }) => {
+                            ensure!(
+                                last_library_request
+                                    .is_none_or(|t| t.elapsed() >= Duration::from_millis(100)),
+                                "Library requests are too frequent"
+                            );
+                            last_library_request = Some(Instant::now());
+                            uuid::Uuid::parse_str(&id)?;
+                            let (items, next_offset, error) = match self.library_page(peer, offset)
+                            {
+                                Ok((items, next)) => (items, next, None),
+                                Err(error) => (vec![], None, Some(error.to_string())),
+                            };
+                            session.tx.try_send(Frame::Control(Control::LibraryPage {
+                                id,
+                                items,
+                                next_offset,
+                                error,
+                            }))?;
+                        }
+                        Frame::Control(Control::LibraryPage {
+                            id,
+                            items,
+                            next_offset,
+                            error,
+                        }) => {
+                            ensure!(
+                                items.len() <= 40
+                                    && next_offset.is_none_or(|n| n < 200)
+                                    && error.as_ref().is_none_or(|e| e.len() <= 300),
+                                "Invalid library page"
+                            );
+                            for item in &items {
+                                uuid::Uuid::parse_str(&item.id)?;
+                                protocol::validate_file_name(&item.name)?;
+                                ensure!(
+                                    item.size <= protocol::MAX_FILE_SIZE,
+                                    "Invalid shared file"
+                                );
+                            }
+                            let mut state = lock(&self.state);
+                            if let Some(page) = state
+                                .snapshot
+                                .libraries
+                                .iter_mut()
+                                .find(|p| p.peer_id == peer && p.request_id == id)
+                            {
+                                page.items = items;
+                                page.next_offset = next_offset;
+                                page.error = error;
+                                page.loading = false;
+                            }
+                        }
+                        Frame::Control(Control::LibraryDownload { id, item_id }) => {
+                            ensure!(
+                                last_library_request
+                                    .is_none_or(|t| t.elapsed() >= Duration::from_millis(100)),
+                                "Library requests are too frequent"
+                            );
+                            last_library_request = Some(Instant::now());
+                            uuid::Uuid::parse_str(&id)?;
+                            let error = self
+                                .serve_shared_file(peer, &item_id)
+                                .err()
+                                .map(|e| e.to_string());
+                            session
+                                .tx
+                                .try_send(Frame::Control(Control::LibraryResult { id, error }))?;
+                        }
+                        Frame::Control(Control::LibraryResult { id, error }) => {
+                            uuid::Uuid::parse_str(&id)?;
+                            ensure!(
+                                error.as_ref().is_none_or(|e| e.len() <= 300),
+                                "Invalid library reply"
+                            );
+                            if let Some(error) = error {
+                                if let Some(page) = lock(&self.state)
+                                    .snapshot
+                                    .libraries
+                                    .iter_mut()
+                                    .find(|p| p.peer_id == peer)
+                                {
+                                    page.error = Some(error);
+                                }
+                            }
+                        }
                         Frame::Control(Control::Battery { status }) => {
                             Self::record_battery(
                                 &mut lock(&self.state),
@@ -1588,10 +1810,19 @@ impl Engine {
                             ensure!(
                                 !text.is_empty()
                                     && text.len() <= protocol::MAX_TEXT
-                                    && ["text", "clipboard", "link"].contains(&kind.as_str()),
+                                    && ["text", "clipboard", "clipboardSync", "link"]
+                                        .contains(&kind.as_str()),
                                 "Invalid shared text"
                             );
                             let mut s = lock(&self.state);
+                            if kind == "clipboardSync"
+                                && !s
+                                    .trusted
+                                    .get(peer)
+                                    .is_some_and(|p| p.permissions.sync_clipboard)
+                            {
+                                continue;
+                            }
                             if !s
                                 .trusted
                                 .get(peer)
@@ -1894,9 +2125,10 @@ impl Engine {
         session: Arc<Session>,
         id: uuid::Uuid,
         path: &Path,
-        name: &str,
-        size: u64,
+        manifest: (&str, u64),
+        library: bool,
     ) -> Result<()> {
+        let (name, size) = manifest;
         let id_text = id.to_string();
         let mut file = tokio::fs::File::open(path).await?;
         let mut hasher = Sha256::new();
@@ -1906,6 +2138,9 @@ impl Engine {
                 self.transfer_status(&id_text) != "cancelled",
                 "Transfer cancelled"
             );
+            if library {
+                self.library_download_allowed(peer, path)?;
+            }
             let n = file.read(&mut buffer).await?;
             if n == 0 {
                 break;
@@ -1914,6 +2149,9 @@ impl Engine {
         }
         let hash = hex::encode(hasher.finalize());
         self.authorized_session(peer)?;
+        if library {
+            self.library_download_allowed(peer, path)?;
+        }
         self.update_transfer(&id_text, "queued", None, None);
         session
             .tx
@@ -1944,6 +2182,9 @@ impl Engine {
                 "Transfer stopped"
             );
             self.authorized_session(peer)?;
+            if library {
+                self.library_download_allowed(peer, path)?;
+            }
             let n = file.read(&mut buffer).await?;
             if n == 0 {
                 break;

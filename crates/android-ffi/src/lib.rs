@@ -108,6 +108,33 @@ fn dispatch(
             string(request, "text")?,
             request["kind"].as_str().unwrap_or("text")
         )?)),
+        "mediaCommand" => {
+            engine.send_media_command(
+                string(request, "peerId")?,
+                string(request, "sessionId")?,
+                string(request, "command")?,
+                request["positionMs"].as_str().unwrap_or("0").parse()?,
+            )?;
+            Ok(Value::Null)
+        }
+        "publishFile" => Ok(json!(
+            engine.add_shared_file(&PathBuf::from(string(request, "path")?))?
+        )),
+        "removeSharedFile" => {
+            engine.remove_shared_file(string(request, "itemId")?)?;
+            Ok(Value::Null)
+        }
+        "browseLibrary" => {
+            engine.browse_library(
+                string(request, "peerId")?,
+                request["offset"].as_str().unwrap_or("0").parse()?,
+            )?;
+            Ok(Value::Null)
+        }
+        "downloadSharedFile" => {
+            engine.download_shared_file(string(request, "peerId")?, string(request, "itemId")?)?;
+            Ok(Value::Null)
+        }
         "sendFile" => Ok(json!(engine.send_file(
             string(request, "peerId")?,
             &PathBuf::from(string(request, "path")?)

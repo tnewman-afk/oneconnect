@@ -1,10 +1,10 @@
 # OneConnect
 
-Your devices, a little closer.
+Share files and control media across your devices.
 
-OneConnect is a Windows, Linux and Android device hub built with a shared Rust engine, Tauri/React desktop apps and a native Kotlin/Compose Android app. Charcoal surfaces, mint and lime accents, local typography and purposeful motion give both apps the same identity.
+OneConnect is a Windows, Linux and Android device hub built with a shared Rust engine, Tauri/React desktop apps and a native Kotlin/Compose Android app. Both apps include dark and light themes.
 
-**Development alpha:** real encrypted pairing, file transfers, explicit text/clipboard sharing and opt-in battery status are implemented. The broader KDE Connect feature set, photo browsing and built-in remote connections are still being developed. See the [feature ledger](docs/FEATURES.md) for precise coverage.
+**Development alpha:** real encrypted pairing, file transfers, explicit text/clipboard sharing and opt-in battery status are implemented. Device pages, opt-in clipboard sync, shared file/photo browsing and PC media controls are included in this revision. Whole-gallery access, other KDE Connect features and built-in remote connections remain in development. See the [feature ledger](docs/FEATURES.md) for precise coverage.
 
 ![OneConnect native Windows app with two completed generated test transfers](docs/images/windows-queue-complete.png)
 
@@ -15,7 +15,7 @@ OneConnect is a Windows, Linux and Android device hub built with a shared Rust e
 1. Open OneConnect on both devices on a reachable network.
 2. On your computer, choose **Pair a device → Show a pairing code**. On Android, choose **Add a device → Scan a code**. You can also select a nearby device or enter its numeric IP address and connection port from Settings.
 3. Compare the complete verification code on both screens and approve on each device.
-4. Choose a paired device and send files, text or your current clipboard. Select up to 32 files and follow the queue in Transfers. Received text stays in Inbox until you choose to copy it.
+4. Choose a paired device and send files, text or your current clipboard. Select up to 32 files and follow the queue in Transfers. Ordinary text stays in Inbox; clipboard messages replace the receiving clipboard. Enable Synced clipboard on both devices to share future copies (Android sends while open).
 5. In device details, choose whether that device may send you files and photos or text and links. These choices also apply to clipboard shares and remain after restart.
 6. To show your battery on another device, enable **Battery level** on desktop or **Share my battery** on Android. Battery sharing starts off for each paired device.
 
@@ -25,7 +25,7 @@ File queues send one selected file at a time. You can stop the current file and 
 
 Pairing codes work once and expire after two minutes. Closing the code view cancels its unfinished pairing. QR scanning uses the camera only while the scanner is open; camera images stay on the phone. Physical screen-to-camera validation remains open.
 
-Battery gauges use native readings and show charging or low-battery states. Offline, missing or expired readings stay hidden. This development revision uses protocol v3; update both devices together because earlier alpha builds cannot connect to it. [Validation](docs/VALIDATION.md) identifies the exact revisions tested and the remaining physical-device checks.
+Battery gauges use native readings and show charging or low-battery states. Offline, missing or expired readings stay hidden. This development revision uses protocol v4; update both devices together because earlier alpha builds cannot connect to it. [Validation](docs/VALIDATION.md) identifies the exact revisions tested and the remaining physical-device checks.
 
 ## Build and run
 

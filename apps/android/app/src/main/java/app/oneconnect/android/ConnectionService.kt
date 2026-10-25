@@ -27,16 +27,32 @@ class ConnectionService : Service() {
     private val owner = java.util.UUID.randomUUID().toString()
     private var batteryObserver: BatteryObserver? = null
     private var destroyed = false
+    private var activityNotifications: ActivityNotifications? = null
 
     override fun onCreate() {
         super.onCreate()
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(CHANNEL, "Device connections", NotificationManager.IMPORTANCE_LOW))
         manager.createNotificationChannel(NotificationChannel(ALERT_CHANNEL, "Pairing and shared items", NotificationManager.IMPORTANCE_DEFAULT))
+        activityNotifications = ActivityNotifications(this) { media, action, position ->
+            scope.launch { ConnectionRepository.command("mediaCommand", "peerId" to media.peerId, "sessionId" to media.status.sessionId,
+                "command" to action, "positionMs" to position.toString()) }
+        }
         ServiceCompat.startForeground(this, 1, notification(), if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            STOP_QUEUE -> { ConnectionRepository.cancelFileQueue(); return START_NOT_STICKY }
+            CANCEL_TRANSFER -> { intent.getStringExtra("transferId")?.let { id -> scope.launch { ConnectionRepository.command("cancelTransfer", "transferId" to id) } }; return START_NOT_STICKY }
+            MEDIA_ACTION -> {
+                val peer = intent.getStringExtra("peerId").orEmpty()
+                val session = intent.getStringExtra("sessionId").orEmpty()
+                val command = intent.getStringExtra("command").orEmpty()
+                scope.launch { ConnectionRepository.command("mediaCommand", "peerId" to peer, "sessionId" to session, "command" to command, "positionMs" to "0") }
+                return START_NOT_STICKY
+            }
+        }
         if (intent?.action == STOP) {
             scope.launch {
                 if (ConnectionRepository.stop(owner)) {
@@ -72,16 +88,31 @@ class ConnectionService : Service() {
                             notifyAlert(2, "Pair with ${pairing.peerName}?", "Open OneConnect to compare the code.")
                             lastPairingId = pairing.id
                         }
-                        val message = snapshot.messages.lastOrNull()
+                        if (pairing == null && lastPairingId != null) {
+                            getSystemService(NotificationManager::class.java).cancel(2)
+                            lastPairingId = null
+                        }
+                        val message = snapshot.messages.lastOrNull { it.kind !in listOf("clipboard", "clipboardSync") }
                         if (message != null && message.id != lastMessageId) {
                             notifyAlert(3, "Text received", "Open OneConnect to read it.")
                             lastMessageId = message.id
+                        }
+                        withContext(Dispatchers.Main.immediate) {
+                            ClipboardSync.receive(applicationContext, snapshot)
+                            activityNotifications?.update(ConnectionRepository.state.value, notification())?.let { updated ->
+                                getSystemService(NotificationManager::class.java).notify(1, updated)
+                            }
                         }
                         val received = snapshot.transfers.filter { it.direction == "receive" && it.status == "complete" }
                         received.filter { it.id !in completedFiles }.forEach { notifyAlert(4, "File received", "Open OneConnect to save or share it.") }
                         completedFiles.clear()
                         completedFiles.addAll(received.map { it.id })
-                        delay(2000)
+                        delay(when {
+                            snapshot.transfers.any { !it.isFinished() } || ConnectionRepository.state.value.sendQueue.active -> 500L
+                            snapshot.media.any { it.status.playing } -> 500L
+                            snapshot.media.isNotEmpty() -> 1000L
+                            else -> 2000L
+                        })
                     }
                 } catch (error: Throwable) {
                     stopForeground(STOP_FOREGROUND_REMOVE)
@@ -118,6 +149,8 @@ class ConnectionService : Service() {
 
     override fun onDestroy() {
         destroyed = true
+        activityNotifications?.close()
+        activityNotifications = null
         batteryObserver?.close()
         batteryObserver = null
         multicast?.let { if (it.isHeld) it.release() }
@@ -128,6 +161,9 @@ class ConnectionService : Service() {
     }
     override fun onBind(intent: Intent?): IBinder? = null
     companion object {
+        const val STOP_QUEUE = "app.oneconnect.android.STOP_QUEUE"
+        const val CANCEL_TRANSFER = "app.oneconnect.android.CANCEL_TRANSFER"
+        const val MEDIA_ACTION = "app.oneconnect.android.MEDIA_ACTION"
         const val STOP = "app.oneconnect.android.STOP"
         private const val CHANNEL = "connections"
         private const val ALERT_CHANNEL = "shared-items"

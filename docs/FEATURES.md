@@ -14,11 +14,13 @@ Status at the first development alpha. **Implemented** means real source paths e
 | Reconnect after trusted peer restart | Implemented shared engine | Implemented shared engine | Wi-Fi changes, NAT/tailnet endpoints, service lifecycle tests. |
 | File and selected-photo sending | Implemented native selection of up to 32 regular files, sequential queue, progress/cancel, hash check | Implemented SAF/share selections, one-at-a-time preparation, queue and private receipt/share | Directories, restart resume/persistent queues, quotas, open-folder preference, physical picker/lifecycle tests. |
 | Text and URL sharing | Implemented explicit send / Inbox copy | Implemented share/send / Inbox copy | Delivery acknowledgement and durable opt-in history. |
-| Clipboard | Partial: explicit read/send/copy | Partial: foreground read/send/copy | Approved desktop automatic provider; respect Android restrictions. |
+| Clipboard | Manual replacement and opt-in daemon sync | Manual replacement and opt-in foreground sync | Android background reads are restricted; physical OEM and Linux compositor coverage remain. |
 | Background connection | Independent per-user daemon | Connected-device foreground service | Tray/autostart/service shutdown UX, manufacturer/battery tests. |
 | Appearance | Modern dark/light, vector artwork, transitions, reduced motion | Modern dark/light, spring/page motion, animation preference | Complete accessibility, zoom, contrast and low-end-device review. |
 | Connections across networks | Existing reachable/Tailscale address, manual or QR | Same | Built-in NAT traversal, relay, relay auth/revocation. |
-| Photo library / albums / backups | Planned; UI explains development status | Planned | Media grants, bounded thumbnails, large-library tests. |
+| Shared file/photo library | Explicit published copies, browse/download and photo previews | Explicit SAF copies, browse/download and photo previews after download | Whole-gallery/album access, large-library indexing and backup remain planned. |
+| PC media controls | Windows system sessions; Linux playerctl/MPRIS | Device controls and remote media notification | OEM island eligibility and additional player/physical Linux coverage. |
+| Activity notifications | N/A | Transfer progress/cancel, media controls, live update requests, optional Xiaomi payload | Xiaomi app/scenario approval and physical-device validation. |
 | KDE protocol interoperability | Planned adapter | Planned adapter | Pinned KDE protocol/authentication/downgrade compatibility tests. |
 
 ## Audited KDE desktop plugin inventory
@@ -37,8 +39,8 @@ Reference: [31 plugin directories at `98afc345`](https://github.com/KDE/kdeconne
 | lockdevice | Planned | Native desktop lock/state; platform-specific capability probing. |
 | mmtelephony | Planned | Linux ModemManager adapter and call events. |
 | mousepad | Planned | Consent-gated pointer/keyboard receiving; Windows input boundaries/Wayland portals. |
-| mpriscontrol | Planned | Media command receiver; Windows media-session and Linux MPRIS provider. |
-| mprisremote | Planned | Playback UI and live track metadata; disconnected player behavior. |
+| mpriscontrol | Partial | Windows media-session provider and Linux playerctl/MPRIS with per-peer consent; broader player coverage remains. |
+| mprisremote | Partial | Android player UI, metadata, seek and media notifications; phone-to-PC playback reporting remains. |
 | notifications | Planned | Notification receiver, identity-safe actions/replies, sensitive content tests. |
 | pausemusic | Planned | Call-state policy plus native media pause/resume with user control. |
 | ping | Partial | Engine heartbeat exists; consumer Ping action/notification absent. |

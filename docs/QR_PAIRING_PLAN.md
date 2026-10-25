@@ -10,7 +10,7 @@ Keep only one invitation in memory, with a 120-second monotonic deadline. Store 
 
 The scanning client pins the certificate fingerprint before sending its Hello or invitation secret. Add a versioned Hello claim and atomically consume the valid invitation under the engine state lock, binding it to the actual client certificate and TLS-exporter session. Simultaneous claims, replay, replacement, expiry, wrong fingerprints and wrong secrets fail. A failed/rejected/disconnected claim remains consumed. Creating an invitation or possessing its secret never sets either approval flag: compare the existing TLS-bound code and approve on both devices.
 
-The claim and session-bound `InvitationAccepted` acknowledgement use protocol v3 and ALPN `oneconnect/3`. The client requires the exact invitation identifier and TLS-exporter session before delivering a receipt, including rejection of missing or mismatched acknowledgements. The pairing-consent and invitation deadlines are independently monotonic. No downgrade or network-isolation bypass is implied by scanning.
+The claim and session-bound `InvitationAccepted` acknowledgement use protocol v4 and ALPN `oneconnect/4`. The client requires the exact invitation identifier and TLS-exporter session before delivering a receipt, including rejection of missing or mismatched acknowledgements. The pairing-consent and invitation deadlines are independently monotonic. No downgrade or network-isolation bypass is implied by scanning.
 
 ## Native interface
 
