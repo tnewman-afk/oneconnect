@@ -317,6 +317,18 @@ pub fn notifications(before: &Snapshot, list: &[EngineEvent]) -> Vec<(String, Op
                     None,
                 ));
             }
+            EngineEvent::FileOffer { offer }
+                if !before.file_offers.iter().any(|o| o.id == offer.id) =>
+            {
+                let device = peer_name(before, &offer.peer_id);
+                notes.push((
+                    text(
+                        "notify.offer",
+                        &[("device", &device), ("file", &offer.file_name)],
+                    ),
+                    Some(text("notify.offerBody", &[])),
+                ));
+            }
             EngineEvent::PairingRequest { request }
                 if !before.pairing_requests.iter().any(|r| r.id == request.id) =>
             {

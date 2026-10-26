@@ -119,7 +119,7 @@ describe('device-first desktop shell', () => {
     render(<App />);
     await user.click(await screen.findByRole('button', { name: 'Pixel 9 settings' }));
     const can = screen.getByRole('region', { name: 'Pixel 9 can' });
-    expect(within(can).getByRole('switch', { name: 'Send you files' })).toBeChecked();
+    expect(within(can).getByRole('radio', { name: 'Accept automatically' })).toBeChecked();
     const youCan = screen.getByRole('region', { name: 'You can' });
     expect(within(youCan).getByText('Send it files')).toBeVisible();
     await user.click(within(youCan).getByRole('button', { name: 'Ask Pixel 9 to let you browse its shared files' }));
@@ -135,6 +135,30 @@ describe('device-first desktop shell', () => {
     await user.type(screen.getByRole('textbox', { name: 'Nickname' }), 'Mum’s phone{Enter}');
     expect(screen.getByRole('button', { name: /^Mum’s phone, Android phone/ })).toBeVisible();
     expect(service.perform).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'rename_local' }));
+  });
+  it('asks before receiving a file from a device set to Ask each time', async () => {
+    const user = userEvent.setup();
+    start({ ...data, peers: [phone], fileOffers: [{ id: 'offer-1', peerId: 'phone', fileName: 'report.pdf', size: 2048, offeredAt: now }] });
+    vi.mocked(service.perform).mockResolvedValue({ ok: true, revision: 2 });
+    render(<App />);
+    expect(await screen.findByText('Pixel 9 wants to send report.pdf')).toBeVisible();
+    expect(screen.getByText('2.0 KB · Accept to save it to your received files.')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Accept' }));
+    expect(service.perform).toHaveBeenCalledWith({ action: 'answer_file_offer', offerId: 'offer-1', accept: true });
+  });
+  it('keeps the composer open for an offline device so text goes out when it connects', async () => {
+    const user = userEvent.setup();
+    const offline = { ...phone, online: false, battery: null };
+    start({ ...data, peers: [offline], messages: [{ id: 'q', peerId: 'phone', text: 'Later', kind: 'text', receivedAt: now, direction: 'send', delivery: 'queued' }] });
+    vi.mocked(service.perform).mockResolvedValue({ ok: true, revision: 2 });
+    render(<App />);
+    const field = await screen.findByRole('textbox', { name: 'Message or link for Pixel 9' });
+    expect(field).toBeEnabled();
+    expect(field).toHaveAttribute('placeholder', 'Pixel 9 is offline. What you send now goes out when it connects.');
+    expect(screen.getByRole('button', { name: 'Attach files' })).toBeDisabled();
+    expect(screen.getByText(/Sends when Pixel 9 connects/)).toBeVisible();
+    await user.type(field, 'See you at 4{Enter}');
+    expect(service.perform).toHaveBeenCalledWith({ action: 'send_text', peerId: 'phone', text: 'See you at 4', kind: 'text' });
   });
   it('runs actions from the command palette', async () => {
     const user = userEvent.setup();

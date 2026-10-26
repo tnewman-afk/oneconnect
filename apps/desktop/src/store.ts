@@ -1,4 +1,4 @@
-import type { GrantRequest, InvitationMatchState, LocalBattery, LocalDevice, Message, PairingRequest, Peer, RemoteLibrary, RemoteMedia, SharedItem, Snapshot, Transfer } from './model';
+import type { FileOffer, GrantRequest, InvitationMatchState, LocalBattery, LocalDevice, Message, PairingRequest, Peer, RemoteLibrary, RemoteMedia, SharedItem, Snapshot, Transfer } from './model';
 
 /** Mirrors crates/core/src/events.rs. Lists are keyed upserts and removals. */
 export type EngineEvent =
@@ -21,7 +21,10 @@ export type EngineEvent =
   | { type: 'library'; library: RemoteLibrary }
   | { type: 'libraryRemoved'; peerId: string }
   | { type: 'media'; media: RemoteMedia }
-  | { type: 'mediaRemoved'; peerId: string };
+  | { type: 'mediaRemoved'; peerId: string }
+  | { type: 'historyRetention'; days: number }
+  | { type: 'fileOffer'; offer: FileOffer }
+  | { type: 'fileOfferRemoved'; id: string };
 
 /** Frames pushed by the native host over one ordered channel. */
 export type ServiceFrame =
@@ -62,6 +65,9 @@ export function applyEvents(snapshot: Snapshot, events: readonly EngineEvent[]):
       case 'libraryRemoved': next = { ...next, libraries: (next.libraries ?? []).filter((l) => l.peerId !== event.peerId) }; break;
       case 'media': next = { ...next, media: upsert(next.media, event.media, (m) => m.peerId) }; break;
       case 'mediaRemoved': next = { ...next, media: (next.media ?? []).filter((m) => m.peerId !== event.peerId) }; break;
+      case 'historyRetention': next = { ...next, historyRetentionDays: event.days }; break;
+      case 'fileOffer': next = { ...next, fileOffers: upsert(next.fileOffers, event.offer, (o) => o.id) }; break;
+      case 'fileOfferRemoved': next = { ...next, fileOffers: (next.fileOffers ?? []).filter((o) => o.id !== event.id) }; break;
     }
   }
   return next;

@@ -22,8 +22,11 @@ export default function ShareSetup({ peer, run, onDone }: { peer: Peer; run: (ac
     setSaving(true); setProblem('');
     for (const feature of FEATURES) {
       const wanted = choices[feature];
-      if ((peer.permissions?.[PERMISSION_FIELD[feature]] === true) === wanted) continue;
-      const response = await run({ action: 'set_permission', peerId: peer.id, permission: feature, value: wanted ? 'allow' : 'block' }, 'share-setup');
+      // Someone else's device asks before each file (plan §12.1).
+      const value = !wanted ? 'block' : feature === 'files' && !mine ? 'ask' : 'allow';
+      const current = peer.permissions?.[PERMISSION_FIELD[feature]] !== true ? 'block' : feature === 'files' && peer.permissions?.askFiles ? 'ask' : 'allow';
+      if (current === value) continue;
+      const response = await run({ action: 'set_permission', peerId: peer.id, permission: feature, value }, 'share-setup');
       if (!response?.ok) { setSaving(false); setProblem(t('setup.failed')); return; }
     }
     setSaving(false);

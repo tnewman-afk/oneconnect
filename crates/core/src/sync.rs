@@ -11,8 +11,9 @@ const BEACON_INTERVAL: Duration = Duration::from_secs(300);
 const HOUSEKEEPING_INTERVAL: Duration = Duration::from_secs(10);
 
 /// What the engine itself can do; platforms add what their providers share.
-const ENGINE_FEATURES: [&str; 10] = [
+const ENGINE_FEATURES: [&str; 11] = [
     "files",
+    "files.ask",
     "text",
     "clipboard",
     "library",
@@ -71,6 +72,7 @@ impl Engine {
             .tx
             .try_send(Frame::Control(Control::Capabilities { features }));
         self.send_grants(peer, session);
+        self.flush_outbox(peer, session);
     }
     pub(crate) fn send_grants(&self, peer: &str, session: &Session) {
         if !session.authorized.load(Ordering::SeqCst) {
@@ -553,6 +555,9 @@ impl Engine {
                 tokio::time::sleep(HOUSEKEEPING_INTERVAL).await;
                 let Some(engine) = weak.upgrade() else { break };
                 let mut state = lock(&engine.state);
+                if !state.pending_offers.is_empty() || !state.accepted_offers.is_empty() {
+                    Self::expire_offers(&mut state);
+                }
                 if state.snapshot.local_battery.is_some()
                     || !state.battery_received.is_empty()
                     || !state.snapshot.media.is_empty()

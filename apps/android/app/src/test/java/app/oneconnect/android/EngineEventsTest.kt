@@ -10,6 +10,18 @@ class EngineEventsTest {
     private val base = Snapshot(peers = listOf(Peer("pc", "Laptop", paired = true)))
     private fun events(json: String): JsonArray = wireJson.parseToJsonElement(json).jsonArray
 
+    @Test fun offersAndHistoryRetentionFollowTheEngine() {
+        val asked = base.applyEvents(events("""[
+            {"type":"fileOffer","offer":{"id":"o","peerId":"pc","fileName":"report.pdf","size":2048,"offeredAt":5}},
+            {"type":"historyRetention","days":30},
+            {"type":"peer","peer":{"id":"pc","name":"Laptop","paired":true,"permissions":{"receiveFiles":true,"askFiles":true}}}
+        ]"""))
+        assertEquals("report.pdf", asked.fileOffers.single().fileName)
+        assertEquals(30, asked.historyRetentionDays)
+        assertTrue(asked.peers.single().permissions.askFiles)
+        assertTrue(asked.applyEvents(events("""[{"type":"fileOfferRemoved","id":"o"}]""")).fileOffers.isEmpty())
+    }
+
     @Test fun eventsUpsertAndRemoveByKeyInOrder() {
         val next = base.applyEvents(events("""[
             {"type":"peer","peer":{"id":"pc","name":"Thomas's ThinkPad","paired":true,"online":true,"presence":"connected","rttMs":4}},

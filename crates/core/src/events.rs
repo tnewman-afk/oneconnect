@@ -4,7 +4,7 @@
 //! snapshot it last delivered and the current one into small, typed upserts.
 //! Lists are keyed by identifier, so a consumer that applies a batch in order
 //! converges on exactly the engine's snapshot.
-use crate::{BatteryStatus, GrantRequest};
+use crate::{BatteryStatus, FileOffer, GrantRequest};
 use crate::{
     InvitationMatch, LocalDevice, Message, PairingRequest, Peer, RemoteLibrary, RemoteMedia,
     SharedItem, Snapshot, Transfer,
@@ -80,6 +80,15 @@ pub enum EngineEvent {
     MediaRemoved {
         peer_id: String,
     },
+    HistoryRetention {
+        days: u32,
+    },
+    FileOffer {
+        offer: FileOffer,
+    },
+    FileOfferRemoved {
+        id: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -137,6 +146,11 @@ pub fn diff(before: &Snapshot, after: &Snapshot) -> Vec<EngineEvent> {
             value: after.invitation_match.clone(),
         });
     }
+    if before.history_retention_days != after.history_retention_days {
+        events.push(EngineEvent::HistoryRetention {
+            days: after.history_retention_days,
+        });
+    }
     if before.shared_items != after.shared_items {
         events.push(EngineEvent::SharedItems {
             items: after.shared_items.clone(),
@@ -180,6 +194,14 @@ pub fn diff(before: &Snapshot, after: &Snapshot) -> Vec<EngineEvent> {
         |r| &r.id,
         |request| EngineEvent::GrantRequest { request },
         |id| EngineEvent::GrantRequestRemoved { id },
+        &mut events,
+    );
+    keyed(
+        &before.file_offers,
+        &after.file_offers,
+        |o| &o.id,
+        |offer| EngineEvent::FileOffer { offer },
+        |id| EngineEvent::FileOfferRemoved { id },
         &mut events,
     );
     keyed(
@@ -248,6 +270,9 @@ pub fn apply(snapshot: &mut Snapshot, events: &[EngineEvent]) {
             EngineEvent::MediaRemoved { peer_id } => {
                 snapshot.media.retain(|m| m.peer_id != peer_id)
             }
+            EngineEvent::HistoryRetention { days } => snapshot.history_retention_days = days,
+            EngineEvent::FileOffer { offer } => upsert(&mut snapshot.file_offers, offer, |o| &o.id),
+            EngineEvent::FileOfferRemoved { id } => snapshot.file_offers.retain(|o| o.id != id),
         }
     }
 }

@@ -29,6 +29,7 @@ class ConnectionService : Service() {
     private var lastPairingId: String? = null
     private var lastMessageId: String? = null
     private val completedFiles = mutableSetOf<String>()
+    private val offered = mutableSetOf<String>()
     private val owner = java.util.UUID.randomUUID().toString()
     private var batteryObserver: BatteryObserver? = null
     private var destroyed = false
@@ -52,6 +53,13 @@ class ConnectionService : Service() {
         when (intent?.action) {
             STOP_QUEUE -> { ConnectionRepository.cancelFileQueue(); return START_NOT_STICKY }
             CANCEL_TRANSFER -> { intent.getStringExtra("transferId")?.let { id -> scope.launch { ConnectionRepository.command("cancelTransfer", "transferId" to id) } }; return START_NOT_STICKY }
+            ANSWER_OFFER -> {
+                val offer = intent.getStringExtra("offerId").orEmpty()
+                val accept = intent.getBooleanExtra("accept", false)
+                scope.launch { ConnectionRepository.command("answerFileOffer", "offerId" to offer, "accept" to accept.toString()) }
+                getSystemService(NotificationManager::class.java).cancel(offer.hashCode())
+                return START_NOT_STICKY
+            }
             COPY_TEXT -> {
                 val text = ConnectionRepository.state.value.snapshot.messages.find { it.id == intent.getStringExtra("messageId") }?.text
                 if (text != null) getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText(getString(R.string.app_name), text))
@@ -115,6 +123,16 @@ class ConnectionService : Service() {
                             lastMessageId = message.id
                         }
                         DeviceShortcuts.publish(applicationContext, snapshot.peers)
+                        snapshot.fileOffers.filter { it.id !in offered }.forEach { offer ->
+                            val sender = snapshot.peers.find { it.id == offer.peerId }?.name ?: getString(R.string.device_fallback_name)
+                            notifyAlert(offer.id.hashCode(), getString(R.string.notify_offer, sender, offer.fileName), getString(R.string.offer_size, formatBytes(offer.size)), private = true,
+                                channel = PAIRING_CHANNEL, extra = listOf(
+                                    NotificationCompat.Action(0, getString(R.string.offer_accept), answer(offer, true)),
+                                    NotificationCompat.Action(0, getString(R.string.offer_decline), answer(offer, false)),
+                                ))
+                        }
+                        (offered - snapshot.fileOffers.map { it.id }.toSet()).forEach { getSystemService(NotificationManager::class.java).cancel(it.hashCode()) }
+                        offered.clear(); offered.addAll(snapshot.fileOffers.map { it.id })
                         val connected = snapshot.peers.filter { it.paired && it.online }.map { it.name }
                         if (connected != lastConnected) {
                             lastConnected = connected
@@ -199,6 +217,10 @@ class ConnectionService : Service() {
         ))
     }
 
+    private fun answer(offer: FileOffer, accept: Boolean): PendingIntent = PendingIntent.getService(this, offer.id.hashCode() + if (accept) 1 else 2,
+        Intent(this, ConnectionService::class.java).setAction(ANSWER_OFFER).putExtra("offerId", offer.id).putExtra("accept", accept),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
     private fun copyAction(message: ReceivedMessage) = listOf(NotificationCompat.Action(0, getString(R.string.action_copy),
         PendingIntent.getService(this, message.id.hashCode(), Intent(this, ConnectionService::class.java).setAction(COPY_TEXT).putExtra("messageId", message.id), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)))
     /** Only web links open, and only after the person taps Open. */
@@ -246,6 +268,7 @@ class ConnectionService : Service() {
         const val MEDIA_ACTION = "app.oneconnect.android.MEDIA_ACTION"
         const val STOP = "app.oneconnect.android.STOP"
         const val COPY_TEXT = "app.oneconnect.android.COPY_TEXT"
+        const val ANSWER_OFFER = "app.oneconnect.android.ANSWER_OFFER"
         private const val CHANNEL = "connections"
         private const val ALERT_CHANNEL = "shared-items"
         private const val PAIRING_CHANNEL = "pairing-requests"

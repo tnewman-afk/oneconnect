@@ -29,6 +29,8 @@ interface Props {
   onShortcuts: () => void;
 }
 const RENAME = 'rename_local';
+const HISTORY = 'history-retention';
+const CLEAR = 'clear-history';
 const ACCESS: Record<Feature, PlainKey> = { files: 'access.files', text: 'access.text', battery: 'access.battery', clipboard: 'access.clipboard', media: 'access.media', library: 'access.library' };
 
 function Choice<T extends string | number>({ legend, name, value, options, onChange }: { legend: string; name: string; value: T; options: Array<[T, string]>; onChange: (value: T) => void }) {
@@ -68,6 +70,13 @@ export default function Settings({ data, available, service, preferences, onPref
 
     <section className="settings-section" aria-labelledby="settings-received"><h2 id="settings-received">{t('settings.receivedFiles')}</h2>
       <div className="setting-row"><div><strong>{t('settings.saveTo')}</strong><p><code>{data?.receiveDirectory ?? t('settings.desktopOnly')}</code></p></div><button className="button small secondary" disabled={!available || !data?.receiveDirectory} onClick={onOpenReceived}><FolderOpen size={15} />{t('action.openFolder')}</button></div>
+    </section>
+
+    <section className="settings-section" aria-labelledby="settings-history"><h2 id="settings-history">{t('settings.history')}</h2>
+      <p className="muted-text">{t('settings.historyHelp')}</p>
+      <Choice<number> legend={t('settings.historyKeep')} name="history" value={data?.historyRetentionDays ?? 7} options={[[0, t('choice.untilRestart')], [7, t('choice.days', { count: 7 })], [30, t('choice.days', { count: 30 })]]} onChange={(days) => void service.run({ action: 'set_history_retention', days: days as 0 | 7 | 30 }, HISTORY)} />
+      <div className="setting-row"><div><strong>{t('settings.clearHistory')}</strong><p>{t('settings.clearHistoryHelp')}</p></div><button className="button small secondary" disabled={!available} aria-busy={service.pending(CLEAR) || undefined} onClick={() => void service.run({ action: 'clear_history' }, CLEAR)}>{t('settings.clearHistory')}</button></div>
+      {(service.errorFor(HISTORY) || service.errorFor(CLEAR)) && <p className="error-text inline" role="alert">{service.errorFor(HISTORY) || service.errorFor(CLEAR)}</p>}
     </section>
 
     <section className="settings-section" aria-labelledby="settings-notifications"><h2 id="settings-notifications">{t('settings.notifications')}</h2>

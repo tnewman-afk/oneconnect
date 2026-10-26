@@ -216,6 +216,9 @@ i { font-style: normal; padding: 0 5px; color: var(--subtle); }
 .sharing-switch[aria-checked='true'] .switch-thumb { background: var(--surface); color: var(--accent); transform: translateX(18px); }
 .sharing-switch[aria-checked='true'] .switch-thumb > svg { opacity: 1; }
 .sharing-switch[aria-busy='true'] { opacity: .7; }
+.files-grant { display: block; border: 0; border-top: 1px solid var(--border); margin: 0; padding: 12px 0; min-width: 0; }
+.files-grant legend { padding: 0; float: left; width: 100%; }
+.files-grant > p { clear: both; color: var(--muted); font-size: var(--type-body-s-size); margin: 2px 0 8px; }
 .sharing-note { font-size: var(--type-caption-size); color: var(--muted); margin-top: 6px; }
 .you-can-list { display: flex; flex-direction: column; }
 .you-can-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 9px 0; border-top: 1px solid var(--border); }

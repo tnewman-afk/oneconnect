@@ -24,6 +24,8 @@ pub fn text(key: &str, args: &[(&str, &str)]) -> String {
         "tray.quit" => &[Part::Text("Quit OneConnect")],
         "tray.sendFiles" => &[Part::Text("Send files…")],
         "tray.noDevices" => &[Part::Text("No devices yet")],
+        "notify.offer" => &[Part::Arg("device"), Part::Text(" wants to send "), Part::Arg("file")],
+        "notify.offerBody" => &[Part::Text("Open OneConnect to accept or decline.")],
         _ => return key.to_owned(),
     };
     parts

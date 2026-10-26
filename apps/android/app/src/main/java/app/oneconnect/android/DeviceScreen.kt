@@ -66,7 +66,8 @@ private enum class Section { ACTIVITY, FILES, PHOTOS, MEDIA, SETTINGS }
             )
         },
         bottomBar = {
-            if (section == Section.ACTIVITY && peer.paired) Composer(peer, online, state.sendQueue.active,
+            // Text and links wait for an offline device; files need it connected.
+            if (section == Section.ACTIVITY && peer.paired) Composer(peer, state.running, !online || state.sendQueue.active,
                 onSend = { text, kind -> callbacks.sendText(peer.id, text, kind) }, onFiles = { callbacks.pickFiles(peer.id) }, onPaste = callbacks.paste,
                 modifier = Modifier.navigationBarsPadding().imePadding().padding(12.dp))
         },
@@ -173,7 +174,18 @@ private val YOU_CAN = mapOf("files" to R.string.you_can_files, "text" to R.strin
             }
         }
         item { SectionTitle(stringResource(R.string.device_settings_device_can, peer.name)) }
-        FEATURES.forEach { feature ->
+        item(key = "can-files-mode") {
+            val current = when { !peer.permissions.receiveFiles -> "block"; peer.permissions.askFiles -> "ask"; else -> "allow" }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(R.string.grant_files), style = MaterialTheme.typography.titleMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("allow" to R.string.grant_files_auto, "ask" to R.string.grant_files_ask, "block" to R.string.grant_files_block).forEach { (value, label) ->
+                        FilterChip(selected = current == value, enabled = editable, onClick = { onCommand("setPermission", listOf("peerId" to peer.id, "permission" to "files", "value" to value)) }, label = { Text(stringResource(label)) })
+                    }
+                }
+            }
+        }
+        FEATURES.filter { it != "files" }.forEach { feature ->
             item(key = "can-$feature") {
                 DevicePermissionToggle(stringResource(GRANT_LABELS.getValue(feature)), peer.permissions.allows(feature), editable, motion) { allow ->
                     onCommand("setPermission", listOf("peerId" to peer.id, "permission" to feature, "value" to if (allow) "allow" else "block"))

@@ -72,7 +72,7 @@ describe('battery sharing consent', () => {
     await user.click(toggle);
     expect(state.run).toHaveBeenCalledWith({ action: 'set_permission', peerId: peer.id, permission: 'battery', value: 'allow' });
     expect(toggle).not.toBeChecked();
-    expect(within(grants).getByRole('switch', { name: 'Send you files' })).toBeChecked();
+    expect(within(grants).getByRole('radio', { name: 'Accept automatically' })).toBeChecked();
     expect(within(grants).getByRole('switch', { name: 'Send you text and links' })).toBeChecked();
     rerender(<DeviceSettings peer={{ ...offline, permissions: { ...offline.permissions, shareBattery: true } }} {...props} />);
     expect(screen.getByRole('switch', { name: 'See your battery' })).toBeChecked();

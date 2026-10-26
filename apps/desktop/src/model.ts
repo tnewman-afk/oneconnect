@@ -1,5 +1,7 @@
 import { t } from './i18n';
-export interface PeerPermissions { receiveFiles: boolean; receiveText: boolean; shareBattery?: boolean; syncClipboard?: boolean; shareLibrary?: boolean; shareMedia?: boolean }
+export interface PeerPermissions { receiveFiles: boolean; receiveText: boolean; shareBattery?: boolean; syncClipboard?: boolean; shareLibrary?: boolean; shareMedia?: boolean; askFiles?: boolean }
+/** "Pixel 9 wants to send report.pdf", waiting for Accept or Decline. */
+export interface FileOffer { id: string; peerId: string; fileName: string; size: number; offeredAt: number }
 export interface LocalBattery { level: number; charging: boolean }
 export interface PeerBattery extends LocalBattery { updatedAt: number }
 export type DeviceType = 'phone' | 'tablet' | 'laptop' | 'desktop' | 'tv' | 'unknown';
@@ -52,7 +54,7 @@ export interface Message {
   kind: string;
   receivedAt: number;
   direction?: 'receive' | 'send';
-  delivery?: 'sent' | 'delivered' | 'opened' | null;
+  delivery?: 'queued' | 'sent' | 'delivered' | 'opened' | 'expired' | null;
 }
 export interface SharedItem { id: string; name: string; size: number; photo: boolean }
 export interface RemoteLibrary { peerId: string; requestId: string; items: SharedItem[]; nextOffset?: number | null; loading: boolean; error?: string | null }
@@ -72,6 +74,9 @@ export interface Snapshot {
   libraries?: RemoteLibrary[];
   media?: RemoteMedia[];
   grantRequests?: GrantRequest[];
+  /** Activity kept for 0 (until restart), 7 or 30 days. */
+  historyRetentionDays?: number;
+  fileOffers?: FileOffer[];
 }
 export interface PairingCode { id: string; modules: string[]; expiresInSeconds: number }
 export interface ConnectReceipt { peerId: string; sessionId: string; pairingRequestId: string | null; paired: boolean }
@@ -100,7 +105,7 @@ export type Action =
   | { action: 'connect'; address: string }
   | { action: 'approve_pairing' | 'reject_pairing'; requestId: string }
   | { action: 'unpair'; peerId: string }
-  | { action: 'set_permission'; peerId: string; permission: 'files' | 'text' | 'battery' | 'clipboard' | 'library' | 'media'; value: 'allow' | 'block' }
+  | { action: 'set_permission'; peerId: string; permission: 'files' | 'text' | 'battery' | 'clipboard' | 'library' | 'media'; value: 'allow' | 'block' | 'ask' }
   | { action: 'send_text'; peerId: string; text: string; kind: 'text' | 'clipboard' | 'clipboardSync' | 'link' }
   | { action: 'cancel_transfer'; transferId: string }
   | { action: 'browse_library'; peerId: string; offset: number }
@@ -112,7 +117,10 @@ export type Action =
   | { action: 'request_grant'; peerId: string; feature: 'files' | 'text' | 'battery' | 'clipboard' | 'library' | 'media' }
   | { action: 'dismiss_grant_request'; requestId: string }
   | { action: 'mark_opened'; messageId: string }
-  | { action: 'test_connection'; peerId: string };
+  | { action: 'test_connection'; peerId: string }
+  | { action: 'set_history_retention'; days: 0 | 7 | 30 }
+  | { action: 'clear_history' }
+  | { action: 'answer_file_offer'; offerId: string; accept: boolean };
 
 export const MAX_SHARED_TEXT_BYTES = 32_768;
 export function shareableText(text: string): boolean {
@@ -142,7 +150,9 @@ export function progressOf(transfer: Transfer): number {
   return Math.min(100, Math.max(0, transfer.transferredBytes / transfer.totalBytes * 100));
 }
 export function isComplete(transfer: Transfer): boolean { return ['complete', 'completed'].includes(transfer.status); }
-export function isActive(transfer: Transfer): boolean { return ['hashing', 'pending', 'queued', 'transferring', 'sending', 'receiving'].includes(transfer.status); }
+export function isActive(transfer: Transfer): boolean { return ['hashing', 'pending', 'queued', 'waiting', 'transferring', 'sending', 'receiving'].includes(transfer.status); }
+/** Text and links can wait for an offline device; files need it connected. */
+export function canQueue(available: boolean, peer?: Peer): boolean { return available && peer?.paired === true; }
 export function isOutgoing(transfer: Transfer): boolean { return ['send', 'outgoing'].includes(transfer.direction); }
 /** The engine's name rule: trimmed, 1–64 characters, no control characters. */
 export const MAX_NAME_CHARACTERS = 64;

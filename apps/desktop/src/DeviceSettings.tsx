@@ -74,6 +74,7 @@ export default function DeviceSettings({ peer, data, localBattery, available, se
 
     <section className="settings-section" aria-labelledby="device-can"><h2 id="device-can">{t('deviceSettings.deviceCan', { device: peer.name })}</h2>
       {ORDER.map((feature) => {
+        if (feature === 'files') return <FilesGrant key={feature} peer={peer} editable={editable} service={service} />;
         const field = PERMISSION_FIELD[feature];
         const allowed = peer.permissions?.[field] === true;
         const action: Action = { action: 'set_permission', peerId: peer.id, permission: feature, value: allowed ? 'block' : 'allow' };
@@ -105,4 +106,17 @@ export default function DeviceSettings({ peer, data, localBattery, available, se
         : <button className="button secondary danger-outline" disabled={!available} onClick={() => setForget(true)}><Unplug size={15} />{t('action.forgetDevice')}</button>}
     </section>
   </article>;
+}
+
+/** Send you files: Accept automatically, Ask each time or Don't allow. */
+function FilesGrant({ peer, editable, service }: { peer: Peer; editable: boolean; service: Service }) {
+  const current = !peer.permissions?.receiveFiles ? 'block' : peer.permissions.askFiles ? 'ask' : 'allow';
+  const key = actionKey({ action: 'set_permission', peerId: peer.id, permission: 'files', value: 'allow' });
+  const options: Array<['allow' | 'ask' | 'block', string]> = [['allow', t('grant.filesAuto')], ['ask', t('grant.filesAsk')], ['block', t('grant.filesBlock')]];
+  return <fieldset className="sharing-control files-grant" disabled={!editable} aria-busy={service.pending(key) || undefined}>
+    <legend><strong>{t('grant.files')}</strong></legend>
+    <p>{t('grant.filesDescription')}</p>
+    <div className="segmented">{options.map(([value, label]) => <label key={value} className={current === value ? 'selected' : ''}><input type="radio" name={`files-${peer.id}`} value={value} checked={current === value} onChange={() => { if (!service.pending(key)) void service.run({ action: 'set_permission', peerId: peer.id, permission: 'files', value }, key); }} />{label}</label>)}</div>
+    {service.errorFor(key) && <p className="error-text inline" role="alert">{service.errorFor(key)}</p>}
+  </fieldset>;
 }

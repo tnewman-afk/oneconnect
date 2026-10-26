@@ -76,6 +76,7 @@ internal fun LazyListScope.activityItems(entries: List<ActivityEntry>, peers: Li
     transfer.status in setOf("complete", "completed") -> stringResource(R.string.transfer_delivered)
     transfer.status == "hashing" -> stringResource(R.string.transfer_preparing)
     transfer.status == "queued" -> stringResource(R.string.transfer_waiting_for, peerName)
+    transfer.status == "waiting" -> stringResource(R.string.transfer_waiting_accept, peerName)
     transfer.status in setOf("sending", "receiving") -> stringResource(R.string.transfer_percent, if (transfer.totalBytes == 0L) 0 else (transfer.transferredBytes * 100 / transfer.totalBytes).toInt())
     transfer.status == "failed" -> transfer.error ?: stringResource(if (transfer.direction == "receive") R.string.transfer_failed_receive else R.string.transfer_failed_send)
     transfer.status == "cancelled" -> stringResource(R.string.transfer_cancelled)
@@ -111,7 +112,13 @@ internal fun LazyListScope.activityItems(entries: List<ActivityEntry>, peers: Li
         val kind = stringResource(when { message.kind.startsWith("clipboard") -> R.string.activity_kind_clipboard; link -> R.string.activity_kind_link; else -> R.string.activity_kind_text })
         val meta = listOfNotNull(
             if (showPeer) stringResource(if (sent) R.string.activity_to_device else R.string.activity_from_device, peerName) else null, kind,
-            if (sent) stringResource(when (message.delivery) { "opened" -> R.string.delivery_opened; "delivered" -> R.string.delivery_delivered; else -> R.string.delivery_sent }) else null,
+            if (!sent) null else when (message.delivery) {
+                "opened" -> stringResource(R.string.delivery_opened)
+                "delivered" -> stringResource(R.string.delivery_delivered)
+                "queued" -> stringResource(R.string.delivery_queued, peerName)
+                "expired" -> stringResource(R.string.delivery_expired, peerName)
+                else -> stringResource(R.string.delivery_sent)
+            },
         ).joinToString(" · ")
         Text(meta, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(message.text, maxLines = 12, overflow = TextOverflow.Ellipsis, color = if (link) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)

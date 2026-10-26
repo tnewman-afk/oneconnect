@@ -152,7 +152,7 @@
     <string name="transfer_cancel_named">Cancel %1$s</string>
     <string name="composer_label">Message or link for %1$s</string>
     <string name="composer_placeholder" formatted="false">Type a message or link, or drop files here…</string>
-    <string name="composer_placeholder_offline">%1$s is offline</string>
+    <string name="composer_placeholder_offline">%1$s is offline. What you send now goes out when it connects.</string>
     <string name="composer_attach" formatted="false">Attach files</string>
     <string name="composer_hint" formatted="false">Enter to send · Shift+Enter for a new line</string>
     <string name="clipboard_empty" formatted="false">Your clipboard is empty. Copy some text first.</string>
@@ -493,4 +493,26 @@
     <string name="phone_confirming_scan" formatted="false">Confirming your scanned device.</string>
     <string name="phone_waiting_at">Waiting for the device at %1$s.</string>
     <string name="phone_none_connected" formatted="false">No devices connected</string>
+    <string name="settings_history" formatted="false">Activity history</string>
+    <string name="settings_history_help" formatted="false">Kept on this device and encrypted. Clipboard items are never kept.</string>
+    <string name="settings_history_keep" formatted="false">Keep Activity</string>
+    <string name="settings_clear_history" formatted="false">Clear Activity</string>
+    <string name="settings_clear_history_help" formatted="false">Removes finished items from Activity on this device. Your devices keep their own.</string>
+    <string name="choice_until_restart" formatted="false">Until restart</string>
+    <plurals name="choice_days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
+    <string name="notify_offer">%1$s wants to send %2$s</string>
+    <string name="notify_offer_body" formatted="false">Open OneConnect to accept or decline.</string>
+    <string name="offer_title">%1$s wants to send %2$s</string>
+    <string name="offer_size">%1$s · Accept to save it to your received files.</string>
+    <string name="offer_accept" formatted="false">Accept</string>
+    <string name="offer_decline" formatted="false">Decline</string>
+    <string name="transfer_waiting_accept">Waiting for %1$s to accept</string>
+    <string name="delivery_queued">Sends when %1$s connects</string>
+    <string name="delivery_expired">Not sent: %1$s didn’t connect within 7 days</string>
+    <string name="grant_files_auto" formatted="false">Accept automatically</string>
+    <string name="grant_files_ask" formatted="false">Ask each time</string>
+    <string name="grant_files_block" formatted="false">Don’t allow</string>
 </resources>

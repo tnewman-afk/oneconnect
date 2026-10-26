@@ -5,10 +5,16 @@ mod battery_tests;
 #[cfg(test)]
 mod connect_tests;
 pub mod events;
+mod history;
+#[cfg(test)]
+mod history_tests;
 mod invitation;
 mod library;
 mod media;
 mod models;
+mod offers;
+#[cfg(test)]
+mod offers_tests;
 pub use invitation::PairingInvitation;
 #[cfg(test)]
 mod permissions_tests;
@@ -23,6 +29,7 @@ mod sync;
 #[cfg(test)]
 mod sync_tests;
 pub use events::{EngineEvent, EventBatch};
+pub use history::{DEFAULT_RETENTION_DAYS, RETENTION_CHOICES};
 pub use models::*;
 pub use protocol::validate_file_name;
 pub use security::{create_identity, IdentityMaterial};
@@ -54,6 +61,7 @@ const SERVICE_TYPE: &str = "_oneconnect._tcp.local.";
 /// UDP broadcast beacon, the fallback when multicast discovery is blocked.
 const BEACON_PORT: u16 = DEFAULT_PORT;
 const HISTORY_LIMIT: usize = 200;
+const HISTORY_SAVE_DELAY: Duration = Duration::from_secs(1);
 const FILE_PERMISSION_DENIED: &str = "File sharing is blocked on the receiving device";
 const BATTERY_HEARTBEAT: Duration = Duration::from_secs(30);
 const BATTERY_UPDATE_INTERVAL: Duration = Duration::from_secs(2);
@@ -433,6 +441,11 @@ struct State {
     peer_grants_revision: HashMap<String, u64>,
     /// When each device last asked for each feature, for rate limiting.
     grant_requested: HashMap<(String, String), Instant>,
+    /// Offers waiting for Accept or Decline, and accepted ones not yet started.
+    pending_offers: HashMap<String, offers::PendingOffer>,
+    accepted_offers: HashMap<String, offers::PendingOffer>,
+    /// Text for offline devices, sent when they connect.
+    outbox: Vec<offers::Queued>,
 }
 pub struct Engine {
     config: EngineConfig,
@@ -448,6 +461,8 @@ pub struct Engine {
     media_commands_ready: Arc<tokio::sync::Notify>,
     trust_changed: Arc<tokio::sync::Notify>,
     trust_dirty: AtomicBool,
+    /// What was last written to the Activity history file.
+    history_saved: Mutex<history::Stored>,
 }
 
 impl Engine {
@@ -516,6 +531,8 @@ impl Engine {
             p.battery = None;
             p.online = false;
         }
+        let stored_history = history::load(&config.storage_dir, &identity.key, now());
+        let retention = history::read_retention(&config.storage_dir);
         let stored_name = std::fs::read_to_string(config.storage_dir.join("name.txt"))
             .ok()
             .filter(|v| valid_name(v))
@@ -538,8 +555,8 @@ impl Engine {
                 })
                 .collect(),
             pairing_requests: vec![],
-            transfers: vec![],
-            messages: vec![],
+            transfers: stored_history.transfers.clone(),
+            messages: stored_history.messages.clone(),
             discovery_running: false,
             receive_directory: config.receive_dir.display().to_string(),
             local_battery: None,
@@ -547,6 +564,8 @@ impl Engine {
             libraries: vec![],
             media: vec![],
             grant_requests: vec![],
+            history_retention_days: retention,
+            file_offers: vec![],
         };
         let engine = Arc::new(Self {
             config,
@@ -565,6 +584,9 @@ impl Engine {
                 grants_revision: now_millis(),
                 peer_grants_revision: HashMap::new(),
                 grant_requested: HashMap::new(),
+                pending_offers: HashMap::new(),
+                accepted_offers: HashMap::new(),
+                outbox: vec![],
             }),
             runtime,
             tasks: Mutex::new(vec![]),
@@ -575,8 +597,10 @@ impl Engine {
             media_commands_ready: Arc::new(tokio::sync::Notify::new()),
             trust_changed: Arc::new(tokio::sync::Notify::new()),
             trust_dirty: AtomicBool::new(false),
+            history_saved: Mutex::new(stored_history),
         });
         lock(&engine.state).snapshot.shared_items = engine.read_shared_items()?;
+        engine.load_outbox(&mut lock(&engine.state));
         let acceptor = TlsAcceptor::from(engine.identity.server()?);
         let weak = Arc::downgrade(&engine);
         let handle = engine.runtime.spawn(async move {
@@ -611,6 +635,7 @@ impl Engine {
         });
         engine.track_task(handle.abort_handle());
         engine.start_trust_writer();
+        engine.start_history_writer();
         engine.start_discovery();
         engine.start_beacon();
         engine.start_reconnect();
@@ -673,6 +698,66 @@ impl Engine {
             }
         });
         self.track_task(task.abort_handle());
+    }
+    /// Activity is saved when state changes, after a short pause, and only
+    /// when the part worth keeping actually changed. Nothing wakes while idle.
+    fn flush_history(&self) {
+        let (stored, retention) = {
+            let state = lock(&self.state);
+            let retention = state.snapshot.history_retention_days;
+            (
+                history::select(&state.snapshot, retention, now()),
+                retention,
+            )
+        };
+        let mut saved = lock(&self.history_saved);
+        if retention == 0 || *saved == stored {
+            return;
+        }
+        if history::save(&self.config.storage_dir, &self.identity.key, &stored).is_ok() {
+            *saved = stored;
+        }
+    }
+    fn start_history_writer(self: &Arc<Self>) {
+        let weak = Arc::downgrade(self);
+        let mut changes = self.state.changes.subscribe();
+        let task = self.runtime.spawn(async move {
+            while changes.changed().await.is_ok() {
+                tokio::time::sleep(HISTORY_SAVE_DELAY).await;
+                changes.mark_unchanged();
+                let Some(engine) = weak.upgrade() else { break };
+                engine.flush_history();
+            }
+        });
+        self.track_task(task.abort_handle());
+    }
+    /// Until restart (0), 7 or 30 days. "Until restart" deletes what was stored.
+    pub fn set_history_retention(&self, days: u32) -> Result<()> {
+        history::write_retention(&self.config.storage_dir, days)?;
+        if days == 0 {
+            history::clear(&self.config.storage_dir)?;
+            *lock(&self.history_saved) = history::Stored::default();
+        }
+        let mut state = lock(&self.state);
+        state.snapshot.history_retention_days = days;
+        state.touch();
+        drop(state);
+        self.flush_history();
+        Ok(())
+    }
+    /// Removes finished items from Activity on this device, and the stored copy.
+    pub fn clear_history(&self) -> Result<()> {
+        let mut state = lock(&self.state);
+        state.snapshot.messages.clear();
+        state
+            .snapshot
+            .transfers
+            .retain(|t| !["complete", "failed", "cancelled"].contains(&t.status.as_str()));
+        state.touch();
+        drop(state);
+        history::clear(&self.config.storage_dir)?;
+        *lock(&self.history_saved) = history::Stored::default();
+        Ok(())
     }
     fn local_profile(&self) -> Control {
         let state = lock(&self.state);
@@ -1076,8 +1161,16 @@ impl Engine {
                 p.permissions.sync_clipboard = false;
                 p.permissions.share_library = false;
                 p.permissions.share_media = false;
+                p.permissions.ask_files = false;
             }
             s.battery_received.remove(peer);
+            // Forgetting a device drops what was waiting for it.
+            s.outbox.retain(|item| item.peer != peer);
+            s.pending_offers.retain(|_, offer| offer.peer != peer);
+            s.accepted_offers.retain(|_, offer| offer.peer != peer);
+            s.snapshot.file_offers.retain(|offer| offer.peer_id != peer);
+            let outbox = s.outbox.clone();
+            self.save_outbox(&outbox);
             (session, self.save_trust(&s))
         };
         if let Some(session) = session {
@@ -1099,8 +1192,10 @@ impl Engine {
         let allowed = match value {
             "allow" => true,
             "block" => false,
+            "ask" if permission == "files" => true,
             _ => bail!("Permission value must be allow or block"),
         };
+        let ask = value == "ask";
         let (session, cancelled) = {
             let mut state = lock(&self.state);
             let mut trusted = state.trusted.clone();
@@ -1109,7 +1204,10 @@ impl Engine {
                 .filter(|p| p.paired)
                 .context("Pair this device before changing its sharing permissions")?;
             match permission {
-                "files" => paired.permissions.receive_files = allowed,
+                "files" => {
+                    paired.permissions.receive_files = allowed;
+                    paired.permissions.ask_files = ask;
+                }
                 "text" => paired.permissions.receive_text = allowed,
                 "battery" => paired.permissions.share_battery = allowed,
                 "clipboard" => paired.permissions.sync_clipboard = allowed,
@@ -1229,7 +1327,32 @@ impl Engine {
             ["text", "clipboard", "clipboardSync", "link"].contains(&kind),
             "Unsupported message kind"
         );
-        let s = self.authorized_session(peer)?;
+        let s = match self.authorized_session(peer) {
+            Ok(session) => session,
+            // Send later: a paired device gets it when it connects.
+            Err(_)
+                if kind != "clipboardSync"
+                    && lock(&self.state)
+                        .trusted
+                        .get(peer)
+                        .is_some_and(|p| p.paired) =>
+            {
+                ensure!(
+                    serde_json::to_vec(&Control::Text {
+                        id: String::new(),
+                        text: text.into(),
+                        kind: kind.into()
+                    })?
+                    .len()
+                        < protocol::CHUNK_SIZE,
+                    "Text is too large after encoding"
+                );
+                let id = uuid::Uuid::new_v4().to_string();
+                self.queue_text(peer, &id, text, kind)?;
+                return Ok(id);
+            }
+            Err(error) => return Err(error),
+        };
         if kind == "clipboardSync" {
             ensure!(
                 lock(&self.state)
@@ -1420,6 +1543,7 @@ impl Engine {
         }
         drop(state);
         self.flush_trust();
+        self.flush_history();
     }
     fn authorized_session(&self, peer: &str) -> Result<Arc<Session>> {
         let state = lock(&self.state);
@@ -1548,9 +1672,8 @@ impl Engine {
             s.snapshot
                 .transfers
                 .iter()
-                .filter(
-                    |t| ["hashing", "queued", "sending", "receiving"].contains(&t.status.as_str())
-                )
+                .filter(|t| ["hashing", "queued", "waiting", "sending", "receiving"]
+                    .contains(&t.status.as_str()))
                 .count()
                 < 16,
             "Too many active transfers"
@@ -2509,28 +2632,36 @@ impl Engine {
                                     }));
                                     return Ok(None);
                                 }
-                                ensure!(incoming.len() < 4, "Too many incoming files");
-                                let temp = self
-                                    .config
-                                    .receive_dir
-                                    .join(format!(".oneconnect-{}.part", uuid::Uuid::new_v4()));
-                                let mut options = std::fs::OpenOptions::new();
-                                options.write(true).create_new(true);
-                                #[cfg(unix)]
+                                if state
+                                    .trusted
+                                    .get(peer)
+                                    .is_some_and(|p| p.permissions.ask_files)
                                 {
-                                    use std::os::unix::fs::OpenOptionsExt;
-                                    options.mode(0o600);
+                                    // Ask the person; a sender that understands waits longer.
+                                    if Self::hold_offer(&mut state, peer, &id, &name, size, &sha256)
+                                    {
+                                        let waits = state.snapshot.peers.iter().any(|p| {
+                                            p.id == peer
+                                                && p.capabilities
+                                                    .as_ref()
+                                                    .is_some_and(|c| c.contains_key("files.ask"))
+                                        });
+                                        if waits {
+                                            permit.send(Frame::Control(Control::FileWaiting {
+                                                id: id.clone(),
+                                            }));
+                                        }
+                                    } else {
+                                        permit.send(Frame::Control(Control::FileResult {
+                                            id: id.clone(),
+                                            ok: false,
+                                            error: Some(offers::OFFER_DECLINED.into()),
+                                        }));
+                                    }
+                                    return Ok(None);
                                 }
-                                let file = options.open(&temp)?;
-                                let pending = Incoming {
-                                    file: tokio::fs::File::from_std(file),
-                                    temp,
-                                    name: name.clone(),
-                                    size,
-                                    bytes: 0,
-                                    expected_hash: sha256,
-                                    hasher: Sha256::new(),
-                                };
+                                ensure!(incoming.len() < 4, "Too many incoming files");
+                                let pending = self.open_incoming(&name, size, &sha256)?;
                                 Self::add_transfer_locked(
                                     &mut state,
                                     Transfer {
@@ -2554,6 +2685,17 @@ impl Engine {
                                 incoming.insert(id, pending);
                             }
                         }
+                        Frame::Control(Control::FileWaiting { id }) => {
+                            let mut state = lock(&self.state);
+                            if let Some(transfer) = state.snapshot.transfers.iter_mut().find(|t| {
+                                t.id == id
+                                    && t.peer_id == peer
+                                    && t.direction == "send"
+                                    && t.status == "queued"
+                            }) {
+                                transfer.status = "waiting".into();
+                            }
+                        }
                         Frame::Control(Control::FileAccept { id }) => {
                             let terminal = {
                                 let mut state = lock(&self.state);
@@ -2566,7 +2708,7 @@ impl Engine {
                                     })
                                     .context("Unexpected file acceptance")?;
                                 match transfer.status.as_str() {
-                                    "queued" => {
+                                    "queued" | "waiting" => {
                                         transfer.status = "sending".into();
                                         false
                                     }
@@ -2586,6 +2728,24 @@ impl Engine {
                             if self.transfer_status(&id) == "cancelled" {
                                 incoming.remove(&id);
                                 continue;
+                            }
+                            if !incoming.contains_key(&id) {
+                                let accepted = {
+                                    let mut state = lock(&self.state);
+                                    match state.accepted_offers.get(&id) {
+                                        Some(offer) if offer.peer == peer => {
+                                            state.accepted_offers.remove(&id)
+                                        }
+                                        _ => None,
+                                    }
+                                };
+                                if let Some(offer) = accepted {
+                                    ensure!(incoming.len() < 4, "Too many incoming files");
+                                    incoming.insert(
+                                        id.clone(),
+                                        self.open_incoming(&offer.name, offer.size, &offer.sha256)?,
+                                    );
+                                }
                             }
                             let file = incoming
                                 .get_mut(&id)
@@ -2649,7 +2809,7 @@ impl Engine {
                                 .context("Unexpected file result")?;
                             ensure!(
                                 match transfer.status.as_str() {
-                                    "queued" => !ok,
+                                    "queued" | "waiting" => !ok,
                                     "sending" | "cancelled" | "failed" | "complete" => true,
                                     _ => false,
                                 },
@@ -2661,12 +2821,17 @@ impl Engine {
                             if terminal {
                                 continue;
                             }
+                            // Known reasons map to this build's own text; a peer's wording is never shown.
                             let error = error.map(|error| {
-                                if error == FILE_PERMISSION_DENIED {
-                                    FILE_PERMISSION_DENIED.into()
-                                } else {
-                                    "Receiving device could not verify or save the file".into()
-                                }
+                                [
+                                    FILE_PERMISSION_DENIED,
+                                    offers::OFFER_DECLINED,
+                                    offers::OFFER_UNANSWERED,
+                                ]
+                                .into_iter()
+                                .find(|known| *known == error)
+                                .unwrap_or("Receiving device could not verify or save the file")
+                                .to_owned()
                             });
                             self.update_transfer(
                                 &id,
@@ -2677,14 +2842,14 @@ impl Engine {
                         }
                         Frame::Control(Control::Cancel { id }) => {
                             incoming.remove(&id);
-                            if let Some(t) =
-                                lock(&self.state).snapshot.transfers.iter_mut().find(|t| {
-                                    t.id == id
-                                        && t.peer_id == peer
-                                        && ["hashing", "queued", "sending", "receiving"]
-                                            .contains(&t.status.as_str())
-                                })
-                            {
+                            let mut state = lock(&self.state);
+                            Self::forget_offer(&mut state, peer, &id);
+                            if let Some(t) = state.snapshot.transfers.iter_mut().find(|t| {
+                                t.id == id
+                                    && t.peer_id == peer
+                                    && ["hashing", "queued", "waiting", "sending", "receiving"]
+                                        .contains(&t.status.as_str())
+                            }) {
                                 t.status = "cancelled".into();
                             }
                         }
@@ -2848,10 +3013,17 @@ impl Engine {
                 sha256: hash,
             }))
             .await?;
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
-        while self.transfer_status(&id_text) == "queued" {
+        let offered = tokio::time::Instant::now();
+        loop {
+            let status = self.transfer_status(&id_text);
+            let limit = match status.as_str() {
+                "queued" => Duration::from_secs(20),
+                // The receiver is asking its owner.
+                "waiting" => offers::OFFER_WAIT,
+                _ => break,
+            };
             ensure!(
-                tokio::time::Instant::now() < deadline,
+                offered.elapsed() < limit,
                 "Receiving device did not accept this file"
             );
             tokio::time::sleep(Duration::from_millis(30)).await;

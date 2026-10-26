@@ -173,7 +173,6 @@ function pageProps(overrides: Partial<Parameters<typeof DevicePage>[0]> = {}) {
 
 describe('device settings and permissions', () => {
   it.each([
-    { label: 'Send you files', permission: 'files' as const, field: 'receiveFiles' as const },
     { label: 'Send you text and links', permission: 'text' as const, field: 'receiveText' as const },
   ])('changes only the selected $permission grant for an offline paired device and follows confirmed state', async ({ label, permission, field }) => {
     const user = userEvent.setup();
@@ -193,17 +192,28 @@ describe('device settings and permissions', () => {
     await user.click(screen.getByRole('switch', { name: label }));
     expect(state.run).toHaveBeenLastCalledWith({ action: 'set_permission', peerId: peer.id, permission, value: 'allow' });
   });
+  it('sets Send you files to Accept automatically, Ask each time or Don’t allow', async () => {
+    const user = userEvent.setup();
+    const state = fakeService();
+    const { rerender } = render(<DeviceSettings {...settingsProps({ service: state })} />);
+    const files = screen.getByRole('group', { name: 'Send you files' });
+    expect(within(files).getByRole('radio', { name: 'Accept automatically' })).toBeChecked();
+    await user.click(within(files).getByRole('radio', { name: 'Ask each time' }));
+    expect(state.run).toHaveBeenCalledWith({ action: 'set_permission', peerId: peer.id, permission: 'files', value: 'ask' }, `permission:${peer.id}:files`);
+    rerender(<DeviceSettings {...settingsProps({ service: state, peer: { ...peer, permissions: { ...peer.permissions, askFiles: true } } })} />);
+    expect(within(screen.getByRole('group', { name: 'Send you files' })).getByRole('radio', { name: 'Ask each time' })).toBeChecked();
+  });
   it('keeps other controls usable and focused while one change is pending', async () => {
     const user = userEvent.setup();
-    const state = fakeService(vi.fn().mockResolvedValue({ ok: true }), { pending: [`permission:${peer.id}:files`], errors: { [`permission:${peer.id}:text`]: 'Could not save sharing settings.' } });
+    const state = fakeService(vi.fn().mockResolvedValue({ ok: true }), { pending: [`permission:${peer.id}:text`], errors: { [`permission:${peer.id}:clipboard`]: 'Could not save sharing settings.' } });
     render(<DeviceSettings {...settingsProps({ service: state })} />);
-    const files = screen.getByRole('switch', { name: 'Send you files' });
-    files.focus();
-    await user.click(files);
+    const text = screen.getByRole('switch', { name: 'Send you text and links' });
+    text.focus();
+    await user.click(text);
     expect(state.run).not.toHaveBeenCalled();
-    expect(files).toHaveAttribute('aria-busy', 'true');
-    expect(files).toHaveFocus();
-    expect(files).toBeEnabled();
+    expect(text).toHaveAttribute('aria-busy', 'true');
+    expect(text).toHaveFocus();
+    expect(text).toBeEnabled();
     await user.click(screen.getByRole('switch', { name: 'See your battery' }));
     expect(state.run).toHaveBeenCalledWith({ action: 'set_permission', peerId: peer.id, permission: 'battery', value: 'allow' });
     // The error stays next to the control that caused it.
@@ -293,7 +303,9 @@ describe('device page', () => {
     expect(screen.getByRole('button', { name: 'Send files' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Send files' })).toHaveAccessibleDescription('My phone is offline');
     expect(screen.getByRole('button', { name: 'Send clipboard' })).toBeDisabled();
-    expect(screen.getByRole('textbox')).toBeDisabled();
+    // Text still goes out later; files need the device connected.
+    expect(screen.getByRole('textbox')).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Attach files' })).toBeDisabled();
     expect(screen.getByRole('heading', { name: 'Can’t reach My phone' })).toBeVisible();
     expect(screen.getByText('Its last message said it was paused. Resume OneConnect on My phone.')).toBeVisible();
   });
@@ -340,6 +352,16 @@ describe('choose what to share after adding a device', () => {
       { action: 'set_permission', peerId: peer.id, permission: 'clipboard', value: 'allow' },
     ]);
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+  it('asks before each file from someone else’s device', async () => {
+    const user = userEvent.setup();
+    const run = vi.fn().mockResolvedValue({ ok: true });
+    const view = render(<PairingDialog data={snapshot()} initialRequestId={request.id} available run={run} onClose={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: 'Codes match' }));
+    view.rerender(<PairingDialog data={{ ...snapshot(), pairingRequests: [] }} initialRequestId={request.id} available run={run} onClose={vi.fn()} />);
+    await user.click(screen.getByRole('radio', { name: 'It belongs to someone else' }));
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(run).toHaveBeenCalledWith({ action: 'set_permission', peerId: peer.id, permission: 'files', value: 'ask' }, 'share-setup');
   });
   it('recommends only files and text for someone else’s device', async () => {
     const user = userEvent.setup();

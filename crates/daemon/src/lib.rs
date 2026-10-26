@@ -211,6 +211,14 @@ pub fn dispatch(engine: &Arc<Engine>, request: Value) -> Value {
             }
             "mark_opened" => engine.mark_opened(field(&request, "messageId")?)?,
             "test_connection" => engine.test_connection(field(&request, "peerId")?)?,
+            "set_history_retention" => engine.set_history_retention(u32::try_from(
+                request["days"].as_u64().context("Missing days")?,
+            )?)?,
+            "clear_history" => engine.clear_history()?,
+            "answer_file_offer" => engine.answer_file_offer(
+                field(&request, "offerId")?,
+                request["accept"].as_bool().context("Missing accept")?,
+            )?,
             "network_changed" => engine.network_changed(),
             "connect" => {
                 connection = Some(engine.connect_with_receipt(field(&request, "address")?)?);

@@ -14,7 +14,7 @@ import { ActivityList } from './Activity';
 import type { ActivityHandlers } from './Activity';
 import BatchPanel from './BatchPanel';
 import PairingDialog from './PairingDialog';
-import { activityOf, canSend, friendlyError, shareableText } from './model';
+import { activityOf, canSend, friendlyError, readableBytes, shareableText } from './model';
 import type { FileBatch, Message, Peer, Snapshot, Transfer } from './model';
 import * as service from './service';
 import { actionKey, useService } from './use-service';
@@ -207,6 +207,7 @@ export default function App() {
     {showContent && <main id="main-content" className="content" tabIndex={-1}>
       {serviceProblem && <div className={`service-banner ${connectionError ? 'has-error' : ''}`} role={connectionError ? 'alert' : 'status'}><span className="banner-icon">{loading ? <LoaderCircle size={18} className="spin" /> : <Radio size={18} />}</span><div><strong>{loading ? t('service.starting') : service.nativeAvailable ? t('service.notResponding') : t('service.preview')}</strong><span>{connectionError || (service.nativeAvailable ? t('service.checking') : t('service.previewHelp'))}</span></div>{service.nativeAvailable && <button className="text-button" onClick={() => void refresh()}>{t('action.retry')} <ArrowRight size={15} /></button>}</div>}
       {(data?.pairingRequests.length ?? 0) > 0 && dialog !== 'pairing' && <div className="request-banner" role="status"><ShieldCheck size={20} aria-hidden="true" /><div><strong>{t('pairing.wantsToConnect', { device: data!.pairingRequests[0].peerName })}</strong><span>{t('pairing.reviewHelp')}</span></div><button className="button small primary" onClick={() => openPairing(data?.pairingRequests[0]?.id)}>{t('action.review')} <ArrowRight size={15} /></button></div>}
+      {(data?.fileOffers ?? []).map((offer) => { const from = peers.find((peer) => peer.id === offer.peerId); const key = `offer:${offer.id}`; return <div className="request-banner" role="status" key={offer.id}><Upload size={20} aria-hidden="true" /><div><strong>{t('offer.title', { device: from ? nameOf(from) : t('device.fallbackName'), file: offer.fileName })}</strong><span>{t('offer.size', { size: readableBytes(offer.size) })}</span>{errorFor(key) && <span className="error-text inline" role="alert">{errorFor(key)}</span>}</div><button className="button small secondary" aria-busy={pending(key) || undefined} onClick={() => void run({ action: 'answer_file_offer', offerId: offer.id, accept: false }, key)}>{t('offer.decline')}</button><button className="button small primary" aria-busy={pending(key) || undefined} onClick={() => void run({ action: 'answer_file_offer', offerId: offer.id, accept: true }, key)}>{t('offer.accept')}</button></div>; })}
       {fileQueue.error && <p className="queue-error" role="alert">{fileQueue.error}</p>}
 
       {view.kind === 'home' && (peers.length === 0 ? <section className="empty-devices"><h1>{t('devices.emptyTitle')}</h1><p>{t('devices.emptyBody')}</p><button className="button primary" onClick={() => openPairing()}><Plus size={18} />{t('action.addDevice')}</button><small>{t('devices.emptyNote')}</small></section> : null)}

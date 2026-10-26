@@ -89,6 +89,10 @@ pub(crate) enum Control {
     FileAccept {
         id: String,
     },
+    /// The receiver is asking its owner; wait for FileAccept or FileResult.
+    FileWaiting {
+        id: String,
+    },
     FileEnd {
         id: String,
     },

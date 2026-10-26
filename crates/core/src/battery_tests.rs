@@ -58,6 +58,8 @@ fn fixture() -> (State, Arc<Session>) {
                 libraries: vec![],
                 media: vec![],
                 grant_requests: vec![],
+                history_retention_days: 0,
+                file_offers: vec![],
             },
             trusted: BTreeMap::from([("peer".into(), peer)]),
             sessions: HashMap::from([("peer".into(), session.clone())]),
@@ -70,6 +72,9 @@ fn fixture() -> (State, Arc<Session>) {
             grants_revision: 1,
             peer_grants_revision: HashMap::new(),
             grant_requested: HashMap::new(),
+            pending_offers: HashMap::new(),
+            accepted_offers: HashMap::new(),
+            outbox: vec![],
         },
         session,
     )
@@ -100,6 +105,7 @@ fn engine(root: &Path) -> Engine {
         media_commands_ready: Arc::new(tokio::sync::Notify::new()),
         trust_changed: Arc::new(tokio::sync::Notify::new()),
         trust_dirty: AtomicBool::new(false),
+        history_saved: Mutex::new(history::Stored::default()),
     }
 }
 fn value(frame: Option<Frame>) -> Option<Option<BatteryStatus>> {

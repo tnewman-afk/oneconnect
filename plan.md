@@ -2,7 +2,7 @@
 
 Prepared 26 October 2026 on branch `vs/gifted-pascal-hzfm9o`.
 
-**Implementation status (26 Oct 2026, branch `codex/redesign-plan`):** Phase 0 and Phase 1 of the [roadmap](#14-roadmap) are implemented and covered by automated tests; Phases 2–5 are not started. Gate items that need physical devices, an Android emulator run of the propagation test, or a usability round are not yet verified. The [feature ledger](docs/FEATURES.md) records what is implemented.
+**Implementation status (26 Oct 2026, branch `codex/redesign-plan`):** Phase 0 and Phase 1 of the [roadmap](#14-roadmap) are implemented and covered by automated tests. Phase 2 is mostly implemented; what remains is listed under [Phase 2 progress](#phase-2-progress). Phases 3–5 are not started. Gate items that need physical devices, an Android emulator run, a usability round or manual screen-reader passes are not yet verified. The [feature ledger](docs/FEATURES.md) records what is implemented.
 
 **Decisions confirmed (26 Oct 2026):** skip code comparison after a QR scan; default-on clipboard, media and battery sharing for devices marked "My device"; Activity history kept 7 days by default, encrypted on the device. See [16](#16-decisions-needed-and-risks).
 
@@ -1259,6 +1259,20 @@ Can ship before the redesign; touches existing screens only.
 - Step counts in [3.2](#32-unnecessary-steps) met.
 - Usability round passes ([15](#15-how-we-will-measure-success)).
 - WCAG 2.2 AA automated checks and manual screen-reader and keyboard runs pass on Windows, Linux (GNOME and KDE) and Android.
+
+#### Phase 2 progress
+
+Status on 26 Oct 2026. "Done" means implemented with automated tests on this branch; nothing here has been checked on physical devices, an emulator or with users yet.
+
+| Item | Status |
+| --- | --- |
+| Shared tokens and strings | Done. `packages/design-tokens/tokens.json` and `packages/strings/en.json` (ICU plurals) generate desktop CSS and TypeScript, Android `Tokens.kt` and `strings.xml`, and the desktop host's Rust strings (`scripts/generate-shared.mjs`). CI fails on stale output, any raw colour in desktop CSS/TSX or Android Kotlin, and hard-coded text in desktop TSX and the new Android screens. **Remaining:** older Android screens (Settings page, Browse files/Photos, Media, scanner) still hard-code English text. |
+| Desktop shell | Done: two-pane layout (280 / 240 px sidebar, single pane below 760 px); device list with status, battery, unread count, hover/focus quick actions and arrow-key focus; Nearby with Add; device page (quick actions, tabs only for allowed features, Ask rows, offline help, Activity thread, composer with Enter to send and link detection); drag and drop onto the window; device settings in both directions with nickname; Choose what to share after pairing; app settings in §6.9 order with motion, text size and density; privacy overview; command palette; connection help with real checks; keyboard map; polite live announcements. |
+| Desktop host | Done: tray menu per device (Send files…, Send clipboard, Open), Open and Quit; native notifications for files, text, links, pairing requests and file offers; start at sign-in in tray mode (on after first run in release builds); single instance with `oneconnect://` deep links; window size/position remembered; closing the window destroys the webview and keeps OneConnect in the tray. **Remaining:** notification action buttons (Tauri desktop notifications have no actions; clicking opens nothing yet), file-manager Send to (Windows SendTo, Linux service menus, `oneconnect send --pick`), global shortcuts, and a GNOME fallback when no tray host exists. |
+| Android structure | Done: stable Devices / Activity / Settings, device screen pushed on phones, navigation rail at ≥ 600 dp and list-detail at ≥ 840 dp; device cards with Send files and Send clipboard; quick-action grid; one Activity thread and composer; device settings in both directions with Ask; Add device sheet (Scan code, Nearby, Other ways); Choose what to share after pairing. **Remaining:** Show my code (phone-shown QR), unread counts, `NavigationSuiteScaffold`/`ListDetailPaneScaffold` (hand-built breakpoints are used instead, no new dependencies), connection help and privacy overview on Android. |
+| Android integrations | Done: received files saved to Downloads/OneConnect via MediaStore (option to keep them private); notification actions Open, Share, Copy, Open link and Accept/Decline; Direct Share target per device; app shortcuts (Send clipboard, Add device); Send clipboard Quick Settings tile. **Remaining:** the Android 17 local-network permission flow (target SDK is still 36), Pause tile. |
+| Engine features | Done: ask before receiving (`files` = allow / ask / block, `fileWaiting` protocol message gated by the `files.ask` capability, 110 s answer window); send later for text, links and clipboard (sealed outbox, sent on reconnect, expires after 7 days); Activity history kept across restarts (7-day default, until restart / 7 / 30 days, clear), sealed with ChaCha20-Poly1305 under a key derived from the device identity key, clipboard never stored; trust profiles through the pairing step; grant requests and Test connection from Phase 1. **Remaining:** send later for files; Linux Secret Service (the identity key, and so the history key, is a private file on Linux). |
+| Gate | Not verified: step counts by observation, usability round, manual WCAG passes, physical-device and emulator runs. |
 
 ### Phase 3 — Daily-use parity (XL)
 

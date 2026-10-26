@@ -156,6 +156,8 @@ pub struct PeerPermissions {
     pub sync_clipboard: bool,
     pub share_library: bool,
     pub share_media: bool,
+    /// With receive_files: ask the person before each file (someone else's device).
+    pub ask_files: bool,
 }
 impl Default for PeerPermissions {
     fn default() -> Self {
@@ -166,8 +168,19 @@ impl Default for PeerPermissions {
             sync_clipboard: false,
             share_library: false,
             share_media: false,
+            ask_files: false,
         }
     }
+}
+/// "Pixel 9 wants to send report.pdf": waiting for Accept or Decline.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileOffer {
+    pub id: String,
+    pub peer_id: String,
+    pub file_name: String,
+    pub size: u64,
+    pub offered_at: u64,
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -262,6 +275,14 @@ pub struct Snapshot {
     pub media: Vec<RemoteMedia>,
     #[serde(default)]
     pub grant_requests: Vec<GrantRequest>,
+    #[serde(default)]
+    pub file_offers: Vec<FileOffer>,
+    /// How long Activity is kept: 0 (until restart), 7 or 30 days.
+    #[serde(default = "default_retention")]
+    pub history_retention_days: u32,
+}
+fn default_retention() -> u32 {
+    crate::history::DEFAULT_RETENTION_DAYS
 }
 impl Snapshot {
     /// Text, links and clipboard items that arrived from other devices.

@@ -123,7 +123,7 @@ import kotlinx.coroutines.withContext
         navigation = NavigationCallbacks(onAdd = { addDevice = true }, onRename = { rename = true }, onRunningChange = onRunningChange, onSelectPairingRequest = onSelectPairingRequest),
         device = device,
     ) {
-        SettingsPage(snapshot, state.running, theme, motion, { rename = true }, onRunningChange, onNotifications, onThemeChange, onMotionChange, notificationOptions, onNotificationOptions, onCopy, keepPrivate, onKeepPrivate)
+        SettingsPage(snapshot, state.running, theme, motion, { rename = true }, onRunningChange, onNotifications, onThemeChange, onMotionChange, notificationOptions, onNotificationOptions, onCopy, keepPrivate, onKeepPrivate, onCommand)
     }
 
     if (addDevice) AddDeviceSheet(state, onDismiss = { addDevice = false }, onScan = { addDevice = false; scanCode = true }) { address ->
@@ -154,9 +154,12 @@ import kotlinx.coroutines.withContext
         )
     }
     /** After adding a device: one step to choose what it can do, then open it. */
-    val applySetup = { peer: Peer, choices: Map<String, Boolean> ->
+    val applySetup = { peer: Peer, choices: Map<String, Boolean>, mine: Boolean ->
         choices.forEach { (feature, wanted) ->
-            if (peer.permissions.allows(feature) != wanted) onCommand("setPermission", listOf("peerId" to peer.id, "permission" to feature, "value" to if (wanted) "allow" else "block"))
+            // Someone else's device asks before each file (plan §12.1).
+            val value = when { !wanted -> "block"; feature == "files" && !mine -> "ask"; else -> "allow" }
+            val current = when { !peer.permissions.allows(feature) -> "block"; feature == "files" && peer.permissions.askFiles -> "ask"; else -> "allow" }
+            if (current != value) onCommand("setPermission", listOf("peerId" to peer.id, "permission" to feature, "value" to value))
         }
         onDismissConnectionFlow()
         selectedId = peer.id
@@ -181,7 +184,7 @@ import kotlinx.coroutines.withContext
                 dismissButton = { TextButton(onClick = onDismissConnectionFlow) { Text(stringResource(R.string.phone_close)) } })
             ConnectionPhase.CONNECTED -> {
                 val peer = snapshot.peers.find { it.id == outgoing.receipt?.peerId && it.paired }
-                if (peer != null) ShareSetupDialog(peer) { applySetup(peer, it) }
+                if (peer != null) ShareSetupDialog(peer) { choices, mine -> applySetup(peer, choices, mine) }
                 else AlertDialog(onDismissRequest = onDismissConnectionFlow, title = { Text(stringResource(R.string.phone_connected, outgoing.peerName ?: stringResource(R.string.pairing_your_device))) },
                     confirmButton = { Button(onClick = onDismissConnectionFlow) { Text(stringResource(R.string.action_done)) } })
             }
@@ -191,11 +194,20 @@ import kotlinx.coroutines.withContext
     if (state.outgoingConnection == null && state.incomingPairing != null && state.pairingRequestToDisplay() == null) {
         val selected = state.incomingPairing
         val peer = snapshot.peers.find { it.id == selected.peerId && it.paired && it.online }
-        if (peer != null) ShareSetupDialog(peer) { applySetup(peer, it) }
+        if (peer != null) ShareSetupDialog(peer) { choices, mine -> applySetup(peer, choices, mine) }
         else AlertDialog(onDismissRequest = onDismissConnectionFlow,
             title = { Text(stringResource(R.string.pairing_ended, selected.peerName)) },
             text = { Text(stringResource(R.string.pairing_ended_help, selected.peerName)) },
             confirmButton = { TextButton(onClick = onDismissConnectionFlow) { Text(stringResource(R.string.phone_close)) } })
+    }
+    // Ask before receiving: one offer at a time, oldest first.
+    snapshot.fileOffers.firstOrNull()?.let { offer ->
+        val from = snapshot.peers.find { it.id == offer.peerId }?.name ?: stringResource(R.string.device_fallback_name)
+        AlertDialog(onDismissRequest = { },
+            title = { Text(stringResource(R.string.offer_title, from, offer.fileName)) },
+            text = { Text(stringResource(R.string.offer_size, formatBytes(offer.size))) },
+            confirmButton = { Button(onClick = { onCommand("answerFileOffer", listOf("offerId" to offer.id, "accept" to "true")) }) { Text(stringResource(R.string.offer_accept)) } },
+            dismissButton = { TextButton(onClick = { onCommand("answerFileOffer", listOf("offerId" to offer.id, "accept" to "false")) }) { Text(stringResource(R.string.offer_decline)) } })
     }
     if (rename) {
         var name by remember { mutableStateOf(snapshot.localDevice.name) }
@@ -259,7 +271,7 @@ private fun android.content.Context.toast(text: String) = android.widget.Toast.m
     }
 }
 
-@Composable private fun SettingsPage(snapshot: Snapshot, running: Boolean, theme: ThemeChoice, motion: Boolean, onRename: () -> Unit, onRunningChange: (Boolean) -> Unit, onNotifications: () -> Unit, onThemeChange: (ThemeChoice) -> Unit, onMotionChange: (Boolean) -> Unit, options: NotificationOptions, onOptions: (NotificationOptions) -> Unit, onCopy: (String) -> Unit, keepPrivate: Boolean, onKeepPrivate: (Boolean) -> Unit) {
+@Composable private fun SettingsPage(snapshot: Snapshot, running: Boolean, theme: ThemeChoice, motion: Boolean, onRename: () -> Unit, onRunningChange: (Boolean) -> Unit, onNotifications: () -> Unit, onThemeChange: (ThemeChoice) -> Unit, onMotionChange: (Boolean) -> Unit, options: NotificationOptions, onOptions: (NotificationOptions) -> Unit, onCopy: (String) -> Unit, keepPrivate: Boolean, onKeepPrivate: (Boolean) -> Unit, onCommand: (String, List<Pair<String, String>>) -> Unit) {
     // Read again when the network changes, not on a timer.
     val context = LocalContext.current
     var networkChanges by remember { mutableIntStateOf(0) }
@@ -302,6 +314,17 @@ private fun android.content.Context.toast(text: String) = android.widget.Toast.m
         }
         item { Text(stringResource(R.string.phone_received_files), style = MaterialTheme.typography.titleLarge) }
         item { SwitchTile(stringResource(R.string.phone_keep_private), stringResource(R.string.phone_keep_private_help), keepPrivate, onKeepPrivate) }
+        item { Text(stringResource(R.string.settings_history), style = MaterialTheme.typography.titleLarge) }
+        item { Text(stringResource(R.string.settings_history_help), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0, 7, 30).forEach { days ->
+                    FilterChip(selected = snapshot.historyRetentionDays == days, enabled = running, onClick = { onCommand("setHistoryRetention", listOf("days" to days.toString())) },
+                        label = { Text(if (days == 0) stringResource(R.string.choice_until_restart) else pluralStringResource(R.plurals.choice_days, days, days)) })
+                }
+            }
+        }
+        item { OutlinedButton(onClick = { onCommand("clearHistory", emptyList()) }, enabled = running) { Text(stringResource(R.string.settings_clear_history)) } }
         item { Text("Connections", style = MaterialTheme.typography.titleLarge) }
         item { SwitchTile("Pause connections", "Stop finding and connecting to your devices until you resume", !running) { onRunningChange(!it) } }
         item { Text("Appearance", style = MaterialTheme.typography.titleLarge) }

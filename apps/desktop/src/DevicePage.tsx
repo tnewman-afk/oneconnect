@@ -6,7 +6,7 @@ import Composer from './Composer';
 import Library from './Library';
 import { ActivityList } from './Activity';
 import type { ActivityHandlers } from './Activity';
-import { activityOf, canSend, deviceStatus, peerAllows } from './model';
+import { activityOf, canQueue, canSend, deviceStatus, peerAllows } from './model';
 import type { Feature, Peer, RemoteMedia, Snapshot } from './model';
 import { actionKey } from './use-service';
 import type { ServiceState } from './use-service';
@@ -91,7 +91,7 @@ export default function DevicePage({ peer, data, available, service, handlers, f
           {service.errorFor(`reconnect:${peer.id}`) && <p className="error-text inline" role="alert">{service.errorFor(`reconnect:${peer.id}`)}</p>}
         </div>}
         <div className="thread">{entries.length ? <ActivityList entries={entries} peers={data.peers} handlers={handlers} label={t('device.activityWith', { device: peer.name })} /> : <EmptyState icon={<ActivityIcon size={28} />} title={t('activity.emptyTitle')} description={t('activity.emptyDevice', { device: peer.name })} />}<div ref={end} /></div>
-        <Composer peer={peer} canSend={sendAllowed} filesBusy={filesBusy} sending={service.pending(textKey('text')) || service.pending(textKey('link'))} error={service.errorFor(textKey('text')) || service.errorFor(textKey('link'))} onFiles={onSendFiles} onPaste={onPaste} onSend={async (text, kind) => Boolean(await service.run({ action: 'send_text', peerId: peer.id, text, kind }, textKey(kind)))} />
+        <Composer peer={peer} canSend={canQueue(available, peer)} online={sendAllowed} filesBusy={filesBusy} sending={service.pending(textKey('text')) || service.pending(textKey('link'))} error={service.errorFor(textKey('text')) || service.errorFor(textKey('link'))} onFiles={onSendFiles} onPaste={onPaste} onSend={async (text, kind) => Boolean(await service.run({ action: 'send_text', peerId: peer.id, text, kind }, textKey(kind)))} />
       </>}
       {(tab === 'files' || tab === 'photos') && <Library photos={tab === 'photos'} peer={peer} data={data} available={available} service={service} />}
       {tab === 'media' && <MediaPanel peer={peer} media={media} available={sendAllowed} service={service} />}

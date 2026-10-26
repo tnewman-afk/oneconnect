@@ -240,7 +240,7 @@ class NavigationCallbacks(
 }
 
 /** "Choose what to share with Pixel 9": one step after adding a device. */
-@Composable internal fun ShareSetupDialog(peer: Peer, onDone: (Map<String, Boolean>) -> Unit) {
+@Composable internal fun ShareSetupDialog(peer: Peer, onDone: (choices: Map<String, Boolean>, mine: Boolean) -> Unit) {
     var mine by rememberSaveable { mutableStateOf(true) }
     var choices by remember { mutableStateOf(trustDefaults(true)) }
     val labels = mapOf("files" to R.string.grant_files, "text" to R.string.grant_text, "battery" to R.string.grant_battery, "clipboard" to R.string.grant_clipboard_setup, "media" to R.string.grant_media, "library" to R.string.grant_library)
@@ -264,5 +264,5 @@ class NavigationCallbacks(
                 item { Text(stringResource(R.string.setup_sensitive_later), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         },
-        confirmButton = { Button(onClick = { onDone(choices) }) { Text(stringResource(R.string.action_done)) } })
+        confirmButton = { Button(onClick = { onDone(choices, mine) }) { Text(stringResource(R.string.action_done)) } })
 }

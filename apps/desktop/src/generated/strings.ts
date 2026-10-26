@@ -467,6 +467,25 @@ export interface StringParams {
   "phone.confirmingScan": undefined;
   "phone.waitingAt": { "address": string | number };
   "phone.noneConnected": undefined;
+  "settings.history": undefined;
+  "settings.historyHelp": undefined;
+  "settings.historyKeep": undefined;
+  "settings.clearHistory": undefined;
+  "settings.clearHistoryHelp": undefined;
+  "choice.untilRestart": undefined;
+  "choice.days": { "count": number };
+  "notify.offer": { "device": string | number; "file": string | number };
+  "notify.offerBody": undefined;
+  "offer.title": { "device": string | number; "file": string | number };
+  "offer.size": { "size": string | number };
+  "offer.accept": undefined;
+  "offer.decline": undefined;
+  "transfer.waitingAccept": { "device": string | number };
+  "delivery.queued": { "device": string | number };
+  "delivery.expired": { "device": string | number };
+  "grant.filesAuto": undefined;
+  "grant.filesAsk": undefined;
+  "grant.filesBlock": undefined;
 }
 export type StringKey = keyof StringParams;
 export const messages: Record<StringKey, readonly MessagePart[]> = {
@@ -1126,7 +1145,7 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
       "type": "arg",
       "name": "device"
     },
-    " is offline"
+    " is offline. What you send now goes out when it connects."
   ],
   "composer.attach": [
     "Attach files"
@@ -2532,5 +2551,116 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "phone.noneConnected": [
     "No devices connected"
+  ],
+  "settings.history": [
+    "Activity history"
+  ],
+  "settings.historyHelp": [
+    "Kept on this device and encrypted. Clipboard items are never kept."
+  ],
+  "settings.historyKeep": [
+    "Keep Activity"
+  ],
+  "settings.clearHistory": [
+    "Clear Activity"
+  ],
+  "settings.clearHistoryHelp": [
+    "Removes finished items from Activity on this device. Your devices keep their own."
+  ],
+  "choice.untilRestart": [
+    "Until restart"
+  ],
+  "choice.days": [
+    {
+      "type": "plural",
+      "name": "count",
+      "branches": {
+        "one": [
+          {
+            "type": "count",
+            "name": "count"
+          },
+          " day"
+        ],
+        "other": [
+          {
+            "type": "count",
+            "name": "count"
+          },
+          " days"
+        ]
+      }
+    }
+  ],
+  "notify.offer": [
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " wants to send ",
+    {
+      "type": "arg",
+      "name": "file"
+    }
+  ],
+  "notify.offerBody": [
+    "Open OneConnect to accept or decline."
+  ],
+  "offer.title": [
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " wants to send ",
+    {
+      "type": "arg",
+      "name": "file"
+    }
+  ],
+  "offer.size": [
+    {
+      "type": "arg",
+      "name": "size"
+    },
+    " · Accept to save it to your received files."
+  ],
+  "offer.accept": [
+    "Accept"
+  ],
+  "offer.decline": [
+    "Decline"
+  ],
+  "transfer.waitingAccept": [
+    "Waiting for ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " to accept"
+  ],
+  "delivery.queued": [
+    "Sends when ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " connects"
+  ],
+  "delivery.expired": [
+    "Not sent: ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " didn’t connect within 7 days"
+  ],
+  "grant.filesAuto": [
+    "Accept automatically"
+  ],
+  "grant.filesAsk": [
+    "Ask each time"
+  ],
+  "grant.filesBlock": [
+    "Don’t allow"
   ]
 };

@@ -167,6 +167,21 @@ fn dispatch(
             engine.mark_opened(string(request, "messageId")?)?;
             Ok(Value::Null)
         }
+        "setHistoryRetention" => {
+            engine.set_history_retention(string(request, "days")?.parse()?)?;
+            Ok(Value::Null)
+        }
+        "answerFileOffer" => {
+            engine.answer_file_offer(
+                string(request, "offerId")?,
+                string(request, "accept")? == "true",
+            )?;
+            Ok(Value::Null)
+        }
+        "clearHistory" => {
+            engine.clear_history()?;
+            Ok(Value::Null)
+        }
         "testConnection" => {
             engine.test_connection(string(request, "peerId")?)?;
             Ok(Value::Null)

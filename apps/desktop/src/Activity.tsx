@@ -27,6 +27,7 @@ export function transferLabel(transfer: Transfer, peerName: string): string {
   switch (transfer.status) {
     case 'hashing': return t('transfer.preparing');
     case 'queued': return t('transfer.waitingFor', { device: peerName });
+    case 'waiting': return t('transfer.waitingAccept', { device: peerName });
     case 'sending': case 'receiving': return t('transfer.percent', { percent: Math.round(progressOf(transfer)) });
     case 'failed': return isOutgoing(transfer) ? t('transfer.failedSend') : t('transfer.failedReceive');
     case 'cancelled': return t('transfer.cancelled');
@@ -55,8 +56,14 @@ function TransferItem({ transfer, peerName, showPeer, handlers }: { transfer: Tr
   </>;
 }
 
-function deliveryLabel(message: Message): string {
-  return message.delivery === 'opened' ? t('delivery.opened') : message.delivery === 'delivered' ? t('delivery.delivered') : t('delivery.sent');
+function deliveryLabel(message: Message, peerName: string): string {
+  switch (message.delivery) {
+    case 'opened': return t('delivery.opened');
+    case 'delivered': return t('delivery.delivered');
+    case 'queued': return t('delivery.queued', { device: peerName });
+    case 'expired': return t('delivery.expired', { device: peerName });
+    default: return t('delivery.sent');
+  }
 }
 function MessageItem({ message, peerName, showPeer, handlers, updates = 1 }: { message: Message; peerName: string; showPeer: boolean; handlers: ActivityHandlers; updates?: number }) {
   const link = message.kind === 'link' || isLink(message.text);
@@ -65,7 +72,7 @@ function MessageItem({ message, peerName, showPeer, handlers, updates = 1 }: { m
   return <>
     <span className={`activity-icon ${sent ? '' : 'incoming'}`} aria-hidden="true">{link ? <Link2 size={18} /> : message.kind.startsWith('clipboard') ? <Clipboard size={18} /> : <MessageSquare size={18} />}</span>
     <div className="activity-body">
-      <span className="activity-meta">{showPeer && <>{sent ? t('activity.toDevice', { device: peerName }) : t('activity.fromDevice', { device: peerName })}<i>·</i></>}{kind}{updates > 1 && <><i>·</i>{t('activity.clipboardUpdates', { count: updates })}</>}{sent && <><i>·</i>{deliveryLabel(message)}</>}</span>
+      <span className="activity-meta">{showPeer && <>{sent ? t('activity.toDevice', { device: peerName }) : t('activity.fromDevice', { device: peerName })}<i>·</i></>}{kind}{updates > 1 && <><i>·</i>{t('activity.clipboardUpdates', { count: updates })}</>}{sent && <><i>·</i>{deliveryLabel(message, peerName)}</>}</span>
       <p className={`activity-text ${link ? 'link' : ''}`}>{message.text}</p>
     </div>
     <div className="activity-actions">

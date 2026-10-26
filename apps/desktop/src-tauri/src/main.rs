@@ -97,6 +97,8 @@ enum FeaturePermission {
 enum PermissionDecision {
     Allow,
     Block,
+    /// Files only: ask before each file.
+    Ask,
 }
 
 /// An explicit allowlist keeps arbitrary daemon operations and filesystem paths
@@ -179,6 +181,15 @@ enum ServiceAction {
     TestConnection {
         #[serde(rename = "peerId")]
         peer_id: String,
+    },
+    SetHistoryRetention {
+        days: u32,
+    },
+    ClearHistory,
+    AnswerFileOffer {
+        #[serde(rename = "offerId")]
+        offer_id: String,
+        accept: bool,
     },
 }
 
@@ -979,6 +990,10 @@ mod tests {
             json!({"action":"dismiss_grant_request","requestId":"request"}),
             json!({"action":"mark_opened","messageId":"message"}),
             json!({"action":"test_connection","peerId":"peer"}),
+            json!({"action":"set_history_retention","days":7}),
+            json!({"action":"clear_history"}),
+            json!({"action":"answer_file_offer","offerId":"offer","accept":true}),
+            json!({"action":"set_permission","peerId":"peer","permission":"files","value":"ask"}),
         ] {
             let parsed = serde_json::from_value::<ServiceAction>(request.clone()).unwrap();
             assert_eq!(serde_json::to_value(parsed).unwrap(), request);
