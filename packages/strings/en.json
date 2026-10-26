@@ -508,5 +508,14 @@
   "scan.afterScan": "After scanning, check the code on both screens.",
   "scan.useAddress": "Use an address",
   "scan.unavailable": "Camera unavailable. Use an address to connect.",
-  "scan.notOneConnect": "That code is not from OneConnect. Try your computer’s pairing code."
+  "scan.notOneConnect": "That code is not from OneConnect. Try your computer’s pairing code.",
+  "media.subtitle": "Control playback on {device}",
+  "media.noPlayer": "No player available",
+  "media.noPlayerHelp": "On the PC, let this phone control its media in device settings, then play something in a supported player.",
+  "media.onDevice": "Media on {device}",
+  "media.playing": "Playing",
+  "media.paused": "Paused",
+  "media.back15": "Back 15 seconds",
+  "media.forward15": "Forward 15 seconds",
+  "media.notificationHint": "Choose what appears in notifications under Settings › Notifications."
 }

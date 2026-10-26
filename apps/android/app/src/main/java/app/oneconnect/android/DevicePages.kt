@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -90,14 +91,14 @@ import kotlinx.coroutines.withContext
         if (status != null) onCommand("mediaCommand", listOf("peerId" to peer.id, "sessionId" to status.sessionId, "command" to action, "positionMs" to position.toString()))
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        PageHeading("Media", "Control playback on ${peer.name}")
+        PageHeading(stringResource(R.string.tab_media), stringResource(R.string.media_subtitle, peer.name))
         if (status == null || !peer.online) {
-            EmptyCard(Icons.Outlined.PlayCircle, "No player available", "Enable Media controls for this phone in the PC's device settings, then start a video or music in a supported player.")
+            EmptyCard(Icons.Outlined.PlayCircle, stringResource(R.string.media_no_player), stringResource(R.string.media_no_player_help))
         } else {
             Icon(Icons.Outlined.MusicNote, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.primary)
-            Text(status.title.ifBlank { "Media on ${peer.name}" }, style = MaterialTheme.typography.headlineSmall)
+            Text(status.title.ifBlank { stringResource(R.string.media_on_device, peer.name) }, style = MaterialTheme.typography.headlineSmall)
             Text(status.artist, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(if (status.playing) "Playing" else "Paused")
+            Text(stringResource(if (status.playing) R.string.media_playing else R.string.media_paused))
             var position by remember(status.sessionId) { mutableFloatStateOf(status.positionMs.toFloat()) }
             var dragging by remember(status.sessionId) { mutableStateOf(false) }
             LaunchedEffect(status.positionMs, dragging) { if (!dragging) position = status.positionMs.toFloat() }
@@ -107,16 +108,16 @@ import kotlinx.coroutines.withContext
                 Text("${mediaTime(position.toLong())} / ${mediaTime(status.durationMs)}")
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                IconButton(onClick = { command("previous") }, enabled = enabled && "previous" in status.actions) { Icon(Icons.Outlined.SkipPrevious, "Previous") }
-                IconButton(onClick = { command("seek", (status.positionMs - 15000).coerceAtLeast(0)) }, enabled = enabled && "seek" in status.actions) { Icon(Icons.Outlined.FastRewind, "Back 15 seconds") }
+                IconButton(onClick = { command("previous") }, enabled = enabled && "previous" in status.actions) { Icon(Icons.Outlined.SkipPrevious, stringResource(R.string.media_previous)) }
+                IconButton(onClick = { command("seek", (status.positionMs - 15000).coerceAtLeast(0)) }, enabled = enabled && "seek" in status.actions) { Icon(Icons.Outlined.FastRewind, stringResource(R.string.media_back15)) }
                 val action = if (status.playing) "pause" else "play"
-                FilledIconButton(onClick = { command(action) }, enabled = enabled && action in status.actions) { Icon(if (status.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, if (status.playing) "Pause" else "Play") }
-                IconButton(onClick = { command("seek", (status.positionMs + 15000).coerceAtMost(status.durationMs)) }, enabled = enabled && "seek" in status.actions) { Icon(Icons.Outlined.FastForward, "Forward 15 seconds") }
-                IconButton(onClick = { command("next") }, enabled = enabled && "next" in status.actions) { Icon(Icons.Outlined.SkipNext, "Next") }
+                FilledIconButton(onClick = { command(action) }, enabled = enabled && action in status.actions) { Icon(if (status.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, stringResource(if (status.playing) R.string.media_pause else R.string.media_play)) }
+                IconButton(onClick = { command("seek", (status.positionMs + 15000).coerceAtMost(status.durationMs)) }, enabled = enabled && "seek" in status.actions) { Icon(Icons.Outlined.FastForward, stringResource(R.string.media_forward15)) }
+                IconButton(onClick = { command("next") }, enabled = enabled && "next" in status.actions) { Icon(Icons.Outlined.SkipNext, stringResource(R.string.media_next)) }
             }
             media.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
-        Text("Choose what appears in notifications under Settings, Notifications and island.", style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(R.string.media_notification_hint), style = MaterialTheme.typography.bodySmall)
     }
 }
 private fun mediaTime(ms: Long) = "${ms / 60000}:${(ms / 1000 % 60).toString().padStart(2, '0')}"

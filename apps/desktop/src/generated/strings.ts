@@ -511,6 +511,15 @@ export interface StringParams {
   "scan.useAddress": undefined;
   "scan.unavailable": undefined;
   "scan.notOneConnect": undefined;
+  "media.subtitle": { "device": string | number };
+  "media.noPlayer": undefined;
+  "media.noPlayerHelp": undefined;
+  "media.onDevice": { "device": string | number };
+  "media.playing": undefined;
+  "media.paused": undefined;
+  "media.back15": undefined;
+  "media.forward15": undefined;
+  "media.notificationHint": undefined;
 }
 export type StringKey = keyof StringParams;
 export const messages: Record<StringKey, readonly MessagePart[]> = {
@@ -2787,5 +2796,40 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "scan.notOneConnect": [
     "That code is not from OneConnect. Try your computer’s pairing code."
+  ],
+  "media.subtitle": [
+    "Control playback on ",
+    {
+      "type": "arg",
+      "name": "device"
+    }
+  ],
+  "media.noPlayer": [
+    "No player available"
+  ],
+  "media.noPlayerHelp": [
+    "On the PC, let this phone control its media in device settings, then play something in a supported player."
+  ],
+  "media.onDevice": [
+    "Media on ",
+    {
+      "type": "arg",
+      "name": "device"
+    }
+  ],
+  "media.playing": [
+    "Playing"
+  ],
+  "media.paused": [
+    "Paused"
+  ],
+  "media.back15": [
+    "Back 15 seconds"
+  ],
+  "media.forward15": [
+    "Forward 15 seconds"
+  ],
+  "media.notificationHint": [
+    "Choose what appears in notifications under Settings › Notifications."
   ]
 };

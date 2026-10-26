@@ -10,7 +10,7 @@ For the next agent picking up this work. Read this first, then `plan.md` → "Ph
 
 ## Remaining Phase 2 items (tick them off here as they land)
 
-- [ ] Android: move the older screens onto `stringResource`. Done: `ScanCodeDialog.kt` (now in `ANDROID_MIGRATED`). Still hard-coded: the Settings page (`SettingsPage` in `OneConnectScreen.kt`: "Connections", "Appearance", "Notifications", switch titles and descriptions), `DevicePages.kt` (LibraryPage, MediaPage), `PairingFlow.kt` failure text, `ConnectionRepository.kt` notices/errors, `Models.kt` `Peer.status`/`seenAgo` (have unit tests; desktop equivalents use `status.*` strings). Add each file to `ANDROID_MIGRATED` once clean.
+- [ ] Android: move the older screens onto `stringResource`. Done: `ScanCodeDialog.kt` (in `ANDROID_MIGRATED`) and `MediaPage` in `DevicePages.kt`. Still hard-coded: the Settings page (`SettingsPage` in `OneConnectScreen.kt`: "Connections", "Appearance", "Notifications", switch titles and descriptions), `LibraryPage` in `DevicePages.kt` (then add `DevicePages.kt` to `ANDROID_MIGRATED`), `PairingFlow.kt` failure text, `ConnectionRepository.kt` notices/errors, `Models.kt` `Peer.status`/`seenAgo` (have unit tests; desktop equivalents use `status.*` strings). Add each file to `ANDROID_MIGRATED` once clean.
 - [x] Android: unread counts on device cards, Connection help and Privacy overview in Settings.
 - [x] Android: "Show my code" (`ShowCodeDialog.kt`; bridge `createInvitation`/`revokeInvitation` return only drawing modules and an ID). The scanning device still goes through the code check; the plan's one-tap "Add Pixel 9?" after a QR scan is not built on either platform.
 - [x] Android 17 local-network permission flow (`LocalNetworkAccess.kt`; only active once target SDK is 37).
