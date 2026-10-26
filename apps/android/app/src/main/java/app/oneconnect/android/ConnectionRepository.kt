@@ -310,7 +310,7 @@ object ConnectionRepository {
         require(text.isNotBlank()) { "Add some text to send." }
         require(text.toByteArray().size <= 32 * 1024) { "Text is too long. Share it as a file instead." }
         call("sendText", mapOf("peerId" to JsonPrimitive(peerId), "text" to JsonPrimitive(text), "kind" to JsonPrimitive(kind)))
-        mutable.update { it.copy(notice = when (kind) { "clipboardSync" -> it.notice; "text" -> "Text sent"; else -> "Clipboard sent" }) }
+        mutable.update { it.copy(notice = when (kind) { "clipboardSync" -> it.notice; "text", "link" -> "Text sent"; else -> "Clipboard sent" }) }
         refresh()
     }
 

@@ -5,6 +5,32 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ModelsTest {
+    @Test fun activityIsOneTimelineOldestFirstPerDevice() {
+        val snapshot = Snapshot(
+            transfers = listOf(Transfer("t1", "pc", "report.pdf", direction = "send", startedAt = 100), Transfer("t2", "pc", "old.pdf"), Transfer("t3", "tablet", "x.png", startedAt = 50)),
+            messages = listOf(ReceivedMessage("m1", "pc", "Hi", receivedAt = 150), ReceivedMessage("m2", "pc", "Earlier", receivedAt = 90, direction = "send")),
+        )
+        assertEquals(listOf("m2", "t1", "m1", "t2"), snapshot.activity("pc").map { it.id })
+        assertEquals(listOf(false, false, true, false), snapshot.activity("pc").map { it.incoming })
+        assertEquals(5, snapshot.activity().size)
+    }
+    @Test fun grantsAndTrustDefaultsFollowThePlan() {
+        val peer = Peer("pc", "PC", grantsFromPeer = listOf("files", "media"))
+        assertEquals(true, peer.allows("media"))
+        assertEquals(false, peer.allows("library"))
+        assertNull(Peer("old", "Old").allows("files"))
+        assertEquals(setOf("files", "text", "battery", "clipboard", "media"), trustDefaults(true).filterValues { it }.keys)
+        assertEquals(setOf("files", "text"), trustDefaults(false).filterValues { it }.keys)
+        assertTrue(PeerPermissions(shareMedia = true).allows("media"))
+    }
+    @Test fun linksAreDetectedNotChosen() {
+        assertTrue(isLink(" https://example.com/a?b "))
+        assertFalse(isLink("example.com"))
+        assertFalse(isLink("see https://example.com"))
+        assertFalse(isLink("javascript:alert(1)"))
+        assertTrue(shareableText("a".repeat(32_768)))
+        assertFalse(shareableText("😊".repeat(8193)))
+    }
     @Test fun snapshotPreservesPairingCodeAndDeniesDefaultTrust() {
         val snapshot = wireJson.decodeFromJsonElement<Snapshot>(wireJson.parseToJsonElement("""{"localDevice":{"id":"phone","name":"Phone","platform":"android","port":45454},"peers":[{"id":"pc","name":"PC"}],"pairingRequests":[{"id":"request","peerId":"pc","peerName":"PC","verificationCode":"012345"}],"futureField":true}"""))
         assertEquals("012345", snapshot.pairingRequests.single().verificationCode)

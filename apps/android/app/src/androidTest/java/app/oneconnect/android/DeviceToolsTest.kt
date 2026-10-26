@@ -21,16 +21,16 @@ class DeviceToolsTest {
                 onDiscardShare = {}, onClearMessage = {}, onSendClipboard = { id, text -> sent += id to text }) }
         }
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(peer.name))
-        compose.onNodeWithText(peer.name).performClick()
-        compose.onNodeWithContentDescription("All devices").assertIsDisplayed()
-        compose.onNodeWithText("Send clipboard").performScrollTo().performClick()
-        compose.onNodeWithText("Send clipboard to Test PC").assertIsDisplayed()
-        compose.onNodeWithText("Send", useUnmergedTree = true).performClick()
+        compose.onNodeWithContentDescription("Open ${peer.name}").performClick()
+        compose.onNodeWithContentDescription("Back").assertIsDisplayed()
+        // One tap: no dialog, no page change.
+        compose.onNodeWithText("Send clipboard").performClick()
         assertEquals(listOf("pc" to "Test clipboard"), sent)
         compose.onNodeWithText("Media", useUnmergedTree = true).performClick()
         compose.onNodeWithText("No player available").assertIsDisplayed()
-        compose.onNodeWithContentDescription("All devices").performClick()
-        compose.onNodeWithText("Devices", useUnmergedTree = true).assertExists()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Your devices").assertExists()
     }
 
     @Test fun mediaControlsUseTheExactPlayerAndSeekPosition() {

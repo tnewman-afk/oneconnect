@@ -13,7 +13,9 @@ internal val wireJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     val presence: String = "offline", val rttMs: Int? = null, val via: String? = null, val grantsFromPeer: List<String>? = null)
 @Serializable data class PairingRequest(val id: String, val peerId: String, val peerName: String, val verificationCode: String, val approvedLocally: Boolean = false)
 @Serializable data class ConnectReceipt(val peerId: String, val sessionId: String, val pairingRequestId: String?, val paired: Boolean)
-@Serializable data class Transfer(val id: String, val peerId: String, val fileName: String, val totalBytes: Long = 0, val transferredBytes: Long = 0, val direction: String = "", val status: String = "", val error: String? = null)
+@Serializable data class Transfer(val id: String, val peerId: String, val fileName: String, val totalBytes: Long = 0, val transferredBytes: Long = 0, val direction: String = "", val status: String = "", val error: String? = null,
+    /** Local start time in seconds; older engines omit it. */
+    val startedAt: Long = 0)
 @Serializable data class ReceivedMessage(val id: String, val peerId: String, val text: String, val kind: String = "text", val receivedAt: Long = 0,
     val direction: String = "receive", val delivery: String? = null)
 @Serializable data class GrantRequest(val id: String, val peerId: String, val feature: String, val requestedAt: Long = 0)
@@ -88,6 +90,50 @@ fun Peer.status(running: Boolean, now: Long = System.currentTimeMillis() / 1000)
     val label = when { !running -> "Offline"; presence == "paused" -> "Paused on $name"; presence == "asleep" -> "Asleep"; else -> "Offline" }
     return seenAgo(lastSeen, now)?.let { "$label · $it" } ?: label
 }
+
+/** Files, text, links and clipboard with one device, in one timeline. */
+sealed interface ActivityEntry { val id: String; val peerId: String; val at: Long; val incoming: Boolean }
+data class FileActivity(val transfer: Transfer, override val at: Long) : ActivityEntry {
+    override val id get() = transfer.id
+    override val peerId get() = transfer.peerId
+    override val incoming get() = transfer.direction == "receive"
+}
+data class MessageActivity(val message: ReceivedMessage) : ActivityEntry {
+    override val id get() = message.id
+    override val peerId get() = message.peerId
+    override val at get() = toMillis(message.receivedAt)
+    override val incoming get() = message.direction != "send"
+}
+/** Engines report seconds; a few older paths used milliseconds. */
+fun toMillis(time: Long): Long = if (time > 1_000_000_000_000L) time else time * 1000
+
+/** Oldest first. Transfers from engines without a start time keep their order at the end. */
+fun Snapshot.activity(peerId: String? = null): List<ActivityEntry> {
+    val files = transfers.mapIndexed { index, transfer -> FileActivity(transfer, if (transfer.startedAt > 0) toMillis(transfer.startedAt) else Long.MAX_VALUE - transfers.size + index) }
+    return (files + messages.map(::MessageActivity)).filter { peerId == null || it.peerId == peerId }.sortedBy { it.at }
+}
+
+/** Grant names shared with the engine and the desktop app. */
+val FEATURES = listOf("files", "text", "battery", "clipboard", "media", "library")
+fun PeerPermissions.allows(feature: String) = when (feature) {
+    "files" -> receiveFiles; "text" -> receiveText; "battery" -> shareBattery
+    "clipboard" -> syncClipboard; "media" -> shareMedia; "library" -> shareLibrary; else -> false
+}
+/** What the device last told us it allows; null when an older device hasn't said. */
+fun Peer.allows(feature: String): Boolean? = grantsFromPeer?.contains(feature)
+/** Recommended grants when adding a device, by whose it is (plan §12.1). */
+fun trustDefaults(mine: Boolean): Map<String, Boolean> = FEATURES.associateWith { feature ->
+    feature in if (mine) setOf("files", "text", "battery", "clipboard", "media") else setOf("files", "text")
+}
+/** A message that is only a web address is sent as a link. */
+fun isLink(text: String): Boolean {
+    val value = text.trim()
+    if (value.isEmpty() || value.any { it.isWhitespace() }) return false
+    val uri = runCatching { java.net.URI(value) }.getOrNull() ?: return false
+    return uri.scheme?.lowercase() in setOf("http", "https") && !uri.host.isNullOrBlank()
+}
+const val MAX_SHARED_TEXT_BYTES = 32_768
+fun shareableText(text: String) = text.isNotBlank() && text.toByteArray(Charsets.UTF_8).size <= MAX_SHARED_TEXT_BYTES
 
 fun Transfer.isFinished(): Boolean = status.lowercase() in setOf("completed", "complete", "failed", "cancelled", "canceled")
 

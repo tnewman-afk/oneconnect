@@ -28,10 +28,14 @@ import kotlinx.coroutines.ensureActive
 import java.io.File
 import kotlin.coroutines.coroutineContext
 
-data class PendingShare(val text: String? = null, val files: List<Uri> = emptyList())
+/** `target` is set when the person chose a device's Direct Share target. */
+data class PendingShare(val text: String? = null, val files: List<Uri> = emptyList(), val target: String? = null)
 
 class MainActivity : ComponentActivity() {
     private var pendingShare by mutableStateOf<PendingShare?>(null)
+    /** A device to open, from a notification, the tray of shortcuts or Direct Share. */
+    private var openDevice by mutableStateOf<String?>(null)
+    private var openAddDevice by mutableStateOf(false)
     private var fileRecipient: String? = null
     private var fileToSave: File? = null
     private var exporting by mutableStateOf(false)
@@ -80,6 +84,7 @@ class MainActivity : ComponentActivity() {
             File(value).canonicalFile.takeIf { it.parentFile == File(filesDir, "received").canonicalFile && it.isFile }
         }
         readShare(intent)
+        readNavigation(intent)
         // Android lets only the focused app read the clipboard, so copies are
         // noticed by the change listener while focused, and checked on focus.
         getSystemService(ClipboardManager::class.java).addPrimaryClipChangedListener(clipListener)
@@ -97,6 +102,14 @@ class MainActivity : ComponentActivity() {
             val dark = theme.isDark(androidx.compose.foundation.isSystemInDarkTheme())
             var notificationOptions by remember { mutableStateOf(NotificationOptions.load(this@MainActivity)) }
             var motion by remember { mutableStateOf(prefs.getBoolean("motion", true)) }
+            var keepPrivate by remember { mutableStateOf(ReceivedFiles.keepPrivate(this@MainActivity)) }
+            // Direct Share: send straight to the chosen device when it is connected.
+            LaunchedEffect(pendingShare, state.snapshot.peers) {
+                val share = pendingShare ?: return@LaunchedEffect
+                val target = state.snapshot.peers.find { it.id == share.target && it.paired && it.online } ?: return@LaunchedEffect
+                if (share.files.isNotEmpty() && state.sendQueue.active) return@LaunchedEffect
+                deliverShare(target.id)
+            }
             SideEffect {
                 WindowCompat.getInsetsController(window, window.decorView).apply {
                     isAppearanceLightStatusBars = !dark
@@ -128,7 +141,14 @@ class MainActivity : ComponentActivity() {
                         clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
                     },
                     onCopy = { text -> getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("OneConnect", text)) },
-                    onReceivedFile = { transfer -> shareReceived(state.snapshot, transfer) },
+                    onReceivedFile = { transfer -> startSafely { ReceivedFiles.shareIntent(this, state.snapshot, transfer, getString(R.string.action_share)) } },
+                    onOpenReceived = { transfer -> startSafely { ReceivedFiles.openIntent(this, state.snapshot, transfer) } },
+                    onOpenLink = { message -> if (isLink(message.text)) startSafely { Intent(Intent.ACTION_VIEW, Uri.parse(message.text.trim())).addCategory(Intent.CATEGORY_BROWSABLE) } },
+                    savedToDownloads = { transfer -> ReceivedFiles.savedUri(this, transfer.id) != null },
+                    keepPrivate = keepPrivate,
+                    onKeepPrivate = { keepPrivate = it; ReceivedFiles.setKeepPrivate(this, it) },
+                    initialDevice = openDevice,
+                    openAddDevice = openAddDevice,
                     onSaveReceivedFile = { transfer ->
                         runCatching {
                             fileToSave = receivedFile(state.snapshot, transfer)
@@ -144,15 +164,7 @@ class MainActivity : ComponentActivity() {
                     onNotifications = { askNotifications() },
                     onThemeChange = { theme = it; prefs.edit().putString("theme", it.name.lowercase()).remove("dark_theme").apply() },
                     onMotionChange = { motion = it; prefs.edit().putBoolean("motion", it).apply() },
-                    onShareTo = { peer ->
-                        val share = pendingShare
-                        pendingShare = null
-                        setIntent(Intent(this@MainActivity, MainActivity::class.java).setAction(Intent.ACTION_MAIN))
-                        if (share != null) {
-                            if (share.files.isNotEmpty()) ConnectionRepository.enqueueFiles(this, peer, share.files)
-                            share.text?.let { text -> lifecycleScope.launch { ConnectionRepository.sendText(peer, text) } }
-                        }
-                    },
+                    onShareTo = { peer -> deliverShare(peer) },
                     onDiscardShare = { pendingShare = null; setIntent(Intent(this@MainActivity, MainActivity::class.java).setAction(Intent.ACTION_MAIN)) },
                     onClearMessage = { ConnectionRepository.clearMessage() },
                     onCancelFileQueue = { ConnectionRepository.cancelFileQueue() },
@@ -184,7 +196,33 @@ class MainActivity : ComponentActivity() {
         ClipboardSync.changed(text, snapshot.peers).forEach { peer -> lifecycleScope.launch { ConnectionRepository.sendText(peer, text, "clipboardSync") } }
     }
 
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); readShare(intent) }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); readShare(intent); readNavigation(intent) }
+
+    private fun deliverShare(peer: String) {
+        val share = pendingShare ?: return
+        pendingShare = null
+        setIntent(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_MAIN))
+        if (share.files.isNotEmpty()) ConnectionRepository.enqueueFiles(this, peer, share.files)
+        share.text?.let { text -> lifecycleScope.launch { ConnectionRepository.sendText(peer, text, if (isLink(text)) "link" else "text") } }
+        openDevice = peer
+    }
+
+    /** Notifications, shortcuts and Direct Share open the exact device. */
+    private fun readNavigation(intent: Intent?) {
+        intent?.getStringExtra(EXTRA_DEVICE)?.let { openDevice = it }
+        if (intent?.action == ADD_DEVICE) openAddDevice = true
+    }
+
+    private fun startSafely(build: () -> Intent) {
+        runCatching { startActivity(build()) }.onFailure {
+            android.widget.Toast.makeText(this, (it as? android.content.ActivityNotFoundException)?.let { getString(R.string.error_generic) } ?: it.message ?: getString(R.string.error_generic), android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    companion object {
+        const val EXTRA_DEVICE = "app.oneconnect.android.DEVICE"
+        const val ADD_DEVICE = "app.oneconnect.android.ADD_DEVICE"
+    }
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("file_recipient", fileRecipient)
         outState.putString("file_to_save", fileToSave?.absolutePath)
@@ -201,7 +239,8 @@ class MainActivity : ComponentActivity() {
             listOfNotNull(if (Build.VERSION.SDK_INT >= 33) intent?.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) else intent?.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
         }
         // Never interpret incoming share text as an instruction or execute it.
-        pendingShare = PendingShare(intent?.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString(), files.filter { it.scheme == "content" })
+        val target = DeviceShortcuts.peerId(intent?.getStringExtra(androidx.core.content.pm.ShortcutManagerCompat.EXTRA_SHORTCUT_ID))
+        pendingShare = PendingShare(intent?.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString(), files.filter { it.scheme == "content" }, target)
     }
 
     private fun startConnections() { ContextCompat.startForegroundService(this, Intent(this, ConnectionService::class.java)) }
@@ -209,15 +248,6 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         else startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName))
-    }
-
-    private fun shareReceived(snapshot: Snapshot, transfer: Transfer) {
-        runCatching {
-            val file = receivedFile(snapshot, transfer)
-            val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
-            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(contentResolver.getType(uri) ?: "application/octet-stream")
-                .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Save or share file"))
-        }.onFailure { android.widget.Toast.makeText(this, it.message ?: "Could not open file", android.widget.Toast.LENGTH_LONG).show() }
     }
 
     private fun receivedFile(snapshot: Snapshot, transfer: Transfer): File {

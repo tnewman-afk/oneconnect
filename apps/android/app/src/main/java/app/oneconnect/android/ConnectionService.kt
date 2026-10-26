@@ -38,8 +38,9 @@ class ConnectionService : Service() {
     override fun onCreate() {
         super.onCreate()
         val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Device connections", NotificationManager.IMPORTANCE_LOW))
-        manager.createNotificationChannel(NotificationChannel(ALERT_CHANNEL, "Pairing and shared items", NotificationManager.IMPORTANCE_DEFAULT))
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.phone_channel_connections), NotificationManager.IMPORTANCE_LOW))
+        manager.createNotificationChannel(NotificationChannel(ALERT_CHANNEL, getString(R.string.phone_channel_items), NotificationManager.IMPORTANCE_DEFAULT))
+        manager.createNotificationChannel(NotificationChannel(PAIRING_CHANNEL, getString(R.string.phone_channel_pairing), NotificationManager.IMPORTANCE_HIGH))
         activityNotifications = ActivityNotifications(this) { media, action, position ->
             scope.launch { ConnectionRepository.command("mediaCommand", "peerId" to media.peerId, "sessionId" to media.status.sessionId,
                 "command" to action, "positionMs" to position.toString()) }
@@ -51,6 +52,11 @@ class ConnectionService : Service() {
         when (intent?.action) {
             STOP_QUEUE -> { ConnectionRepository.cancelFileQueue(); return START_NOT_STICKY }
             CANCEL_TRANSFER -> { intent.getStringExtra("transferId")?.let { id -> scope.launch { ConnectionRepository.command("cancelTransfer", "transferId" to id) } }; return START_NOT_STICKY }
+            COPY_TEXT -> {
+                val text = ConnectionRepository.state.value.snapshot.messages.find { it.id == intent.getStringExtra("messageId") }?.text
+                if (text != null) getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText(getString(R.string.app_name), text))
+                return START_NOT_STICKY
+            }
             MEDIA_ACTION -> {
                 val peer = intent.getStringExtra("peerId").orEmpty()
                 val session = intent.getStringExtra("sessionId").orEmpty()
@@ -92,7 +98,7 @@ class ConnectionService : Service() {
                     ConnectionRepository.state.map { it.snapshot to it.sendQueue }.distinctUntilChanged().collect { (snapshot, _) ->
                         val pairing = snapshot.pairingRequests.firstOrNull()
                         if (pairing != null && pairing.id != lastPairingId) {
-                            notifyAlert(2, "${pairing.peerName} wants to connect", "Check the code to add it.", action = "Review")
+                            notifyAlert(2, getString(R.string.notify_pairing, pairing.peerName), getString(R.string.phone_review_code), action = getString(R.string.action_review), channel = PAIRING_CHANNEL)
                             lastPairingId = pairing.id
                         }
                         if (pairing == null && lastPairingId != null) {
@@ -101,12 +107,14 @@ class ConnectionService : Service() {
                         }
                         val message = snapshot.received.lastOrNull { it.kind !in listOf("clipboard", "clipboardSync") }
                         if (message != null && message.id != lastMessageId) {
-                            val sender = snapshot.peers.find { it.id == message.peerId }?.name ?: "Your device"
+                            val sender = snapshot.peers.find { it.id == message.peerId }?.name ?: getString(R.string.device_fallback_name)
                             val link = message.kind == "link"
                             // The lock screen shows who sent it, never the content.
-                            notifyAlert(3, if (link) "$sender sent a link" else sender, message.text.take(200), private = true)
+                            notifyAlert(3, if (link) getString(R.string.notify_link, sender, "").trimEnd(':', ' ') else sender, message.text.take(200), private = true,
+                                extra = if (link) linkAction(message) else copyAction(message))
                             lastMessageId = message.id
                         }
+                        DeviceShortcuts.publish(applicationContext, snapshot.peers)
                         val connected = snapshot.peers.filter { it.paired && it.online }.map { it.name }
                         if (connected != lastConnected) {
                             lastConnected = connected
@@ -120,8 +128,11 @@ class ConnectionService : Service() {
                         }
                         val received = snapshot.transfers.filter { it.direction == "receive" && it.status == "complete" }
                         received.filter { it.id !in completedFiles }.forEach { file ->
-                            val sender = snapshot.peers.find { it.id == file.peerId }?.name ?: "your device"
-                            notifyAlert(4, "${file.fileName} from $sender", "Tap to save or share it.", private = true)
+                            val sender = snapshot.peers.find { it.id == file.peerId }?.name ?: getString(R.string.device_fallback_name)
+                            // Saved to Downloads/OneConnect unless the person keeps received files private.
+                            val saved = !ReceivedFiles.keepPrivate(applicationContext) && ReceivedFiles.saveToDownloads(applicationContext, snapshot, file) != null
+                            notifyFile(file, snapshot, getString(R.string.notify_file, file.fileName, sender),
+                                getString(if (saved) R.string.phone_notify_file_body else R.string.phone_notify_file_private))
                         }
                         completedFiles.clear()
                         completedFiles.addAll(received.map { it.id })
@@ -137,37 +148,64 @@ class ConnectionService : Service() {
     }
 
     private fun notification(): Notification {
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val open = openApp()
         val stop = PendingIntent.getService(this, 1, Intent(this, ConnectionService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
         val connected = lastConnected.orEmpty()
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(when (connected.size) {
-                0 -> "Waiting for your devices"
-                1 -> "Connected to ${connected[0]}"
-                else -> "Connected to ${connected.size} devices"
+                0 -> getString(R.string.phone_waiting_for_devices)
+                1 -> getString(R.string.phone_connected_to, connected[0])
+                else -> resources.getQuantityString(R.plurals.phone_connected_to_many, connected.size, connected.size)
             })
-            .setContentText(if (connected.isEmpty()) "Nearby devices can find this phone" else connected.joinToString(", "))
+            .setContentText(if (connected.isEmpty()) getString(R.string.phone_nearby_can_find) else connected.joinToString(", "))
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .addAction(0, "Pause", stop)
+            .addAction(0, getString(R.string.action_pause), stop)
             .build()
     }
 
-    private fun notifyAlert(id: Int, title: String, body: String, private: Boolean = false, action: String? = null) {
+    private fun notifyAlert(id: Int, title: String, body: String, private: Boolean = false, action: String? = null,
+        channel: String = ALERT_CHANNEL, open: PendingIntent = openApp(), extra: List<NotificationCompat.Action> = emptyList()) {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         runCatching {
-            val builder = NotificationCompat.Builder(this, ALERT_CHANNEL)
+            val builder = NotificationCompat.Builder(this, channel)
                 .setSmallIcon(R.drawable.ic_notification).setContentTitle(title).setContentText(body)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body)).setContentIntent(open).setAutoCancel(true)
             if (private) builder.setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-                .setPublicVersion(NotificationCompat.Builder(this, ALERT_CHANNEL).setSmallIcon(R.drawable.ic_notification).setContentTitle("OneConnect").setContentText("New item from your device").build())
+                .setPublicVersion(NotificationCompat.Builder(this, channel).setSmallIcon(R.drawable.ic_notification).setContentTitle(getString(R.string.app_name)).setContentText(getString(R.string.phone_new_item)).build())
             if (action != null) builder.addAction(0, action, open)
+            extra.forEach(builder::addAction)
             getSystemService(NotificationManager::class.java).notify(id, builder.build())
         }
+    }
+
+    private fun openApp(device: String? = null): PendingIntent {
+        val intent = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        device?.let { intent.putExtra(MainActivity.EXTRA_DEVICE, it) }
+        return PendingIntent.getActivity(this, device?.hashCode() ?: 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    /** "report.pdf from PC" with Open and Share; tapping it opens the file. */
+    private fun notifyFile(file: Transfer, snapshot: Snapshot, title: String, body: String) {
+        val code = file.id.hashCode()
+        val open = runCatching { PendingIntent.getActivity(this, code, ReceivedFiles.openIntent(this, snapshot, file), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT) }.getOrNull()
+        val share = runCatching { PendingIntent.getActivity(this, code + 1, ReceivedFiles.shareIntent(this, snapshot, file, getString(R.string.action_share)), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT) }.getOrNull()
+        notifyAlert(4, title, body, private = true, open = open ?: openApp(file.peerId), extra = listOfNotNull(
+            open?.let { NotificationCompat.Action(0, getString(R.string.action_open), it) },
+            share?.let { NotificationCompat.Action(0, getString(R.string.action_share), it) },
+        ))
+    }
+
+    private fun copyAction(message: ReceivedMessage) = listOf(NotificationCompat.Action(0, getString(R.string.action_copy),
+        PendingIntent.getService(this, message.id.hashCode(), Intent(this, ConnectionService::class.java).setAction(COPY_TEXT).putExtra("messageId", message.id), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)))
+    /** Only web links open, and only after the person taps Open. */
+    private fun linkAction(message: ReceivedMessage): List<NotificationCompat.Action> {
+        if (!isLink(message.text)) return copyAction(message)
+        val view = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(message.text.trim())).addCategory(Intent.CATEGORY_BROWSABLE)
+        return listOf(NotificationCompat.Action(0, getString(R.string.action_open), PendingIntent.getActivity(this, message.id.hashCode(), view, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))) + copyAction(message)
     }
 
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
@@ -207,7 +245,9 @@ class ConnectionService : Service() {
         const val CANCEL_TRANSFER = "app.oneconnect.android.CANCEL_TRANSFER"
         const val MEDIA_ACTION = "app.oneconnect.android.MEDIA_ACTION"
         const val STOP = "app.oneconnect.android.STOP"
+        const val COPY_TEXT = "app.oneconnect.android.COPY_TEXT"
         private const val CHANNEL = "connections"
         private const val ALERT_CHANNEL = "shared-items"
+        private const val PAIRING_CHANNEL = "pairing-requests"
     }
 }

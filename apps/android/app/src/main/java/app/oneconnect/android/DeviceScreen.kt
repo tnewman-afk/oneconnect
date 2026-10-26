@@ -1,0 +1,215 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
+package app.oneconnect.android
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+
+/** Everything a device screen can ask the activity to do. */
+class DeviceCallbacks(
+    val command: (String, List<Pair<String, String>>) -> Unit,
+    val sendText: (peerId: String, text: String, kind: String) -> Unit,
+    val pickFiles: (peerId: String) -> Unit,
+    val sendClipboard: (Peer) -> Unit,
+    val paste: () -> String,
+    val cancelQueue: () -> Unit,
+    val publish: (photos: Boolean) -> Unit,
+    val activity: ActivityActions,
+    val savedToDownloads: (Transfer) -> Boolean,
+)
+
+private enum class Section { ACTIVITY, FILES, PHOTOS, MEDIA, SETTINGS }
+
+/**
+ * The device screen pushed over the device list: header, quick actions,
+ * Activity with this device and a composer. Settings sit behind the gear.
+ */
+@Composable internal fun DeviceScreen(peer: Peer, state: AppState, motion: Boolean, onBack: (() -> Unit)?, callbacks: DeviceCallbacks) {
+    var section by rememberSaveable(peer.id) { mutableStateOf(Section.ACTIVITY) }
+    BackHandler(enabled = section != Section.ACTIVITY) { section = Section.ACTIVITY }
+    val back = if (section != Section.ACTIVITY) ({ section = Section.ACTIVITY }) else onBack
+    val online = state.running && peer.paired && peer.online
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                navigationIcon = { back?.let { IconButton(onClick = it) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.action_back)) } } },
+                title = {
+                    Column {
+                        Text(if (section == Section.SETTINGS) stringResource(R.string.device_settings_named, peer.name) else peer.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(peer.status(state.running), style = MaterialTheme.typography.bodyMedium, color = if (online) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                },
+                actions = { if (section != Section.SETTINGS) IconButton(onClick = { section = Section.SETTINGS }) { Icon(Icons.Outlined.Settings, stringResource(R.string.device_settings_named, peer.name)) } },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+            )
+        },
+        bottomBar = {
+            if (section == Section.ACTIVITY && peer.paired) Composer(peer, online, state.sendQueue.active,
+                onSend = { text, kind -> callbacks.sendText(peer.id, text, kind) }, onFiles = { callbacks.pickFiles(peer.id) }, onPaste = callbacks.paste,
+                modifier = Modifier.navigationBarsPadding().imePadding().padding(12.dp))
+        },
+    ) { padding ->
+        Box(Modifier.padding(padding)) {
+            when (section) {
+                Section.ACTIVITY -> DeviceActivity(peer, state, motion, online, callbacks) { section = it }
+                Section.FILES, Section.PHOTOS -> LibraryPage(peer, state, section == Section.PHOTOS, callbacks.command, callbacks.publish)
+                Section.MEDIA -> MediaPage(peer, state, callbacks.command)
+                Section.SETTINGS -> DeviceSettingsScreen(peer, state, motion, callbacks.command, onForgotten = { onBack?.invoke() })
+            }
+        }
+    }
+}
+
+private data class QuickAction(val icon: ImageVector, val label: String, val enabled: Boolean, val onClick: () -> Unit)
+
+@Composable private fun DeviceActivity(peer: Peer, state: AppState, motion: Boolean, online: Boolean, callbacks: DeviceCallbacks, onSection: (Section) -> Unit) {
+    val offline = stringResource(R.string.device_offline_reason, peer.name)
+    val actions = buildList {
+        add(QuickAction(Icons.Outlined.UploadFile, stringResource(R.string.action_send_files), online && !state.sendQueue.active) { callbacks.pickFiles(peer.id) })
+        add(QuickAction(Icons.Outlined.ContentPasteGo, stringResource(R.string.action_send_clipboard), online) { callbacks.sendClipboard(peer) })
+        if (peer.allows("media") != false) add(QuickAction(Icons.Outlined.PlayCircle, stringResource(R.string.tab_media), online) { onSection(Section.MEDIA) })
+        if (peer.allows("library") != false) {
+            add(QuickAction(Icons.Outlined.FolderOpen, stringResource(R.string.tab_browse_files), online) { onSection(Section.FILES) })
+            add(QuickAction(Icons.Outlined.PhotoLibrary, stringResource(R.string.tab_photos), online) { onSection(Section.PHOTOS) })
+        }
+        add(QuickAction(Icons.Outlined.NetworkCheck, stringResource(R.string.action_test_connection), online) { callbacks.command("testConnection", listOf("peerId" to peer.id)) })
+    }
+    val entries = state.snapshot.activity(peer.id)
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        peer.visibleBattery()?.let { battery -> item { BatteryBadge(battery, motion) } }
+        if (peer.paired) item {
+            // Rows of three at thumb height; unavailable actions stay visible and say why.
+            LazyVerticalGrid(GridCells.Fixed(3), Modifier.heightIn(max = 260.dp), userScrollEnabled = false,
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(actions, key = { it.label }) { action ->
+                    Surface(onClick = action.onClick, enabled = action.enabled, shape = RoundedCornerShape(Tokens.Radius.card), color = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier.heightIn(min = 76.dp).semantics { if (!action.enabled) stateDescription = offline }) {
+                        Column(Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {
+                            Icon(action.icon, null, tint = if (action.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(action.label, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                color = if (action.enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+        if (!peer.paired) item {
+            Button(onClick = { callbacks.command("connect", listOf("address" to peer.address)) }, enabled = state.running && peer.address.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.action_add)) }
+        }
+        if (peer.paired && !online && state.running) item {
+            Surface(shape = RoundedCornerShape(Tokens.Radius.card), color = MaterialTheme.colorScheme.surface) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(stringResource(R.string.offline_title, peer.name), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+                    if (peer.presence == "paused") Text(stringResource(R.string.offline_paused, peer.name), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.offline_running, peer.name), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.offline_network), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedButton(onClick = { callbacks.command("connect", listOf("address" to peer.address)) }, enabled = peer.address.isNotBlank()) { Text(stringResource(R.string.action_try_again)) }
+                }
+            }
+        }
+        val queue = state.sendQueue
+        if (queue.files.firstOrNull()?.peerId == peer.id && queue.files.isNotEmpty()) item {
+            Surface(shape = RoundedCornerShape(Tokens.Radius.card), color = MaterialTheme.colorScheme.secondaryContainer) {
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(if (queue.cancelling) stringResource(R.string.phone_queue_stopping) else pluralStringResource(R.plurals.phone_queue_sending, queue.files.size, queue.files.size), style = MaterialTheme.typography.titleMedium)
+                        Text(queue.receipt(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (queue.active) TextButton(onClick = callbacks.cancelQueue, enabled = !queue.cancelling) { Text(stringResource(R.string.phone_queue_stop)) }
+                }
+            }
+        }
+        if (entries.isEmpty()) item { EmptyCard(Icons.Outlined.History, stringResource(R.string.activity_empty_title), stringResource(R.string.activity_empty_device, peer.name)) }
+        activityItems(entries, state.snapshot.peers, showPeer = false, callbacks.activity, callbacks.savedToDownloads)
+    }
+}
+
+private val GRANT_LABELS = mapOf("files" to R.string.grant_files, "text" to R.string.grant_text, "battery" to R.string.grant_battery, "clipboard" to R.string.grant_clipboard, "media" to R.string.grant_media, "library" to R.string.grant_library)
+private val YOU_CAN = mapOf("files" to R.string.you_can_files, "text" to R.string.you_can_text, "battery" to R.string.you_can_battery, "clipboard" to R.string.you_can_clipboard, "media" to R.string.you_can_media, "library" to R.string.you_can_library)
+
+/** "Pixel 9 can…" (you control) and "You can…" (it controls), connection and Forget. */
+@Composable internal fun DeviceSettingsScreen(peer: Peer, state: AppState, motion: Boolean, onCommand: (String, List<Pair<String, String>>) -> Unit, onForgotten: () -> Unit) {
+    var forget by remember { mutableStateOf(false) }
+    val editable = state.running
+    val online = state.running && peer.paired && peer.online
+    val requests = state.snapshot.grantRequests.filter { it.peerId == peer.id && it.feature in FEATURES }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        requests.forEach { request ->
+            item(key = "ask-${request.id}") {
+                Surface(shape = RoundedCornerShape(Tokens.Radius.card), color = MaterialTheme.colorScheme.secondaryContainer) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(R.string.ask_incoming, peer.name, stringResource(GRANT_LABELS.getValue(request.feature)).lowercase()), style = MaterialTheme.typography.titleMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = {
+                                onCommand("setPermission", listOf("peerId" to peer.id, "permission" to request.feature, "value" to "allow"))
+                                onCommand("dismissGrantRequest", listOf("requestId" to request.id))
+                            }) { Text(stringResource(R.string.action_allow)) }
+                            TextButton(onClick = { onCommand("dismissGrantRequest", listOf("requestId" to request.id)) }) { Text(stringResource(R.string.action_not_now)) }
+                        }
+                    }
+                }
+            }
+        }
+        item { SectionTitle(stringResource(R.string.device_settings_device_can, peer.name)) }
+        FEATURES.forEach { feature ->
+            item(key = "can-$feature") {
+                DevicePermissionToggle(stringResource(GRANT_LABELS.getValue(feature)), peer.permissions.allows(feature), editable, motion) { allow ->
+                    onCommand("setPermission", listOf("peerId" to peer.id, "permission" to feature, "value" to if (allow) "allow" else "block"))
+                }
+            }
+        }
+        item { Text(stringResource(R.string.grant_off_note), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        item { SectionTitle(stringResource(R.string.device_settings_you_can)) }
+        if (peer.grantsFromPeer == null) item { Text(stringResource(R.string.device_settings_you_can_unknown, peer.name), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        else FEATURES.forEach { feature ->
+            item(key = "you-$feature") {
+                val allowed = peer.allows(feature) == true
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(if (allowed) Icons.Outlined.CheckCircle else Icons.Outlined.RemoveCircleOutline, null, tint = if (allowed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(YOU_CAN.getValue(feature)) + stringResource(if (allowed) R.string.grant_allowed_suffix else R.string.grant_not_allowed_suffix), modifier = Modifier.padding(start = 12.dp).weight(1f))
+                    if (!allowed) TextButton(onClick = { onCommand("requestGrant", listOf("peerId" to peer.id, "feature" to feature)) }, enabled = online) { Text(stringResource(R.string.action_ask_device, peer.name)) }
+                }
+            }
+        }
+        item { SectionTitle(stringResource(R.string.device_settings_connection)) }
+        item {
+            Surface(shape = RoundedCornerShape(Tokens.Radius.card), color = MaterialTheme.colorScheme.surface) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(peer.status(state.running), style = MaterialTheme.typography.titleMedium)
+                    if (peer.address.isNotBlank()) Text(peer.address, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedButton(onClick = { onCommand("testConnection", listOf("peerId" to peer.id)) }, enabled = online) { Text(stringResource(R.string.action_test_connection)) }
+                }
+            }
+        }
+        item { TextButton(onClick = { forget = true }, enabled = state.running, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.action_forget_device), color = MaterialTheme.colorScheme.error) } }
+    }
+    if (forget) AlertDialog(onDismissRequest = { forget = false }, text = { Text(stringResource(R.string.forget_question, peer.name)) },
+        confirmButton = { TextButton(onClick = { forget = false; onCommand("unpair", listOf("peerId" to peer.id)); onForgotten() }) { Text(stringResource(R.string.action_forget), color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = { forget = false }) { Text(stringResource(R.string.action_cancel)) } })
+}
+
+@Composable private fun SectionTitle(text: String) {
+    Text(text, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp).semantics { heading() })
+}

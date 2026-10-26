@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press the app icon: Send clipboard and Add device. Devices are added as Direct Share targets at runtime. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="send-clipboard"
+        android:enabled="true"
+        android:icon="@drawable/ic_oneconnect"
+        android:shortcutShortLabel="@string/action_send_clipboard">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="app.oneconnect.android"
+            android:targetClass="app.oneconnect.android.ClipboardActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="add-device"
+        android:enabled="true"
+        android:icon="@drawable/ic_oneconnect"
+        android:shortcutShortLabel="@string/action_add_device">
+        <intent
+            android:action="app.oneconnect.android.ADD_DEVICE"
+            android:targetPackage="app.oneconnect.android"
+            android:targetClass="app.oneconnect.android.MainActivity" />
+    </shortcut>
+    <share-target android:targetClass="app.oneconnect.android.MainActivity">
+        <data android:mimeType="*/*" />
+        <category android:name="app.oneconnect.android.category.SHARE_TARGET" />
+    </share-target>
+</shortcuts>
