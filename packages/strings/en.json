@@ -493,5 +493,6 @@
   "phone.batteryOptimisedOff": "OneConnect may keep connections while the phone is idle.",
   "phone.servicePaused": "Connections are paused. Resume them to reach your devices.",
   "pick.title": "{count, plural, one {Send # file to…} other {Send # files to…}}",
-  "pick.none": "None of your devices is connected. Open OneConnect on the device you want, then try again."
+  "pick.none": "None of your devices is connected. Open OneConnect on the device you want, then try again.",
+  "phone.showCodeHelp": "On your other device, choose Add device › Scan code and point it here. Works once. Refreshes automatically."
 }

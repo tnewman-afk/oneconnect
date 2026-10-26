@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -217,6 +218,14 @@ object ConnectionRepository {
     suspend fun connect(address: String) {
         connectRequest(address, false)
     }
+
+    /** Show my code: a fresh single-use invitation for this phone's addresses. */
+    suspend fun createInvitation(endpoints: List<String>): PairingCode {
+        require(endpoints.isNotEmpty()) { "Connect this phone to Wi‑Fi or your private network first." }
+        return wireJson.decodeFromJsonElement(PairingCode.serializer(), call("createInvitation", mapOf("endpoints" to JsonPrimitive(endpoints.joinToString(",")))))
+    }
+    suspend fun revokeInvitation(id: String) { runCatching { call("revokeInvitation", mapOf("invitationId" to JsonPrimitive(id))) } }
+    fun revokeInvitationLater(id: String) { queueScope.launch { revokeInvitation(id) } }
 
     suspend fun connectInvitation(payload: String) {
         connectRequest(payload, true)

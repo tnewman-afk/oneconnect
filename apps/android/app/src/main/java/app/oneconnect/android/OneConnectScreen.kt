@@ -79,6 +79,7 @@ import kotlinx.coroutines.withContext
     var selectedId by rememberSaveable { mutableStateOf(initialDevice) }
     var addDevice by remember { mutableStateOf(openAddDevice) }
     var scanCode by remember { mutableStateOf(false) }
+    var showCode by remember { mutableStateOf(false) }
     val selectedPeer = state.snapshot.peers.find { it.id == selectedId }
     LaunchedEffect(initialDevice) { if (initialDevice != null) { selectedId = initialDevice; destination = Destination.DEVICES } }
     LaunchedEffect(openAddDevice) { if (openAddDevice) addDevice = true }
@@ -139,7 +140,8 @@ import kotlinx.coroutines.withContext
         SettingsPage(snapshot, state.running, theme, motion, { rename = true }, onRunningChange, onNotifications, onThemeChange, onMotionChange, notificationOptions, onNotificationOptions, onCopy, keepPrivate, onKeepPrivate, onCommand, localNetwork, onFixLocalNetwork) { selectedId = it; destination = Destination.DEVICES }
     }
 
-    if (addDevice) AddDeviceSheet(state, onDismiss = { addDevice = false }, onScan = { addDevice = false; scanCode = true }) { address ->
+    if (showCode && state.running) ShowCodeDialog(state, onDismiss = { showCode = false }) { request -> showCode = false; onSelectPairingRequest(request) }
+    if (addDevice) AddDeviceSheet(state, onDismiss = { addDevice = false }, onScan = { addDevice = false; scanCode = true }, onShowCode = { addDevice = false; showCode = true }) { address ->
         addDevice = false
         onCommand("connect", listOf("address" to address))
     }

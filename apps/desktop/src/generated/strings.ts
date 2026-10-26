@@ -496,6 +496,7 @@ export interface StringParams {
   "phone.servicePaused": undefined;
   "pick.title": { "count": number };
   "pick.none": undefined;
+  "phone.showCodeHelp": undefined;
 }
 export type StringKey = keyof StringParams;
 export const messages: Record<StringKey, readonly MessagePart[]> = {
@@ -2723,5 +2724,8 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "pick.none": [
     "None of your devices is connected. Open OneConnect on the device you want, then try again."
+  ],
+  "phone.showCodeHelp": [
+    "On your other device, choose Add device › Scan code and point it here. Works once. Refreshes automatically."
   ]
 };

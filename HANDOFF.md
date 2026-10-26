@@ -12,7 +12,7 @@ For the next agent picking up this work. Read this first, then `plan.md` → "Ph
 
 - [ ] Android: move the older screens (Settings page in `OneConnectScreen.kt`, `DevicePages.kt` LibraryPage/MediaPage, `ScanCodeDialog.kt`) onto `stringResource`; then add their file names to `ANDROID_MIGRATED` in `scripts/generate-shared.mjs`.
 - [x] Android: unread counts on device cards, Connection help and Privacy overview in Settings.
-- [ ] Android: "Show my code" (phone shows a QR via the engine's invitation; zxing's `QRCodeWriter` is already a dependency).
+- [x] Android: "Show my code" (`ShowCodeDialog.kt`; bridge `createInvitation`/`revokeInvitation` return only drawing modules and an ID). The scanning device still goes through the code check; the plan's one-tap "Add Pixel 9?" after a QR scan is not built on either platform.
 - [x] Android 17 local-network permission flow (`LocalNetworkAccess.kt`; only active once target SDK is 37).
 - [x] Desktop: file-manager "Send to": `oneconnect-desktop --send <files>` (Windows SendTo shortcut from `windows/hooks.nsh`, Dolphin service menu in `src-tauri/linux/`), then a device picker. Nautilus/Nemo/Thunar actions not added.
 - [ ] Desktop: global shortcut (off by default) and opening the right screen from a notification click.

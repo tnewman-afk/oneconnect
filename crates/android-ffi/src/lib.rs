@@ -171,6 +171,22 @@ fn dispatch(
             engine.set_history_retention(string(request, "days")?.parse()?)?;
             Ok(Value::Null)
         }
+        // The webview-free UI still gets only drawing modules and an ID.
+        "createInvitation" => {
+            let endpoints = string(request, "endpoints")?
+                .split(',')
+                .filter(|e| !e.is_empty())
+                .map(str::to_owned)
+                .collect();
+            let code = engine.create_pairing_invitation(endpoints)?;
+            Ok(
+                json!({"id": code.id, "modules": code.modules, "expiresInSeconds": code.expires_in_seconds}),
+            )
+        }
+        "revokeInvitation" => {
+            engine.revoke_pairing_invitation(string(request, "invitationId")?);
+            Ok(Value::Null)
+        }
         "answerFileOffer" => {
             engine.answer_file_offer(
                 string(request, "offerId")?,

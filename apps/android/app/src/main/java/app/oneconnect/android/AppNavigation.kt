@@ -204,7 +204,7 @@ class NavigationCallbacks(
 }
 
 /** One sheet for every way to add a device; Scan code comes first. */
-@Composable internal fun AddDeviceSheet(state: AppState, onDismiss: () -> Unit, onScan: () -> Unit, onConnect: (String) -> Unit) {
+@Composable internal fun AddDeviceSheet(state: AppState, onDismiss: () -> Unit, onScan: () -> Unit, onShowCode: () -> Unit, onConnect: (String) -> Unit) {
     var otherWays by rememberSaveable { mutableStateOf(false) }
     var address by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -216,6 +216,9 @@ class NavigationCallbacks(
                 Icon(Icons.Outlined.QrCodeScanner, null); Spacer(Modifier.width(10.dp)); Text(stringResource(R.string.action_scan_code))
             }
             Text(stringResource(R.string.phone_scan_help), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedButton(onClick = onShowCode, enabled = state.running, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Icon(Icons.Outlined.QrCode2, null); Spacer(Modifier.width(10.dp)); Text(stringResource(R.string.action_show_my_code))
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.nearby_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 Text(stringResource(if (state.snapshot.discoveryRunning) R.string.nearby_looking else R.string.nearby_unavailable), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

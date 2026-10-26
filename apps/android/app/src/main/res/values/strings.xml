@@ -528,4 +528,5 @@
         <item quantity="other">Send %1$d files to…</item>
     </plurals>
     <string name="pick_none" formatted="false">None of your devices is connected. Open OneConnect on the device you want, then try again.</string>
+    <string name="phone_show_code_help" formatted="false">On your other device, choose Add device › Scan code and point it here. Works once. Refreshes automatically.</string>
 </resources>
