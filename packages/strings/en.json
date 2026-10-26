@@ -499,5 +499,14 @@
   "settings.shortcuts": "Shortcuts",
   "settings.globalShortcut": "Send clipboard with Ctrl+Alt+V from any app",
   "settings.globalShortcutHelp": "Sends to your connected device. With several connected, it opens OneConnect so you can choose.",
-  "shortcut.globalClipboard": "Send clipboard from any app (when turned on in Settings)"
+  "shortcut.globalClipboard": "Send clipboard from any app (when turned on in Settings)",
+  "scan.title": "Scan a code",
+  "scan.help": "Show a pairing code in OneConnect on your computer.",
+  "scan.cameraOff": "Camera access is off. Allow it in phone settings or connect by address.",
+  "scan.private": "Camera images stay on this phone.",
+  "scan.allowCamera": "Allow camera",
+  "scan.afterScan": "After scanning, check the code on both screens.",
+  "scan.useAddress": "Use an address",
+  "scan.unavailable": "Camera unavailable. Use an address to connect.",
+  "scan.notOneConnect": "That code is not from OneConnect. Try your computer’s pairing code."
 }

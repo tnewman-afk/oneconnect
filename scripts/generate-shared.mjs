@@ -225,7 +225,7 @@ async function colourProblems() {
  * JSX text and the attributes people read or hear. Android screens are listed
  * once they are migrated; the rest are tracked in plan.md.
  */
-const ANDROID_MIGRATED = ['AppNavigation.kt', 'DeviceScreen.kt', 'ActivityScreen.kt', 'Composer.kt'];
+const ANDROID_MIGRATED = ['AppNavigation.kt', 'DeviceScreen.kt', 'ActivityScreen.kt', 'Composer.kt', 'ScanCodeDialog.kt', 'ShowCodeDialog.kt', 'LocalNetworkAccess.kt'];
 async function stringProblems() {
   const problems = [];
   // The desktop package's TypeScript parses JSX exactly as the build does.

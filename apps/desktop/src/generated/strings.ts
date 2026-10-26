@@ -502,6 +502,15 @@ export interface StringParams {
   "settings.globalShortcut": undefined;
   "settings.globalShortcutHelp": undefined;
   "shortcut.globalClipboard": undefined;
+  "scan.title": undefined;
+  "scan.help": undefined;
+  "scan.cameraOff": undefined;
+  "scan.private": undefined;
+  "scan.allowCamera": undefined;
+  "scan.afterScan": undefined;
+  "scan.useAddress": undefined;
+  "scan.unavailable": undefined;
+  "scan.notOneConnect": undefined;
 }
 export type StringKey = keyof StringParams;
 export const messages: Record<StringKey, readonly MessagePart[]> = {
@@ -2751,5 +2760,32 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "shortcut.globalClipboard": [
     "Send clipboard from any app (when turned on in Settings)"
+  ],
+  "scan.title": [
+    "Scan a code"
+  ],
+  "scan.help": [
+    "Show a pairing code in OneConnect on your computer."
+  ],
+  "scan.cameraOff": [
+    "Camera access is off. Allow it in phone settings or connect by address."
+  ],
+  "scan.private": [
+    "Camera images stay on this phone."
+  ],
+  "scan.allowCamera": [
+    "Allow camera"
+  ],
+  "scan.afterScan": [
+    "After scanning, check the code on both screens."
+  ],
+  "scan.useAddress": [
+    "Use an address"
+  ],
+  "scan.unavailable": [
+    "Camera unavailable. Use an address to connect."
+  ],
+  "scan.notOneConnect": [
+    "That code is not from OneConnect. Try your computer’s pairing code."
   ]
 };

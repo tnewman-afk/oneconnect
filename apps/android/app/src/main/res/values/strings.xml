@@ -534,4 +534,13 @@
     <string name="settings_global_shortcut" formatted="false">Send clipboard with Ctrl+Alt+V from any app</string>
     <string name="settings_global_shortcut_help" formatted="false">Sends to your connected device. With several connected, it opens OneConnect so you can choose.</string>
     <string name="shortcut_global_clipboard" formatted="false">Send clipboard from any app (when turned on in Settings)</string>
+    <string name="scan_title" formatted="false">Scan a code</string>
+    <string name="scan_help" formatted="false">Show a pairing code in OneConnect on your computer.</string>
+    <string name="scan_camera_off" formatted="false">Camera access is off. Allow it in phone settings or connect by address.</string>
+    <string name="scan_private" formatted="false">Camera images stay on this phone.</string>
+    <string name="scan_allow_camera" formatted="false">Allow camera</string>
+    <string name="scan_after_scan" formatted="false">After scanning, check the code on both screens.</string>
+    <string name="scan_use_address" formatted="false">Use an address</string>
+    <string name="scan_unavailable" formatted="false">Camera unavailable. Use an address to connect.</string>
+    <string name="scan_not_one_connect" formatted="false">That code is not from OneConnect. Try your computer’s pairing code.</string>
 </resources>
