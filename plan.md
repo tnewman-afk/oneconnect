@@ -2,6 +2,8 @@
 
 Prepared 26 October 2026 on branch `vs/gifted-pascal-hzfm9o`. **This is a plan only. No product code has changed.**
 
+**Decisions confirmed (26 Oct 2026):** skip code comparison after a QR scan; default-on clipboard, media and battery sharing for devices marked "My device"; Activity history kept 7 days by default, encrypted on the device. See [16](#16-decisions-needed-and-risks).
+
 The plan covers the Windows/Linux desktop app (Tauri + React), the Android app (Kotlin + Compose), the shared Rust engine and the device protocol. It responds to four requests:
 
 1. Find confusing interactions, unnecessary steps, inconsistent layouts and weak information hierarchy.
@@ -471,7 +473,7 @@ If a grant is denied, Settings › Privacy shows its status with a **Fix** butto
   ```
 
   One button. The "Waiting for Pixel 9…" state shows on whichever device confirms first. Keep the current 10-digit code for nearby and address pairing: it is derived from the TLS session without a commitment, so shortening it would make a man-in-the-middle search practical.
-- **After a QR scan, skip the comparison.** The QR already authenticates both sides: the scanner pins the issuer's certificate fingerprint, and the issuer verifies a one-time 256-bit secret only a viewer of its screen could know. Replace the comparison with one tap on the device that showed the code: "**Add Pixel 9 (Android phone)?** [Not now] [Add]". This saves two steps, and the PC owner still approves the named device. If someone else photographs and uses the code first, the owner's own scan fails with "This code was already used", which is a visible warning. *Needs security review* ([16](#16-decisions-needed-and-risks)).
+- **After a QR scan, skip the comparison.** The QR already authenticates both sides: the scanner pins the issuer's certificate fingerprint, and the issuer verifies a one-time 256-bit secret only a viewer of its screen could know. Replace the comparison with one tap on the device that showed the code: "**Add Pixel 9 (Android phone)?** [Not now] [Add]". This saves two steps, and the PC owner still approves the named device. If someone else photographs and uses the code first, the owner's own scan fails with "This code was already used", which is a visible warning. *Decided: adopt; security review of the implementation required* ([16](#16-decisions-needed-and-risks)).
 - **Enter a pairing code** is new: a 6-digit code typed on the other device, authenticated with a PAKE (CPace or SPAKE2) bound to the TLS exporter. It replaces IP:port typing for PC↔PC pairing without a camera. With a PAKE an attacker gets one online guess per attempt (1 in 1,000,000), and attempts are rate-limited, so 6 digits is enough.
 - **Connect by address** accepts `IP`, `IP:port`, a host name or a Tailscale MagicDNS name. The default port is filled in ([10.6](#106-discovery-presence-and-reconnection)). Recent addresses are remembered (WCAG 3.3.7).
 
@@ -1311,10 +1313,10 @@ Record completion, time, errors and comments. Compare against the current build 
 
 | # | Decision or risk | Recommendation |
 | --- | --- | --- |
-| 1 | **Skip code comparison after a QR scan** (one-tap "Add Pixel 9?" on the showing device) | Adopt after a short security review; the QR already pins identity and proves screen access. Residual risk: someone who photographs the code during its 2-minute life could be approved by mistake. Mitigations: the prompt shows the device's name and type, and the owner's own scan then fails visibly. |
+| 1 | **Skip code comparison after a QR scan** (one-tap "Add Pixel 9?" on the showing device) | **Decided (26 Oct 2026): adopt.** A security review of the final implementation is still required before release; the QR already pins identity and proves screen access. Residual risk: someone who photographs the code during its 2-minute life could be approved by mistake. Mitigations: the prompt shows the device's name and type, and the owner's own scan then fails visibly. |
 | 2 | **Short typed pairing codes** need a PAKE | Use a reviewed CPace or SPAKE2 crate bound to the TLS exporter; keep the 10-digit comparison until then |
-| 3 | **Default-on Personal features for "My device"** (clipboard, media, battery) | Adopt: one explicit choice at pairing, visible and reversible. Keep Sensitive features off. |
-| 4 | **Activity history persistence** (content at rest) | 7-day default, encrypted with the platform key store, clipboard excluded unless history is on |
+| 3 | **Default-on Personal features for "My device"** (clipboard, media, battery) | **Decided (26 Oct 2026): adopt.** one explicit choice at pairing, visible and reversible. Keep Sensitive features off. |
+| 4 | **Activity history persistence** (content at rest) | **Decided (26 Oct 2026): adopt.** 7-day default, encrypted with the platform key store, clipboard excluded unless history is on |
 | 5 | **Protocol v5 breaks alpha compatibility** | Acceptable in alpha (v4 already required lockstep updates); note it in the release notes |
 | 6 | **Android 17 target SDK** requires `ACCESS_LOCAL_NETWORK` | Build the permission flow before raising the target; test Tailscale ranges |
 | 7 | **Google Play policy** for SMS, call log and accessibility-based control | Plan APK-first features, apply for exceptions, label clearly |
