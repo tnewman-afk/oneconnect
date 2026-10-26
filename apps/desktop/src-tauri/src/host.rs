@@ -1,0 +1,666 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The desktop host's own integration: tray menu, notifications, window
+//! lifecycle, OS file drops, deep links and opening received items. It holds
+//! one engine subscription, so all of this works with no window open.
+use crate::strings::text;
+use oneconnect_core::{events, EngineEvent, Peer, Snapshot};
+use oneconnect_daemon::Client;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{
+    collections::VecDeque,
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
+    time::{Duration, Instant},
+};
+use tauri::{
+    menu::{Menu, MenuItem, PredefinedMenuItem, Submenu},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    AppHandle, Emitter, Manager,
+};
+use tauri_plugin_notification::NotificationExt;
+
+pub const MAIN: &str = "main";
+const TRAY: &str = "main";
+/// Launched at sign-in: tray only, no window and no webview.
+pub const BACKGROUND_ARG: &str = "--background";
+const DROP_LIMIT: usize = 8;
+const DROP_LIFETIME: Duration = Duration::from_secs(120);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Preferences {
+    pub notifications: bool,
+}
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            notifications: true,
+        }
+    }
+}
+
+pub struct HostState {
+    path: PathBuf,
+    pub preferences: Mutex<Preferences>,
+    snapshot: Mutex<Option<Snapshot>>,
+    drops: Mutex<VecDeque<(String, Instant, Vec<PathBuf>)>>,
+    quitting: AtomicBool,
+}
+impl HostState {
+    /// Returns the state and whether this is the first run on this account.
+    pub fn load(storage: &Path) -> (Self, bool) {
+        let path = storage.join("host.json");
+        let stored = std::fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Preferences>(&bytes).ok());
+        let first_run = stored.is_none();
+        let state = Self {
+            path,
+            preferences: Mutex::new(stored.unwrap_or_default()),
+            snapshot: Mutex::new(None),
+            drops: Mutex::new(VecDeque::new()),
+            quitting: AtomicBool::new(false),
+        };
+        if first_run {
+            state.save();
+        }
+        (state, first_run)
+    }
+    pub fn save(&self) {
+        if let Ok(preferences) = self.preferences.lock() {
+            if let Ok(bytes) = serde_json::to_vec(&*preferences) {
+                let temp = self.path.with_extension("json.tmp");
+                if std::fs::write(&temp, bytes).is_ok() {
+                    let _ = std::fs::rename(&temp, &self.path);
+                }
+            }
+        }
+    }
+    pub fn snapshot(&self) -> Option<Snapshot> {
+        self.snapshot.lock().ok().and_then(|s| s.clone())
+    }
+    pub fn quitting(&self) -> bool {
+        self.quitting.load(Ordering::SeqCst)
+    }
+    /// Keep the OS's dropped paths here; the webview only ever sees an ID.
+    pub fn remember_drop(&self, paths: Vec<PathBuf>) -> Option<String> {
+        let mut drops = self.drops.lock().ok()?;
+        drops.retain(|(_, at, _)| at.elapsed() < DROP_LIFETIME);
+        while drops.len() >= DROP_LIMIT {
+            drops.pop_front();
+        }
+        let id = uuid::Uuid::new_v4().to_string();
+        drops.push_back((id.clone(), Instant::now(), paths));
+        Some(id)
+    }
+    pub fn take_drop(&self, id: &str) -> Option<Vec<PathBuf>> {
+        let mut drops = self.drops.lock().ok()?;
+        let index = drops
+            .iter()
+            .position(|(known, at, _)| known == id && at.elapsed() < DROP_LIFETIME)?;
+        drops.remove(index).map(|(_, _, paths)| paths)
+    }
+}
+
+/// Shows the window, creating it (and its webview) if it was closed.
+pub fn show_main(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(window) = handle.get_webview_window(MAIN) {
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+            return;
+        }
+        if let Some(config) = handle.config().app.windows.iter().find(|w| w.label == MAIN) {
+            if let Ok(builder) = tauri::WebviewWindowBuilder::from_config(&handle, config) {
+                let _ = builder.build();
+            }
+        }
+    });
+}
+
+pub fn quit(app: &AppHandle) {
+    app.state::<HostState>()
+        .quitting
+        .store(true, Ordering::SeqCst);
+    app.exit(0);
+}
+
+/// `oneconnect://device/<id>`, `activity`, `settings` or `add`. Anything else is ignored.
+pub fn navigation_target(url: &str) -> Option<String> {
+    let rest = url.strip_prefix("oneconnect://")?.trim_end_matches('/');
+    let mut parts = rest.split('/');
+    let kind = parts.next()?;
+    let id = parts.next();
+    if parts.next().is_some() {
+        return None;
+    }
+    let valid_id = |id: &str| {
+        (1..=128).contains(&id.len())
+            && id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    };
+    match (kind, id) {
+        ("activity" | "settings" | "add", None) => Some(kind.to_owned()),
+        ("device" | "pairing", Some(id)) if valid_id(id) => Some(format!("{kind}/{id}")),
+        _ => None,
+    }
+}
+
+pub fn handle_args(app: &AppHandle, args: &[String]) {
+    let target = args.iter().find_map(|arg| navigation_target(arg));
+    if args.iter().any(|arg| arg == BACKGROUND_ARG) && target.is_none() {
+        return;
+    }
+    show_main(app);
+    if let Some(target) = target {
+        navigate(app, target);
+    }
+}
+
+fn navigate(app: &AppHandle, target: String) {
+    let handle = app.clone();
+    // A newly created webview needs a moment before it listens.
+    std::thread::spawn(move || {
+        for _ in 0..20 {
+            if handle.get_webview_window(MAIN).is_some() {
+                let _ = handle.emit_to(MAIN, "oneconnect://navigate", target.clone());
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(150));
+        }
+    });
+}
+
+/// Follow engine state for the tray and notifications, for the app's
+/// lifetime. When the service is missing, `start_service` launches it.
+pub fn watch(
+    app: AppHandle,
+    storage: PathBuf,
+    start_service: impl Fn(&AppHandle) + Send + 'static,
+) {
+    std::thread::spawn(move || {
+        let mut delay = Duration::from_millis(500);
+        while !app.state::<HostState>().quitting() {
+            let result = Client::subscribe(&storage, |frame| {
+                delay = Duration::from_millis(500);
+                accept(&app, frame);
+                !app.state::<HostState>().quitting()
+            });
+            if result.is_err() {
+                start_service(&app);
+            }
+            std::thread::sleep(delay);
+            delay = (delay * 2).min(Duration::from_secs(10));
+        }
+    });
+}
+
+fn accept(app: &AppHandle, frame: Value) {
+    let state = app.state::<HostState>();
+    let mut tray_changed = false;
+    let mut notes = vec![];
+    {
+        let Ok(mut current) = state.snapshot.lock() else {
+            return;
+        };
+        match frame["type"].as_str() {
+            Some("snapshot") => {
+                if let Ok(snapshot) = serde_json::from_value::<Snapshot>(frame["snapshot"].clone())
+                {
+                    *current = Some(snapshot);
+                    tray_changed = true;
+                }
+            }
+            Some("events") => {
+                let Ok(list) = serde_json::from_value::<Vec<EngineEvent>>(frame["events"].clone())
+                else {
+                    return;
+                };
+                if let Some(snapshot) = current.as_mut() {
+                    notes = notifications(snapshot, &list);
+                    tray_changed = list.iter().any(|event| {
+                        matches!(
+                            event,
+                            EngineEvent::Peer { .. } | EngineEvent::PeerRemoved { .. }
+                        )
+                    });
+                    events::apply(snapshot, &list);
+                }
+            }
+            _ => {}
+        }
+    }
+    if tray_changed {
+        refresh_tray(app);
+    }
+    let enabled = state
+        .preferences
+        .lock()
+        .map(|p| p.notifications)
+        .unwrap_or(true);
+    // While the window is in front, the app itself shows and announces arrivals.
+    let focused = app
+        .get_webview_window(MAIN)
+        .and_then(|window| window.is_focused().ok())
+        .unwrap_or(false);
+    if enabled && !focused {
+        for (title, body) in notes {
+            let mut builder = app.notification().builder().title(title);
+            if let Some(body) = body {
+                builder = builder.body(body);
+            }
+            let _ = builder.show();
+        }
+    }
+}
+
+fn peer_name(snapshot: &Snapshot, id: &str) -> String {
+    snapshot
+        .peers
+        .iter()
+        .find(|peer| peer.id == id)
+        .map_or_else(
+            || text("device.fallbackName", &[]),
+            |peer| peer.name.clone(),
+        )
+}
+
+fn short(value: &str, limit: usize) -> String {
+    let mut out: String = value.chars().take(limit).collect();
+    if value.chars().count() > limit {
+        out.push('…');
+    }
+    out
+}
+
+/// What a batch of events means for someone away from the window.
+pub fn notifications(before: &Snapshot, list: &[EngineEvent]) -> Vec<(String, Option<String>)> {
+    let mut notes = vec![];
+    for event in list {
+        match event {
+            EngineEvent::Message { message }
+                if message.direction == "receive"
+                    && !message.kind.starts_with("clipboard")
+                    && !before.messages.iter().any(|m| m.id == message.id) =>
+            {
+                let device = peer_name(before, &message.peer_id);
+                let link = message.kind == "link";
+                let shown = if link {
+                    link_host(&message.text)
+                } else {
+                    short(&message.text, 120)
+                };
+                let key = if link { "notify.link" } else { "notify.text" };
+                notes.push((text(key, &[("device", &device), ("text", &shown)]), None));
+            }
+            EngineEvent::Transfer { transfer }
+                if transfer.direction == "receive"
+                    && transfer.status == "complete"
+                    && !before
+                        .transfers
+                        .iter()
+                        .any(|t| t.id == transfer.id && t.status == "complete") =>
+            {
+                let device = peer_name(before, &transfer.peer_id);
+                notes.push((
+                    text(
+                        "notify.file",
+                        &[("file", &transfer.file_name), ("device", &device)],
+                    ),
+                    None,
+                ));
+            }
+            EngineEvent::PairingRequest { request }
+                if !before.pairing_requests.iter().any(|r| r.id == request.id) =>
+            {
+                notes.push((
+                    text("notify.pairing", &[("device", &request.peer_name)]),
+                    Some(text("notify.pairingBody", &[])),
+                ));
+            }
+            _ => {}
+        }
+    }
+    notes
+}
+
+/// "example.com" from a link: enough to recognise it, without the full path.
+fn link_host(link: &str) -> String {
+    let rest = link.split_once("://").map_or(link, |(_, rest)| rest);
+    short(rest.split(['/', '?', '#']).next().unwrap_or(rest), 80)
+}
+
+fn status(peer: &Peer) -> String {
+    let presence = if peer.online {
+        text("status.connected", &[])
+    } else {
+        text("status.offline", &[])
+    };
+    match &peer.battery {
+        Some(battery) if peer.online => format!("{presence} · {}%", battery.level),
+        _ => presence,
+    }
+}
+
+fn build_menu(app: &AppHandle, snapshot: Option<&Snapshot>) -> tauri::Result<Menu<tauri::Wry>> {
+    let menu = Menu::new(app)?;
+    let peers: Vec<&Peer> = snapshot
+        .map(|s| s.peers.iter().filter(|p| p.paired).collect())
+        .unwrap_or_default();
+    if peers.is_empty() {
+        menu.append(&MenuItem::with_id(
+            app,
+            "none",
+            text("tray.noDevices", &[]),
+            false,
+            None::<&str>,
+        )?)?;
+    }
+    for peer in peers {
+        let online = peer.online;
+        let submenu = Submenu::with_items(
+            app,
+            format!("{} · {}", peer.name, status(peer)),
+            true,
+            &[
+                &MenuItem::with_id(
+                    app,
+                    format!("files:{}", peer.id),
+                    text("tray.sendFiles", &[]),
+                    online,
+                    None::<&str>,
+                )?,
+                &MenuItem::with_id(
+                    app,
+                    format!("clipboard:{}", peer.id),
+                    text("action.sendClipboard", &[]),
+                    online,
+                    None::<&str>,
+                )?,
+                &MenuItem::with_id(
+                    app,
+                    format!("open:{}", peer.id),
+                    text("action.open", &[]),
+                    true,
+                    None::<&str>,
+                )?,
+            ],
+        )?;
+        menu.append(&submenu)?;
+    }
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "show",
+        text("tray.open", &[]),
+        true,
+        None::<&str>,
+    )?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "quit",
+        text("tray.quit", &[]),
+        true,
+        None::<&str>,
+    )?)?;
+    Ok(menu)
+}
+
+pub fn create_tray(app: &AppHandle) -> tauri::Result<()> {
+    let menu = build_menu(app, None)?;
+    let mut builder = TrayIconBuilder::with_id(TRAY)
+        .tooltip(text("app.name", &[]))
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| menu_action(app, event.id().as_ref()))
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_main(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
+    }
+    builder.build(app)?;
+    Ok(())
+}
+
+fn refresh_tray(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let snapshot = handle.state::<HostState>().snapshot();
+        if let (Some(tray), Ok(menu)) = (
+            handle.tray_by_id(TRAY),
+            build_menu(&handle, snapshot.as_ref()),
+        ) {
+            let _ = tray.set_menu(Some(menu));
+        }
+    });
+}
+
+fn menu_action(app: &AppHandle, id: &str) {
+    match id.split_once(':') {
+        Some(("files", peer)) => {
+            let (app, peer) = (app.clone(), peer.to_owned());
+            std::thread::spawn(move || {
+                let _ = crate::pick_and_send(&app, &peer);
+            });
+        }
+        Some(("clipboard", peer)) => {
+            let (app, peer) = (app.clone(), peer.to_owned());
+            std::thread::spawn(move || {
+                let _ = crate::send_clipboard_now(&app, &peer);
+            });
+        }
+        Some(("open", peer)) => {
+            if navigation_target(&format!("oneconnect://device/{peer}")).is_some() {
+                show_main(app);
+                navigate(app, format!("device/{peer}"));
+            }
+        }
+        _ if id == "show" => show_main(app),
+        _ if id == "quit" => quit(app),
+        _ => {}
+    }
+}
+
+/// Converts the OS drop position to the webview's CSS pixels.
+pub fn drop_payload(kind: &str, position: Option<(f64, f64)>, extra: Value) -> Value {
+    let mut payload = json!({ "type": kind });
+    if let Some((x, y)) = position {
+        payload["x"] = json!(x);
+        payload["y"] = json!(y);
+    }
+    if let (Some(target), Value::Object(fields)) = (payload.as_object_mut(), extra) {
+        target.extend(fields);
+    }
+    payload
+}
+
+/// Received files that would run code are shown in their folder, never opened.
+pub fn runs_code(path: &Path) -> bool {
+    const RISKY: [&str; 24] = [
+        "exe", "com", "bat", "cmd", "msi", "msix", "appx", "ps1", "psm1", "vbs", "vbe", "js",
+        "jse", "wsf", "wsh", "scr", "pif", "lnk", "reg", "jar", "sh", "appimage", "desktop", "run",
+    ];
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| RISKY.contains(&e.to_ascii_lowercase().as_str()))
+}
+
+/// A link that arrived as a message: http or https, one token, nothing else.
+pub fn openable_link(link: &str) -> Option<&str> {
+    let link = link.trim();
+    let lower = link.to_ascii_lowercase();
+    let rest = lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))?;
+    (!rest.is_empty()
+        && !link.chars().any(|c| c.is_whitespace() || c.is_control())
+        && link.len() <= 4096)
+        .then_some(link)
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NetworkReport {
+    network_profile: Option<&'static str>,
+    firewall_rule: Option<bool>,
+    tailscale: bool,
+}
+
+/// Facts for Connection help: Windows network type and firewall rule, and Tailscale.
+pub fn network_report() -> NetworkReport {
+    let tailscale = if_addrs::get_if_addrs().is_ok_and(|interfaces| {
+        interfaces.iter().any(|interface| match interface.addr {
+            if_addrs::IfAddr::V4(ref v4) => {
+                let [a, b, ..] = v4.ip.octets();
+                a == 100 && (64..128).contains(&b)
+            }
+            _ => false,
+        })
+    });
+    #[cfg(windows)]
+    {
+        let profile = hidden_command("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "(Get-NetConnectionProfile).NetworkCategory",
+            ])
+            .output()
+            .ok()
+            .map(|out| String::from_utf8_lossy(&out.stdout).to_ascii_lowercase());
+        let network_profile = profile.and_then(|text| {
+            if text.contains("public") {
+                Some("public")
+            } else if text.contains("private") {
+                Some("private")
+            } else if text.contains("domain") {
+                Some("domain")
+            } else {
+                None
+            }
+        });
+        let firewall_rule = hidden_command("netsh.exe")
+            .args(["advfirewall", "firewall", "show", "rule", "name=OneConnect"])
+            .output()
+            .ok()
+            .map(|out| out.status.success());
+        NetworkReport {
+            network_profile,
+            firewall_rule,
+            tailscale,
+        }
+    }
+    #[cfg(not(windows))]
+    NetworkReport {
+        network_profile: None,
+        firewall_rule: None,
+        tailscale,
+    }
+}
+
+#[cfg(windows)]
+fn hidden_command(program: &str) -> std::process::Command {
+    use std::os::windows::process::CommandExt;
+    let mut command = std::process::Command::new(program);
+    command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    command
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deep_links_accept_only_known_screens_and_plain_ids() {
+        assert_eq!(
+            navigation_target("oneconnect://activity"),
+            Some("activity".into())
+        );
+        assert_eq!(
+            navigation_target("oneconnect://settings/"),
+            Some("settings".into())
+        );
+        assert_eq!(
+            navigation_target("oneconnect://device/abc-123"),
+            Some("device/abc-123".into())
+        );
+        assert_eq!(navigation_target("oneconnect://device/../x"), None);
+        assert_eq!(navigation_target("oneconnect://device/a/b"), None);
+        assert_eq!(navigation_target("oneconnect://shell/rm"), None);
+        assert_eq!(navigation_target("https://activity"), None);
+        assert_eq!(navigation_target("oneconnect://activity/extra"), None);
+    }
+
+    #[test]
+    fn only_web_links_from_messages_open() {
+        assert_eq!(
+            openable_link(" https://example.com/a "),
+            Some("https://example.com/a")
+        );
+        assert!(openable_link("http://example.com").is_some());
+        assert!(openable_link("file:///etc/passwd").is_none());
+        assert!(openable_link("javascript:alert(1)").is_none());
+        assert!(openable_link("https://a.com b").is_none());
+        assert!(openable_link("https://").is_none());
+    }
+
+    #[test]
+    fn received_programs_are_never_opened() {
+        assert!(runs_code(Path::new("setup.EXE")));
+        assert!(runs_code(Path::new("run.ps1")));
+        assert!(!runs_code(Path::new("photo.jpg")));
+        assert!(!runs_code(Path::new("README")));
+    }
+
+    #[test]
+    fn notifies_new_arrivals_once_and_never_clipboard_syncs() {
+        let mut before: Snapshot = serde_json::from_value(json!({
+            "localDevice": {"id":"me","name":"PC","platform":"windows","deviceType":"desktop","port":45454},
+            "peers": [{"id":"p","name":"Pixel 9","platform":"android","address":"","paired":true,"online":true,"lastSeen":0}],
+            "pairingRequests": [], "transfers": [], "messages": [], "discoveryRunning": true, "receiveDirectory": ""
+        }))
+        .unwrap();
+        let message = |id: &str, kind: &str, text: &str| -> EngineEvent {
+            serde_json::from_value(json!({"type":"message","message":{"id":id,"peerId":"p","text":text,"kind":kind,"receivedAt":1,"direction":"receive"}})).unwrap()
+        };
+        let list = vec![
+            message("1", "text", "Meeting moved to 4"),
+            message("2", "link", "https://example.com/recipe?x=1"),
+            message("3", "clipboardSync", "secret"),
+        ];
+        let notes = notifications(&before, &list);
+        assert_eq!(
+            notes
+                .iter()
+                .map(|(title, _)| title.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "Pixel 9: Meeting moved to 4",
+                "Pixel 9 sent a link: example.com"
+            ]
+        );
+        events::apply(&mut before, &list);
+        assert!(notifications(&before, &list).is_empty());
+        let done: EngineEvent = serde_json::from_value(json!({"type":"transfer","transfer":{"id":"t","peerId":"p","fileName":"report.pdf","totalBytes":1,"transferredBytes":1,"direction":"receive","status":"complete","error":null}})).unwrap();
+        assert_eq!(
+            notifications(&before, &[done])[0].0,
+            "report.pdf from Pixel 9"
+        );
+    }
+}

@@ -14,21 +14,18 @@ const data: Snapshot = {
   libraries: [{ peerId: 'phone', requestId: 'request', items: [{ id: 'photo-id', name: 'photo.png', photo: true, size: 32 }, { id: 'note-id', name: 'note.txt', photo: false, size: 16 }], loading: false }],
 };
 describe('shared library', () => {
-  it('browses an explicitly chosen device and downloads by opaque ID', async () => {
+  it('browses the device it belongs to and downloads by opaque ID', async () => {
     const state = fakeService(); const run = state.run; const user = userEvent.setup();
-    render(<Library photos data={data} available service={state} />);
-    expect(run).not.toHaveBeenCalled();
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Show' }), 'phone');
+    render(<Library photos peer={data.peers[0]} data={data} available service={state} />);
     expect(run).toHaveBeenCalledWith({ action: 'browse_library', peerId: 'phone', offset: 0 });
     expect(screen.getByText('photo.png')).toBeVisible(); expect(screen.queryByText('note.txt')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Download' }));
+    await user.click(screen.getByRole('button', { name: 'Download photo.png' }));
     expect(run).toHaveBeenCalledWith({ action: 'download_shared_file', peerId: 'phone', itemId: 'photo-id' });
   });
   it('blocks downloads when file receipt is disabled', async () => {
-    const user = userEvent.setup(); const peers = [{ ...data.peers[0], permissions: { receiveFiles: false, receiveText: true } }];
-    render(<Library photos data={{ ...data, peers }} available service={fakeService()} />);
-    await user.selectOptions(screen.getByRole('combobox'), 'phone');
-    expect(screen.getByRole('button', { name: 'Download' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Download' })).toHaveAccessibleDescription('Turn on “Phone can send you files” to download.');
+    const peers = [{ ...data.peers[0], permissions: { receiveFiles: false, receiveText: true } }];
+    render(<Library photos peer={peers[0]} data={{ ...data, peers }} available service={fakeService()} />);
+    expect(screen.getByRole('button', { name: 'Download photo.png' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Download photo.png' })).toHaveAccessibleDescription('Turn on “Phone can send you files” to download.');
   });
 });

@@ -1,3 +1,4 @@
+import { t } from './i18n';
 export interface PeerPermissions { receiveFiles: boolean; receiveText: boolean; shareBattery?: boolean; syncClipboard?: boolean; shareLibrary?: boolean; shareMedia?: boolean }
 export interface LocalBattery { level: number; charging: boolean }
 export interface PeerBattery extends LocalBattery { updatedAt: number }
@@ -41,6 +42,8 @@ export interface Transfer {
   direction: string;
   status: string;
   error?: string | null;
+  /** Local start time in seconds; older engines omit it. */
+  startedAt?: number;
 }
 export interface Message {
   id: string;
@@ -147,7 +150,7 @@ export function nameProblem(name: string): string {
   const trimmed = name.trim();
   const length = [...trimmed].length;
   // eslint-disable-next-line no-control-regex
-  if (!length || length > MAX_NAME_CHARACTERS || /[\u0000-\u001f\u007f-\u009f]/.test(trimmed)) return `Use a name between 1 and ${MAX_NAME_CHARACTERS} characters.`;
+  if (!length || length > MAX_NAME_CHARACTERS || /[\u0000-\u001f\u007f-\u009f]/.test(trimmed)) return t('settings.nameRule', { max: MAX_NAME_CHARACTERS });
   return '';
 }
 /** A message that is only a web address is sent as a link. */
@@ -160,24 +163,61 @@ export function isLink(text: string): boolean {
 export function seenAgo(lastSeen: number, now = Date.now() / 1000): string {
   if (!Number.isFinite(lastSeen) || lastSeen <= 0) return '';
   const seconds = Math.max(0, now - lastSeen);
-  if (seconds < 60) return 'seen just now';
-  if (seconds < 3600) return `seen ${Math.floor(seconds / 60)} min ago`;
-  if (seconds < 86_400) return `seen ${Math.floor(seconds / 3600)} h ago`;
-  const days = Math.floor(seconds / 86_400);
-  return `seen ${days} ${days === 1 ? 'day' : 'days'} ago`;
+  if (seconds < 60) return t('status.seenNow');
+  if (seconds < 3600) return t('status.seenMinutes', { count: Math.floor(seconds / 60) });
+  if (seconds < 86_400) return t('status.seenHours', { count: Math.floor(seconds / 3600) });
+  return t('status.seenDays', { count: Math.floor(seconds / 86_400) });
 }
 export function deviceStatus(available: boolean, peer: Peer, now?: number): string {
-  if (!peer.paired) return 'Nearby';
-  if (available && peer.online) return peer.rttMs ? `Connected · ${peer.via === 'tailscale' ? 'Tailscale' : 'Wi‑Fi'} · ${peer.rttMs} ms` : 'Connected';
+  if (!peer.paired) return t('nearby.title');
+  if (available && peer.online) {
+    if (!peer.rttMs) return t('status.connected');
+    return peer.via === 'tailscale' ? t('status.connectedTailscale', { ms: peer.rttMs }) : t('status.connectedWifi', { ms: peer.rttMs });
+  }
   const seen = seenAgo(peer.lastSeen, now);
   // A goodbye says why; otherwise all we know is when it was last seen.
-  const label = available && peer.presence === 'paused' ? `Paused on ${peer.name}` : available && peer.presence === 'asleep' ? 'Asleep' : 'Offline';
-  return seen ? `${label} · ${seen}` : label;
+  const label = available && peer.presence === 'paused' ? t('status.pausedOn', { device: peer.name }) : available && peer.presence === 'asleep' ? t('status.asleep') : t('status.offline');
+  return seen ? t('status.withSeen', { status: label, seen }) : label;
 }
 /** Messages that arrived from other devices, not ones sent from here. */
 export function receivedMessages(messages: Message[]): Message[] { return messages.filter((message) => message.direction !== 'send'); }
 export function friendlyError(error: unknown): string {
   if (typeof error === 'string') return error;
   if (error instanceof Error) return error.message;
-  return 'That didn’t work. Please try again.';
+  return t('error.generic');
+}
+/** Engines report seconds; a few older paths used milliseconds. */
+export function toMillis(time: number | undefined): number {
+  if (!time || !Number.isFinite(time)) return 0;
+  return time > 1e12 ? time : time * 1000;
+}
+export type ActivityEntry =
+  | { kind: 'transfer'; id: string; peerId: string; at: number; incoming: boolean; transfer: Transfer }
+  | { kind: 'message'; id: string; peerId: string; at: number; incoming: boolean; message: Message };
+/**
+ * Files, text, links and clipboard in one timeline, oldest first. Transfers
+ * from engines without a start time keep their arrival order at the end.
+ */
+export function activityOf(snapshot: Snapshot | undefined, peerId?: string): ActivityEntry[] {
+  if (!snapshot) return [];
+  const entries: ActivityEntry[] = [
+    ...snapshot.transfers.map((transfer, index) => ({ kind: 'transfer' as const, id: transfer.id, peerId: transfer.peerId, at: toMillis(transfer.startedAt) || Number.MAX_SAFE_INTEGER - snapshot.transfers.length + index, incoming: !isOutgoing(transfer), transfer })),
+    ...snapshot.messages.map((message) => ({ kind: 'message' as const, id: message.id, peerId: message.peerId, at: toMillis(message.receivedAt), incoming: message.direction !== 'send', message })),
+  ];
+  return entries.filter((entry) => !peerId || entry.peerId === peerId).sort((a, b) => a.at - b.at);
+}
+/** Features a peer can use with us, and what we can use on it, by grant id. */
+export const FEATURES = ['files', 'text', 'battery', 'clipboard', 'library', 'media'] as const;
+export type Feature = typeof FEATURES[number];
+export const PERMISSION_FIELD: Record<Feature, keyof PeerPermissions> = { files: 'receiveFiles', text: 'receiveText', battery: 'shareBattery', clipboard: 'syncClipboard', library: 'shareLibrary', media: 'shareMedia' };
+/** What the peer last told us it allows; undefined when an older peer hasn't said. */
+export function peerAllows(peer: Peer, feature: Feature): boolean | undefined {
+  if (!peer.grantsFromPeer) return undefined;
+  return peer.grantsFromPeer.includes(feature);
+}
+/** Recommended grants when adding a device, by whose it is (plan §12.1). */
+export function trustDefaults(mine: boolean): Record<Feature, boolean> {
+  return mine
+    ? { files: true, text: true, battery: true, clipboard: true, media: true, library: false }
+    : { files: true, text: true, battery: false, clipboard: false, media: false, library: false };
 }

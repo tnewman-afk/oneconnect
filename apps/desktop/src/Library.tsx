@@ -4,58 +4,57 @@ import type { Peer, SharedItem, Snapshot } from './model';
 import { readableBytes } from './model';
 import * as service from './service';
 import type { ServiceState } from './use-service';
+import { t } from './i18n';
 
 type Service = Pick<ServiceState, 'run' | 'pending' | 'errorFor'>;
+const LOCAL = 'shared-files';
 
-function LibraryItem({ item, local, peer, data, available, service: state }: { item: SharedItem; local: boolean; peer?: Peer; data?: Snapshot; available: boolean; service: Service }) {
+function LibraryItem({ item, peer, data, available, service: state }: { item: SharedItem; peer?: Peer; data: Snapshot; available: boolean; service: Service }) {
   const [preview, setPreview] = useState<string>();
   const [previewError, setPreviewError] = useState('');
-  const received = data?.transfers.slice().reverse().find((t) => t.peerId === peer?.id && t.fileName === item.name && t.direction === 'receive' && t.status === 'complete');
+  const local = !peer;
+  const received = data.transfers.slice().reverse().find((transfer) => transfer.peerId === peer?.id && transfer.fileName === item.name && transfer.direction === 'receive' && transfer.status === 'complete');
   const connected = available && (local || peer?.online === true);
-  const downloadBlocked = !local && peer && !peer.permissions.receiveFiles;
+  const downloadBlocked = peer && !peer.permissions.receiveFiles;
   async function loadPreview() {
     try { setPreview(await service.libraryPreview(local ? item.id : undefined, local ? undefined : received?.id)); }
     catch (error) { setPreviewError(error instanceof Error ? error.message : String(error)); }
   }
-  return <article className="library-item">
-    {preview ? <img src={preview} alt={item.name} /> : item.photo ? <Image size={36} aria-hidden /> : <File size={28} aria-hidden />}
+  return <li className="library-item">
+    {preview ? <img src={preview} alt={item.name} /> : <span className="library-glyph" aria-hidden="true">{item.photo ? <Image size={30} /> : <File size={26} />}</span>}
     <strong>{item.name}</strong><span>{readableBytes(item.size)}</span>
     <div className="library-item-actions">
-      {local ? <button className="text-button" disabled={!connected} onClick={() => void state.run({ action: 'remove_shared_file', itemId: item.id })}><Trash2 size={15} />Stop sharing</button>
-        : <button className="text-button" disabled={!connected || Boolean(downloadBlocked)} aria-describedby={downloadBlocked ? `blocked-${item.id}` : undefined} onClick={() => { if (peer) void state.run({ action: 'download_shared_file', peerId: peer.id, itemId: item.id }); }}><Download size={15} />Download</button>}
-      {item.photo && (local || received) && !preview && <button className="text-button" disabled={!connected} onClick={() => void loadPreview()}>Preview</button>}
+      {local ? <button className="text-button" disabled={!connected} aria-label={t('library.stopSharingNamed', { file: item.name })} onClick={() => void state.run({ action: 'remove_shared_file', itemId: item.id })}><Trash2 size={15} />{t('library.stopSharing')}</button>
+        : <button className="text-button" disabled={!connected || Boolean(downloadBlocked)} aria-label={t('library.downloadNamed', { file: item.name })} aria-describedby={downloadBlocked ? `blocked-${item.id}` : undefined} onClick={() => { if (peer) void state.run({ action: 'download_shared_file', peerId: peer.id, itemId: item.id }); }}><Download size={15} />{t('library.download')}</button>}
+      {item.photo && (local || received) && !preview && <button className="text-button" disabled={!connected} onClick={() => void loadPreview()}>{t('library.preview')}</button>}
     </div>
-    {downloadBlocked && <span id={`blocked-${item.id}`}>Turn on “{peer?.name} can send you files” to download.</span>}
+    {downloadBlocked && <span id={`blocked-${item.id}`}>{t('library.downloadBlocked', { device: peer.name })}</span>}
     {previewError && <span role="status">{previewError}</span>}
-  </article>;
+  </li>;
 }
 
-export default function Library({ photos, data, available, service: state }: { photos: boolean; data?: Snapshot; available: boolean; service: Service }) {
-  const [source, setSource] = useState('local');
-  const peers = data?.peers.filter((p) => p.paired) ?? [];
-  const peer = peers.find((p) => p.id === source);
-  const local = source === 'local';
-  const page = data?.libraries?.find((p) => p.peerId === source);
-  const connected = available && peer?.online === true;
+/** Another device's shared files, or (without a peer) the files this PC shares. */
+export default function Library({ photos, peer, data, available, service: state }: { photos: boolean; peer?: Peer; data: Snapshot; available: boolean; service: Service }) {
+  const local = !peer;
+  const page = peer ? data.libraries?.find((library) => library.peerId === peer.id) : undefined;
+  const connected = available && (local || peer.online);
   const { run } = state;
-  // Fetch on an explicit source change, including a reconnect. Polling supplies replies.
-  useEffect(() => { if (!local && connected) void run({ action: 'browse_library', peerId: source, offset: 0 }); }, [local, connected, source, run]);
-  const items = (local ? data?.sharedItems ?? [] : page?.items ?? []).filter((item) => !photos || item.photo);
-  const libraryError = local ? state.errorFor('task') : state.errorFor(`library:${source}`);
-  return <section className="panel library-panel">
-    <div className="section-heading"><h2>{local ? (photos ? 'Photos you share' : 'Files you share') : `${peer?.name ?? 'Device'}’s ${photos ? 'photos' : 'shared files'}`}</h2><label className="source-field"><span>Show</span><select value={source} onChange={(event) => setSource(event.target.value)}>
-      <option value="local">This PC</option>{peers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-    </select></label></div>
-    <p className="muted-text">{local ? 'Copies of the files you add are kept on this PC. Each device you allow can browse and download them.' : `Files ${peer?.name ?? 'this device'} has chosen to share. Download a photo to preview it.`}</p>
-    <div className="library-toolbar">{local
-      ? <button className="button primary" disabled={!available} aria-busy={state.pending('task') || undefined} onClick={() => { if (!state.pending('task')) void run(() => service.publishLibraryFiles(photos), 'task'); }}><Plus size={16} />{photos ? 'Add photos' : 'Add files'}</button>
-      : <><button className="button secondary" disabled={!connected} onClick={() => void run({ action: 'browse_library', peerId: source, offset: 0 })}><RefreshCw size={16} />Refresh</button>
-        {page?.nextOffset != null && <button className="button secondary" disabled={!connected} onClick={() => void run({ action: 'browse_library', peerId: source, offset: page.nextOffset! })}>More</button>}</>}
+  const peerId = peer?.id;
+  // Fetch when the device or its connection changes; replies arrive as events.
+  useEffect(() => { if (peerId && connected) void run({ action: 'browse_library', peerId, offset: 0 }); }, [peerId, connected, run]);
+  const items = (local ? data.sharedItems ?? [] : page?.items ?? []).filter((item) => !photos || item.photo);
+  const libraryError = local ? state.errorFor(LOCAL) : state.errorFor(`library:${peer.id}`);
+  return <section className="library-panel" aria-label={local ? t('library.yours') : photos ? t('library.theirPhotos', { device: peer.name }) : t('library.theirFiles', { device: peer.name })}>
+    <div className="library-toolbar">
+      {local ? <button className="button small primary" disabled={!available} aria-busy={state.pending(LOCAL) || undefined} onClick={() => { if (!state.pending(LOCAL)) void run(() => service.publishLibraryFiles(false), LOCAL); }}><Plus size={16} />{t('library.add')}</button>
+        : <><button className="button small secondary" disabled={!connected} onClick={() => void run({ action: 'browse_library', peerId: peer.id, offset: 0 })}><RefreshCw size={16} />{t('action.refresh')}</button>
+          {page?.nextOffset != null && <button className="button small secondary" disabled={!connected} onClick={() => void run({ action: 'browse_library', peerId: peer.id, offset: page.nextOffset! })}>{t('library.more')}</button>}</>}
     </div>
-    {!local && !connected && <p role="status">{peer?.name ?? 'This device'} is offline. Its shared files appear when it connects.</p>}
-    {page?.loading && !local && <p role="status">Loading shared files…</p>}
-    {(page?.error && !local) || libraryError ? <p role="alert" className="error-text">{(!local && page?.error) || libraryError}</p> : null}
-    <div className={`library-grid ${photos ? 'photo-library' : ''}`}>{items.map((item) => <LibraryItem key={`${source}:${item.id}`} item={item} local={local} peer={peer} data={data} available={available} service={state} />)}</div>
-    {!items.length && !page?.loading && <p className="small-muted">{photos ? 'No photos shared yet.' : 'No files shared yet.'}</p>}
+    {local && <p className="muted-text">{t('library.localExplain')}</p>}
+    {!local && !connected && <p role="status" className="muted-text">{t('library.offline', { device: peer.name })}</p>}
+    {page?.loading && <p role="status" className="muted-text">{t('library.loading')}</p>}
+    {(page?.error || libraryError) && <p role="alert" className="error-text">{page?.error || libraryError}</p>}
+    {items.length > 0 && <ul className="library-grid">{items.map((item) => <LibraryItem key={`${peer?.id ?? 'local'}:${item.id}`} item={item} peer={peer} data={data} available={available} service={state} />)}</ul>}
+    {!items.length && !page?.loading && <p className="small-muted">{photos ? t('library.noPhotos') : local ? t('library.noneLocal') : t('library.none', { device: peer.name })}</p>}
   </section>;
 }

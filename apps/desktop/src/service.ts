@@ -1,10 +1,13 @@
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import type { Action, BatchEnvelope, ServiceResponse, PairingCode } from './model';
 import type { ServiceFrame } from './store';
+import { t } from './i18n';
 
 export const nativeAvailable = isTauri();
+const desktopOnly = () => new Error(t('error.desktopOnly'));
 export async function createPairingCode(): Promise<PairingCode> {
-  if (!nativeAvailable) throw new Error('Open the desktop app to show a pairing code.');
+  if (!nativeAvailable) throw desktopOnly();
   return invoke<PairingCode>('create_pairing_code');
 }
 export async function revokePairingCode(invitationId: string): Promise<void> {
@@ -12,7 +15,7 @@ export async function revokePairingCode(invitationId: string): Promise<void> {
   return invoke<void>('revoke_pairing_code', { invitationId });
 }
 export async function snapshot(): Promise<ServiceResponse> {
-  if (!nativeAvailable) throw new Error('Open the desktop app to connect your devices.');
+  if (!nativeAvailable) throw desktopOnly();
   return invoke<ServiceResponse>('service_snapshot');
 }
 /** Receive pushed state: one snapshot, then event batches, in order. */
@@ -21,40 +24,90 @@ export function subscribe(onFrame: (frame: ServiceFrame) => void): () => void {
   let active = true;
   const channel = new Channel<ServiceFrame>();
   channel.onmessage = (frame) => { if (active) onFrame(frame); };
-  invoke<void>('subscribe_service', { channel }).catch(() => { if (active) onFrame({ type: 'unavailable', error: 'Couldn’t reach the connection service.' }); });
+  invoke<void>('subscribe_service', { channel }).catch(() => { if (active) onFrame({ type: 'unavailable', error: t('error.serviceUnreachable') }); });
   return () => { active = false; };
 }
 export async function perform(action: Action): Promise<ServiceResponse> {
-  if (!nativeAvailable) throw new Error('Open the desktop app to connect your devices.');
+  if (!nativeAvailable) throw desktopOnly();
   return invoke<ServiceResponse>('service_action', { request: action });
 }
 export async function selectFiles(peerId: string): Promise<BatchEnvelope> {
-  if (!nativeAvailable) throw new Error('File sharing is available in the desktop app.');
+  if (!nativeAvailable) throw desktopOnly();
   return invoke<BatchEnvelope>('select_files', { peerId });
 }
+/** Send files the OS dropped on the window. Paths stay native; only the drop ID crosses. */
+export async function sendDropped(dropId: string, peerId: string): Promise<BatchEnvelope> {
+  if (!nativeAvailable) throw desktopOnly();
+  return invoke<BatchEnvelope>('send_dropped', { dropId, peerId });
+}
 export async function batchSnapshot(): Promise<BatchEnvelope> {
-  if (!nativeAvailable) throw new Error('File sharing is available in the desktop app.');
+  if (!nativeAvailable) throw desktopOnly();
   return invoke<BatchEnvelope>('batch_snapshot');
 }
 export async function cancelBatch(batchId: string): Promise<BatchEnvelope> {
-  if (!nativeAvailable) throw new Error('File sharing is available in the desktop app.');
+  if (!nativeAvailable) throw desktopOnly();
   return invoke<BatchEnvelope>('cancel_batch', { batchId });
 }
 export async function readClipboard(): Promise<string> {
-  if (!nativeAvailable) throw new Error('Clipboard access is available in the desktop app.');
+  if (!nativeAvailable) throw desktopOnly();
   return invoke<string>('read_clipboard');
 }
 export async function writeClipboard(text: string): Promise<void> {
-  if (!nativeAvailable) throw new Error('Clipboard access is available in the desktop app.');
+  if (!nativeAvailable) throw desktopOnly();
   return invoke<void>('write_clipboard', { text });
 }
 export async function connectionAddresses(): Promise<string[]> {
-  if (!nativeAvailable) throw new Error('Network addresses are available in the desktop app.');
+  if (!nativeAvailable) throw desktopOnly();
   return invoke<string[]>('connection_addresses');
+}
+export interface NetworkReport { networkProfile: 'public' | 'private' | 'domain' | null; firewallRule: boolean | null; tailscale: boolean }
+export async function networkReport(): Promise<NetworkReport> {
+  if (!nativeAvailable) throw desktopOnly();
+  return invoke<NetworkReport>('network_report');
+}
+/** Open, or show in its folder, a file this PC received. */
+export async function openReceived(transferId: string, reveal: boolean): Promise<void> {
+  if (!nativeAvailable) throw desktopOnly();
+  return invoke<void>('open_received', { transferId, reveal });
+}
+export async function openReceiveFolder(): Promise<void> {
+  if (!nativeAvailable) throw desktopOnly();
+  return invoke<void>('open_receive_folder');
+}
+/** Opens only a link that arrived as a message, by its ID. */
+export async function openLink(messageId: string): Promise<void> {
+  if (!nativeAvailable) throw desktopOnly();
+  return invoke<void>('open_link', { messageId });
+}
+export interface HostSettings { autostart: boolean; notifications: boolean }
+export async function hostSettings(): Promise<HostSettings> {
+  if (!nativeAvailable) throw desktopOnly();
+  return invoke<HostSettings>('host_settings');
+}
+export async function setHostSettings(change: Partial<HostSettings>): Promise<HostSettings> {
+  if (!nativeAvailable) throw desktopOnly();
+  return invoke<HostSettings>('set_host_settings', { change });
+}
+export interface DropEvent { type: 'over' | 'leave' | 'drop'; id?: string; count?: number; x?: number; y?: number }
+/** Files dragged over or dropped on the window, from the native drop handler. */
+export function onDrop(handler: (event: DropEvent) => void): () => void {
+  if (!nativeAvailable) return () => {};
+  let stop: (() => void) | undefined;
+  let active = true;
+  void listen<DropEvent>('oneconnect://drop', (event) => handler(event.payload)).then((unlisten) => { if (active) stop = unlisten; else unlisten(); });
+  return () => { active = false; stop?.(); };
+}
+/** Deep links from notifications, the tray and `oneconnect://` URLs. */
+export function onNavigate(handler: (target: string) => void): () => void {
+  if (!nativeAvailable) return () => {};
+  let stop: (() => void) | undefined;
+  let active = true;
+  void listen<string>('oneconnect://navigate', (event) => handler(event.payload)).then((unlisten) => { if (active) stop = unlisten; else unlisten(); });
+  return () => { active = false; stop?.(); };
 }
 
 export async function publishLibraryFiles(photos: boolean): Promise<ServiceResponse> {
-  if (!nativeAvailable) throw new Error('Open the desktop app to share a library.');
+  if (!nativeAvailable) throw desktopOnly();
   return invoke<ServiceResponse>('publish_library_files', { photos });
 }
 export async function libraryPreview(itemId?: string, transferId?: string): Promise<string> {

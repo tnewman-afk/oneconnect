@@ -1,14 +1,15 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import PairingDialog from './PairingDialog';
-import DeviceDetail from './DeviceDetail';
+import DeviceSettings from './DeviceSettings';
+import DevicePage from './DevicePage';
 import { canSend, deviceStatus, isActive, isComplete, isLink, isOutgoing, nameProblem, progressOf, shareableText } from './model';
 import type { PairingRequest, Peer, ServiceResponse, Snapshot, Transfer } from './model';
 import * as service from './service';
 import { fakeService } from './test-service';
 
-vi.mock('./service', () => ({ createPairingCode: vi.fn(), revokePairingCode: vi.fn() }));
+vi.mock('./service', async () => (await import('./test-service')).serviceMock());
 const peer: Peer = { id: 'phone-1', name: 'My phone', platform: 'android', deviceType: 'phone', address: '192.168.1.2:45454', paired: true, online: true, lastSeen: 0, permissions: { receiveFiles: true, receiveText: true } };
 const request: PairingRequest = { id: 'request-1', peerId: peer.id, peerName: peer.name, verificationCode: '123456', approvedLocally: false };
 function snapshot(pairingRequest = request): Snapshot {
@@ -162,7 +163,15 @@ describe('add a device', () => {
   });
 });
 
-describe('device permissions and sending', () => {
+function settingsProps(overrides: Partial<Parameters<typeof DeviceSettings>[0]> = {}) {
+  return { peer, data: snapshot(), available: true, service: fakeService(), nickname: '', onNickname: vi.fn(), onBack: vi.fn(), onForgotten: vi.fn(), onCopy: vi.fn(), ...overrides };
+}
+const handlers = { onCancel: vi.fn(), cancelPending: () => false, onCopy: vi.fn(), onOpenLink: vi.fn(), onOpenFile: vi.fn() };
+function pageProps(overrides: Partial<Parameters<typeof DevicePage>[0]> = {}) {
+  return { peer, data: { ...snapshot(), pairingRequests: [] }, available: true, service: fakeService(), handlers, filesBusy: false, onSettings: vi.fn(), onSendFiles: vi.fn(), onSendClipboard: vi.fn(), onPaste: vi.fn().mockResolvedValue(''), onHelp: vi.fn(), clipboardPending: false, clipboardError: '', ...overrides };
+}
+
+describe('device settings and permissions', () => {
   it.each([
     { label: 'Send you files', permission: 'files' as const, field: 'receiveFiles' as const },
     { label: 'Send you text and links', permission: 'text' as const, field: 'receiveText' as const },
@@ -170,18 +179,16 @@ describe('device permissions and sending', () => {
     const user = userEvent.setup();
     const state = fakeService();
     const offlinePeer = { ...peer, online: false };
-    const props = { available: true, service: state, onClose: vi.fn(), onClipboard: vi.fn() };
-    const { rerender } = render(<DeviceDetail peer={offlinePeer} {...props} />);
+    const { rerender } = render(<DeviceSettings {...settingsProps({ peer: offlinePeer, service: state })} />);
     expect(screen.getByRole('region', { name: 'My phone can' })).toBeVisible();
     const control = screen.getByRole('switch', { name: label });
     expect(control).toBeEnabled();
     expect(control).toBeChecked();
-    expect(screen.getByRole('button', { name: 'Send files' })).toBeDisabled();
     await user.click(control);
     expect(state.run).toHaveBeenCalledWith({ action: 'set_permission', peerId: peer.id, permission, value: 'block' });
     // A successful request alone doesn't manufacture a new permission state.
     expect(control).toBeChecked();
-    rerender(<DeviceDetail peer={{ ...offlinePeer, permissions: { ...peer.permissions, [field]: false } }} {...props} />);
+    rerender(<DeviceSettings {...settingsProps({ peer: { ...offlinePeer, permissions: { ...peer.permissions, [field]: false } }, service: state })} />);
     expect(screen.getByRole('switch', { name: label })).not.toBeChecked();
     await user.click(screen.getByRole('switch', { name: label }));
     expect(state.run).toHaveBeenLastCalledWith({ action: 'set_permission', peerId: peer.id, permission, value: 'allow' });
@@ -189,7 +196,7 @@ describe('device permissions and sending', () => {
   it('keeps other controls usable and focused while one change is pending', async () => {
     const user = userEvent.setup();
     const state = fakeService(vi.fn().mockResolvedValue({ ok: true }), { pending: [`permission:${peer.id}:files`], errors: { [`permission:${peer.id}:text`]: 'Could not save sharing settings.' } });
-    render(<DeviceDetail peer={peer} available service={state} onClose={vi.fn()} onClipboard={vi.fn()} />);
+    render(<DeviceSettings {...settingsProps({ service: state })} />);
     const files = screen.getByRole('switch', { name: 'Send you files' });
     files.focus();
     await user.click(files);
@@ -203,53 +210,147 @@ describe('device permissions and sending', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Could not save sharing settings.');
   });
   it('disables changes without a running service', () => {
-    render(<DeviceDetail peer={peer} available={false} service={fakeService()} onClose={vi.fn()} onClipboard={vi.fn()} />);
+    render(<DeviceSettings {...settingsProps({ available: false })} />);
     expect(screen.getByRole('switch', { name: 'Send you text and links' })).toBeDisabled();
   });
+  it('says whether the other side turned on the shared clipboard', () => {
+    const { rerender } = render(<DeviceSettings {...settingsProps({ peer: { ...peer, grantsFromPeer: ['clipboard'] } })} />);
+    expect(screen.getByText('It’s on on My phone too, so copies sync both ways.')).toBeVisible();
+    rerender(<DeviceSettings {...settingsProps({ peer: { ...peer, grantsFromPeer: [] } })} />);
+    expect(screen.getByText('Copies sync when My phone turns this on too. It’s off there.')).toBeVisible();
+  });
+  it('mirrors what the device allows, read-only, and explains when an older device hasn’t said', () => {
+    const { rerender } = render(<DeviceSettings {...settingsProps({ peer: { ...peer, grantsFromPeer: ['files'] } })} />);
+    const youCan = screen.getByRole('region', { name: 'You can' });
+    expect(within(youCan).queryByRole('switch')).not.toBeInTheDocument();
+    expect(within(youCan).queryByRole('button', { name: /send it files/i })).not.toBeInTheDocument();
+    expect(within(youCan).getByRole('button', { name: 'Ask My phone to let you see its battery' })).toBeEnabled();
+    rerender(<DeviceSettings {...settingsProps({ peer: { ...peer, grantsFromPeer: null } })} />);
+    expect(screen.getByText(/hasn’t said what it allows yet/)).toBeVisible();
+  });
+  it('answers an Ask from the device with Allow, then clears the request', async () => {
+    const user = userEvent.setup();
+    const state = fakeService();
+    render(<DeviceSettings {...settingsProps({ service: state, data: { ...snapshot(), grantRequests: [{ id: 'ask-1', peerId: peer.id, feature: 'battery', requestedAt: 1 }] } })} />);
+    expect(screen.getByText('My phone asks to see your battery')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Allow' }));
+    expect(state.run).toHaveBeenNthCalledWith(1, { action: 'set_permission', peerId: peer.id, permission: 'battery', value: 'allow' });
+    expect(state.run).toHaveBeenNthCalledWith(2, { action: 'dismiss_grant_request', requestId: 'ask-1' });
+  });
+  it('asks before forgetting a device', async () => {
+    const user = userEvent.setup();
+    const state = fakeService();
+    const onForgotten = vi.fn();
+    render(<DeviceSettings {...settingsProps({ service: state, onForgotten })} />);
+    await user.click(screen.getByRole('button', { name: 'Forget device' }));
+    expect(screen.getByText('Forget My phone? It won’t be able to connect or send you anything until you add it again.')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Forget' }));
+    expect(state.run).toHaveBeenCalledWith({ action: 'unpair', peerId: peer.id });
+    await vi.waitFor(() => expect(onForgotten).toHaveBeenCalled());
+  });
+});
+
+describe('device page', () => {
   it('keeps outgoing sends available when both incoming grants are blocked', async () => {
     const user = userEvent.setup();
     const state = fakeService();
-    render(<DeviceDetail peer={{ ...peer, permissions: { receiveFiles: false, receiveText: false } }} available service={state} onClose={vi.fn()} onClipboard={vi.fn()} />);
+    render(<DevicePage {...pageProps({ peer: { ...peer, permissions: { receiveFiles: false, receiveText: false } }, service: state })} />);
     expect(screen.getByRole('button', { name: 'Send files' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Send clipboard' })).toBeEnabled();
-    await user.type(screen.getByRole('textbox', { name: 'Message or link' }), 'Still sending');
-    await user.click(screen.getByRole('button', { name: 'Send text' }));
+    await user.type(screen.getByRole('textbox', { name: 'Message or link for My phone' }), 'Still sending');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
     expect(state.run).toHaveBeenCalledWith({ action: 'send_text', peerId: peer.id, text: 'Still sending', kind: 'text' }, `text:${peer.id}:text`);
   });
   it('sends the clipboard in one click', async () => {
     const user = userEvent.setup();
-    const onClipboard = vi.fn();
-    render(<DeviceDetail peer={peer} available service={fakeService()} onClose={vi.fn()} onClipboard={onClipboard} />);
+    const onSendClipboard = vi.fn();
+    render(<DevicePage {...pageProps({ onSendClipboard })} />);
     await user.click(screen.getByRole('button', { name: 'Send clipboard' }));
-    expect(onClipboard).toHaveBeenCalledExactlyOnceWith(peer);
+    expect(onSendClipboard).toHaveBeenCalledTimes(1);
   });
   it('detects links instead of asking which kind of message it is', async () => {
     const user = userEvent.setup();
     const state = fakeService();
-    render(<DeviceDetail peer={peer} available service={state} onClose={vi.fn()} onClipboard={vi.fn()} />);
+    render(<DevicePage {...pageProps({ service: state })} />);
     expect(screen.queryByRole('button', { name: 'Link' })).not.toBeInTheDocument();
     await user.type(screen.getByRole('textbox'), 'https://example.com/notes');
     await user.click(screen.getByRole('button', { name: 'Send link' }));
     expect(state.run).toHaveBeenCalledWith({ action: 'send_text', peerId: peer.id, text: 'https://example.com/notes', kind: 'link' }, `text:${peer.id}:link`);
   });
-  it('asks before forgetting a device', async () => {
+  it('pastes the clipboard into the composer only when Paste is pressed', async () => {
     const user = userEvent.setup();
-    const state = fakeService();
-    render(<DeviceDetail peer={peer} available service={state} onClose={vi.fn()} onClipboard={vi.fn()} />);
-    await user.click(screen.getByRole('button', { name: 'Forget device' }));
-    expect(screen.getByText('Forget My phone? It won’t be able to connect or send you anything until you add it again.')).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'Forget' }));
-    expect(state.run).toHaveBeenCalledWith({ action: 'unpair', peerId: peer.id });
+    const onPaste = vi.fn().mockResolvedValue('from the clipboard');
+    render(<DevicePage {...pageProps({ onPaste })} />);
+    expect(onPaste).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Paste' }));
+    expect(screen.getByRole('textbox')).toHaveValue('from the clipboard');
   });
-  it('disables file, clipboard and text actions when an online device drops offline', () => {
-    const props = { available: true, service: fakeService(), onClose: vi.fn(), onClipboard: vi.fn() };
-    const { rerender } = render(<DeviceDetail peer={peer} {...props} />);
+  it('disables sending and explains what to try when the device goes offline', () => {
+    const props = pageProps();
+    const { rerender } = render(<DevicePage {...props} />);
     expect(screen.getByRole('button', { name: 'Send files' })).toBeEnabled();
-    rerender(<DeviceDetail peer={{ ...peer, online: false }} {...props} />);
+    rerender(<DevicePage {...props} peer={{ ...peer, online: false, presence: 'paused' }} />);
     expect(screen.getByRole('button', { name: 'Send files' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Send files' })).toHaveAccessibleDescription('My phone is offline');
     expect(screen.getByRole('button', { name: 'Send clipboard' })).toBeDisabled();
     expect(screen.getByRole('textbox')).toBeDisabled();
-    expect(screen.getByText(/My phone is offline/)).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Can’t reach My phone' })).toBeVisible();
+    expect(screen.getByText('Its last message said it was paused. Resume OneConnect on My phone.')).toBeVisible();
+  });
+  it('shows tabs only for features the device allows, and moves between them with arrow keys', async () => {
+    const user = userEvent.setup();
+    render(<DevicePage {...pageProps({ peer: { ...peer, grantsFromPeer: ['library', 'media'] } })} />);
+    const tabs = screen.getAllByRole('tab');
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['Activity', 'Browse files', 'Photos', 'Media']);
+    tabs[0].focus();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('tab', { name: 'Browse files' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Browse files' })).toHaveFocus();
+  });
+  it('controls the device’s media from the Media tab', async () => {
+    const user = userEvent.setup();
+    const state = fakeService();
+    const media = [{ peerId: peer.id, updatedAt: 1, status: { sessionId: 's', title: 'Song', artist: 'Band', playing: true, positionMs: 5, durationMs: 100, actions: ['pause', 'next'] } }];
+    render(<DevicePage {...pageProps({ service: state, peer: { ...peer, grantsFromPeer: ['media'] }, data: { ...snapshot(), media } })} />);
+    await user.click(screen.getByRole('tab', { name: 'Media' }));
+    expect(screen.getByText('Song')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Pause' }));
+    expect(state.run).toHaveBeenCalledWith({ action: 'media_command', peerId: peer.id, sessionId: 's', command: 'pause', positionMs: 5 });
+  });
+});
+
+describe('choose what to share after adding a device', () => {
+  it('recommends defaults for your own device and applies only changes', async () => {
+    const user = userEvent.setup();
+    const run = vi.fn().mockResolvedValue({ ok: true });
+    const onClose = vi.fn();
+    const view = render(<PairingDialog data={snapshot()} initialRequestId={request.id} available run={run} onClose={onClose} />);
+    await user.click(screen.getByRole('button', { name: 'Codes match' }));
+    view.rerender(<PairingDialog data={{ ...snapshot(), pairingRequests: [] }} initialRequestId={request.id} available run={run} onClose={onClose} />);
+    expect(screen.getByRole('dialog', { name: 'Choose what to share with My phone' })).toBeVisible();
+    expect(screen.getByRole('radio', { name: 'Yes, it’s mine' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'See your battery' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Browse your shared files' })).not.toBeChecked();
+    await user.click(screen.getByRole('checkbox', { name: 'Control your media' }));
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    // Files and text were already allowed; battery and clipboard are new; media was unticked.
+    expect(run.mock.calls.slice(1).map(([action]) => action)).toEqual([
+      { action: 'set_permission', peerId: peer.id, permission: 'battery', value: 'allow' },
+      { action: 'set_permission', peerId: peer.id, permission: 'clipboard', value: 'allow' },
+    ]);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+  it('recommends only files and text for someone else’s device', async () => {
+    const user = userEvent.setup();
+    const run = vi.fn().mockResolvedValue({ ok: true });
+    const view = render(<PairingDialog data={snapshot()} initialRequestId={request.id} available run={run} onClose={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: 'Codes match' }));
+    view.rerender(<PairingDialog data={{ ...snapshot(), pairingRequests: [] }} initialRequestId={request.id} available run={run} onClose={vi.fn()} />);
+    await user.click(screen.getByRole('radio', { name: 'It belongs to someone else' }));
+    expect(screen.getByRole('checkbox', { name: 'Send you files' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'See your battery' })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Control your media' })).not.toBeChecked();
   });
 });
 

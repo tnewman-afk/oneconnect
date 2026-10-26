@@ -7,7 +7,7 @@ import App from './App';
 import * as service from './service';
 import { useFileQueue } from './use-file-queue';
 
-vi.mock('./service', () => ({ nativeAvailable: true, subscribe: vi.fn(), snapshot: vi.fn(), perform: vi.fn(), selectFiles: vi.fn(), batchSnapshot: vi.fn(), cancelBatch: vi.fn(), readClipboard: vi.fn(), writeClipboard: vi.fn(), connectionAddresses: vi.fn().mockResolvedValue([]), createPairingCode: vi.fn(), revokePairingCode: vi.fn() }));
+vi.mock('./service', async () => (await import('./test-service')).serviceMock());
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement) { this.setAttribute('open', ''); });
   HTMLDialogElement.prototype.close = vi.fn(function (this: HTMLDialogElement) { this.removeAttribute('open'); });
@@ -121,12 +121,9 @@ describe('native file queue receipts', () => {
     vi.mocked(service.selectFiles).mockResolvedValue(envelope(2));
     vi.mocked(service.readClipboard).mockResolvedValue('A note');
     render(<App />);
-    await user.click(await screen.findByRole('button', { name: 'Phone, Android phone, Connected' }));
-    await user.click(screen.getByRole('button', { name: 'Send files' }));
+    await user.click(await screen.findByRole('button', { name: 'Send files' }));
     expect(service.selectFiles).toHaveBeenCalledWith('verified-phone');
     expect(await screen.findByRole('button', { name: 'Cancel batch' })).toBeEnabled();
-    await user.click(screen.getByRole('button', { name: 'Devices' }));
-    await user.click(screen.getByRole('button', { name: 'Phone, Android phone, Connected' }));
     expect(screen.getByRole('button', { name: 'Send files' })).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Send clipboard' }));
     expect(service.readClipboard).toHaveBeenCalledTimes(1);

@@ -10,12 +10,65 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [{ "label": "main", "title": "OneConnect", "width": 1320, "height": 900, "minWidth": 800, "minHeight": 640, "center": true, "backgroundColor": "#101416" }],
+    "windows": [
+      {
+        "label": "main",
+        "title": "OneConnect",
+        "width": 1100,
+        "height": 720,
+        "minWidth": 560,
+        "minHeight": 480,
+        "center": true,
+        "backgroundColor": "#101416",
+        "create": false
+      }
+    ],
     "security": {
       "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost; object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'self'",
       "devCsp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost ws://127.0.0.1:1420; object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'self'",
-      "capabilities": ["main"]
+      "capabilities": [
+        "main"
+      ]
     }
   },
-  "bundle": { "active": true, "targets": "all", "resources": ["binaries/"], "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"], "licenseFile": "../../../LICENSE", "copyright": "Copyright © 2026 OneConnect contributors", "shortDescription": "Your devices, together.", "longDescription": "Secure local sharing for Windows, Linux and Android. Pair your devices, move files, and share text and clipboard content.", "category": "Utility", "windows": { "nsis": { "installerHooks": "windows/hooks.nsh" } }, "linux": { "deb": { "depends": ["libwebkit2gtk-4.1-0", "libgtk-3-0"] } } }
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "resources": [
+      "binaries/"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "licenseFile": "../../../LICENSE",
+    "copyright": "Copyright © 2026 OneConnect contributors",
+    "shortDescription": "Your devices, together.",
+    "longDescription": "Secure local sharing for Windows, Linux and Android. Pair your devices, move files, and share text and clipboard content.",
+    "category": "Utility",
+    "windows": {
+      "nsis": {
+        "installerHooks": "windows/hooks.nsh"
+      }
+    },
+    "linux": {
+      "deb": {
+        "depends": [
+          "libwebkit2gtk-4.1-0",
+          "libgtk-3-0"
+        ]
+      }
+    }
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": [
+          "oneconnect"
+        ]
+      }
+    }
+  }
 }

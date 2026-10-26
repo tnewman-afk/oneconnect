@@ -1,7 +1,26 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "Local main window. Files are selected through a native picker; no shell, filesystem or remote web permissions.",
-  "windows": ["main"],
-  "permissions": ["core:default", "allow-pairing-code", "allow-connection-addresses", "allow-service-snapshot", "allow-subscribe-service", "allow-service-action", "allow-select-files", "allow-batch-snapshot", "allow-cancel-batch", "allow-read-clipboard", "allow-write-clipboard"]
+  "description": "Local main window. Files are selected through a native picker or dropped on the window; paths, links and folders are resolved natively by ID. No shell, filesystem or remote web permissions.",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "allow-pairing-code",
+    "allow-connection-addresses",
+    "allow-service-snapshot",
+    "allow-subscribe-service",
+    "allow-service-action",
+    "allow-select-files",
+    "allow-batch-snapshot",
+    "allow-cancel-batch",
+    "allow-read-clipboard",
+    "allow-write-clipboard",
+    "allow-send-dropped",
+    "allow-open-received",
+    "allow-open-link",
+    "allow-network-report",
+    "allow-host-settings"
+  ]
 }

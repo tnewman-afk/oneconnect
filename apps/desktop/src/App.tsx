@@ -1,155 +1,242 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowDownLeft, ArrowRight, Check, Clipboard, Copy, Folder, Globe2, HelpCircle, History, Image, Link2, LoaderCircle, Monitor, Plus, Radio, Search, Send, Settings2, ShieldCheck, Wifi, X } from 'lucide-react';
-import { Brand, DeviceIcon, EmptyState, Modal, TransferRow, deviceTypeLabel } from './components';
-import DeviceDetail from './DeviceDetail';
-import Library from './Library';
-import BatteryStatus from './BatteryStatus';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, ArrowRight, Check, ClipboardPaste, FileUp, HelpCircle, History, Keyboard, LoaderCircle, Monitor, Moon, Plus, Radio, Settings2, ShieldCheck, Sun, Upload, X } from 'lucide-react';
+import { DeviceIcon, EmptyState } from './components';
+import Sidebar from './Sidebar';
+import type { View } from './Sidebar';
+import DevicePage from './DevicePage';
+import DeviceSettings from './DeviceSettings';
+import Settings from './Settings';
+import type { HostSettings } from './Settings';
+import CommandPalette from './CommandPalette';
+import type { Command } from './CommandPalette';
+import { ConnectionHelp, Shortcuts } from './Help';
+import { ActivityList } from './Activity';
+import type { ActivityHandlers } from './Activity';
 import BatchPanel from './BatchPanel';
 import PairingDialog from './PairingDialog';
-import ConnectionAddresses from './ConnectionAddresses';
-import { deviceStatus, friendlyError, isActive, isLink, nameProblem, shareableText } from './model';
-import type { Peer } from './model';
+import { activityOf, canSend, friendlyError, shareableText } from './model';
+import type { FileBatch, Message, Peer, Snapshot, Transfer } from './model';
 import * as service from './service';
 import { actionKey, useService } from './use-service';
 import { useFileQueue } from './use-file-queue';
 import { useWindowMotion } from './use-window-motion';
+import { usePreferences, TEXT_SIZES } from './preferences';
+import { useAnnouncements } from './use-announcements';
+import { t } from './i18n';
 
-type Page = 'devices' | 'activity' | 'photos' | 'files' | 'settings';
-type ThemeChoice = 'system' | 'light' | 'dark';
-const pages = [
-  { id: 'devices' as const, title: 'Devices', icon: Monitor },
-  { id: 'activity' as const, title: 'Activity', icon: History },
-  { id: 'files' as const, title: 'Shared files', icon: Folder },
-  { id: 'photos' as const, title: 'Photos', icon: Image },
-];
-const titles: Record<Page, string> = { devices: 'Devices', activity: 'Activity', photos: 'Photos', files: 'Shared files', settings: 'Settings' };
-const THEME_KEY = 'oneconnect.ui.v2.theme';
-function getTheme(): ThemeChoice {
-  try { const stored = localStorage.getItem(THEME_KEY); return stored === 'light' || stored === 'dark' ? stored : 'system'; } catch { return 'system'; }
-}
-function systemTheme(): 'light' | 'dark' {
-  return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-}
 const PAIRING = 'add-device';
 const RENAME = 'rename_local';
+type Dialog = 'pairing' | 'palette' | 'help' | 'shortcuts' | undefined;
+
+function useNarrow() {
+  const query = '(max-width: 759px)';
+  const [narrow, setNarrow] = useState(() => typeof window.matchMedia === 'function' && window.matchMedia(query).matches);
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const list = window.matchMedia(query);
+    const change = () => setNarrow(list.matches);
+    list.addEventListener?.('change', change);
+    return () => list.removeEventListener?.('change', change);
+  }, []);
+  return narrow;
+}
 
 export default function App() {
   useWindowMotion();
   const state = useService();
   const fileQueue = useFileQueue();
+  const { preferences, update } = usePreferences();
   const { data, available, loading, connectionError, run, refresh, pending, errorFor, clearError, setError } = state;
-  const [page, setPage] = useState<Page>('devices');
-  const [theme, setTheme] = useState<ThemeChoice>(getTheme);
-  const [search, setSearch] = useState('');
-  const [pairing, setPairing] = useState(false);
+  const narrow = useNarrow();
+  const [view, setView] = useState<View>({ kind: 'home' });
+  const [dialog, setDialog] = useState<Dialog>();
   const [pairingId, setPairingId] = useState<string>();
-  const [selectedId, setSelectedId] = useState<string>();
+  const [pairingPeer, setPairingPeer] = useState<Peer>();
   const [toast, setToast] = useState('');
-  const [help, setHelp] = useState(false);
-  const [deviceName, setDeviceName] = useState<string>();
-  const searchRef = useRef<HTMLInputElement>(null);
-  const allPeers = data?.peers ?? [];
-  const peers = allPeers.filter((peer) => peer.paired);
-  const nearby = allPeers.filter((peer) => !peer.paired && !data?.pairingRequests.some((request) => request.peerId === peer.id));
-  const selectedPeer = peers.find((peer) => peer.id === selectedId);
-  const filteredPeers = peers.filter((peer) => `${peer.name} ${peer.platform}`.toLowerCase().includes(search.toLowerCase()));
-  const transfers = data?.transfers ?? [];
-  const messages = data?.messages ?? [];
-  const activeCount = transfers.filter(isActive).length;
-  const localName = data?.localDevice.name ?? '';
-  const nameDraft = deviceName ?? localName;
-  const nameError = deviceName !== undefined ? nameProblem(deviceName) : '';
-  const peerName = (id: string) => allPeers.find((peer) => peer.id === id)?.name ?? 'Device';
+  const [host, setHost] = useState<Partial<HostSettings>>({});
+  const [hostError, setHostError] = useState('');
+  const [drop, setDrop] = useState<{ peerId?: string } | null>(null);
+  const announcement = useAnnouncements(data);
+  const peers = useMemo(() => data?.peers.filter((peer) => peer.paired) ?? [], [data]);
+  const deviceView = view.kind === 'device' ? view : undefined;
+  const selected = deviceView ? peers.find((peer) => peer.id === deviceView.id) : undefined;
+  const nameOf = useCallback((peer: Peer) => preferences.nicknames[peer.id] || peer.name, [preferences.nicknames]);
 
+  // Wide windows always show a device; narrow ones start from the list.
   useEffect(() => {
-    const apply = () => { document.documentElement.dataset.theme = theme === 'system' ? systemTheme() : theme; };
-    apply();
-    try { if (theme === 'system') localStorage.removeItem(THEME_KEY); else localStorage.setItem(THEME_KEY, theme); } catch { /* UI preferences are optional. */ }
-    if (theme !== 'system' || typeof window.matchMedia !== 'function') return;
-    const query = window.matchMedia('(prefers-color-scheme: light)');
-    query.addEventListener?.('change', apply);
-    return () => query.removeEventListener?.('change', apply);
-  }, [theme]);
-  useEffect(() => { window.scrollTo(0, 0); }, [page]);
+    if (view.kind === 'device' && !selected && data) setView({ kind: 'home' });
+    if (view.kind === 'home' && !narrow && peers.length) setView({ kind: 'device', id: (peers.find((peer) => peer.online) ?? peers[0]).id });
+  }, [view, selected, data, narrow, peers]);
+  useEffect(() => { if (!toast) return; const timer = window.setTimeout(() => setToast(''), 4500); return () => window.clearTimeout(timer); }, [toast]);
+  useEffect(() => { if (!service.nativeAvailable) return; Promise.resolve().then(service.hostSettings).then((settings) => setHost(settings ?? {})).catch(() => setHost({})); }, []);
+
+  /** Mark a device's Activity as seen while it is on screen. */
+  const entries = useMemo(() => activityOf(data), [data]);
+  const unread = useCallback((peerId: string) => {
+    const seen = preferences.lastViewed[peerId] ?? 0;
+    return entries.filter((entry) => entry.peerId === peerId && entry.incoming && entry.at > seen && entry.at < 8.64e15).length;
+  }, [entries, preferences.lastViewed]);
+  const viewingId = view.kind === 'device' && !view.settings ? view.id : undefined;
   useEffect(() => {
-    if (!toast) return;
-    const timer = window.setTimeout(() => setToast(''), 4500);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
-  useEffect(() => {
-    const keydown = (event: KeyboardEvent) => {
-      const command = event.ctrlKey || event.metaKey;
-      if (command && event.key.toLowerCase() === 'k') { event.preventDefault(); setPage('devices'); window.setTimeout(() => searchRef.current?.focus()); }
-      if (command && event.key.toLowerCase() === 'n') { event.preventDefault(); setPairingId(undefined); setPairing(true); }
-      if (command && event.key === ',') { event.preventDefault(); setPage('settings'); }
-      if (event.key === 'F1') { event.preventDefault(); setHelp(true); }
-    };
-    document.addEventListener('keydown', keydown);
-    return () => document.removeEventListener('keydown', keydown);
-  }, []);
-  async function copy(text: string) {
-    try { await service.writeClipboard(text); setToast('Copied.'); }
+    if (!viewingId || document.hidden) return;
+    const latest = Math.max(0, ...entries.filter((entry) => entry.peerId === viewingId && entry.at < 8.64e15).map((entry) => entry.at));
+    if (latest > (preferences.lastViewed[viewingId] ?? 0)) update((current) => ({ lastViewed: { ...current.lastViewed, [viewingId]: latest } }));
+  }, [viewingId, entries, preferences.lastViewed, update]);
+
+  const copy = useCallback(async (text: string) => {
+    try { await service.writeClipboard(text); setToast(t('toast.copied')); }
     catch (failure) { setToast(friendlyError(failure)); }
-  }
-  async function sendFiles(peer: Peer) {
-    if (!available || !peer.online || fileQueue.busy) return;
-    if (await fileQueue.choose(peer.id)) { setSelectedId(undefined); setPage('activity'); }
-  }
+  }, []);
+  const sendFiles = useCallback(async (peer: Peer) => {
+    if (!canSend(available, peer) || fileQueue.busy) return;
+    if (await fileQueue.choose(peer.id)) setView({ kind: 'device', id: peer.id });
+  }, [available, fileQueue]);
   /** One click: read this PC's clipboard and send it, with no page change. */
   const sendClipboard = useCallback(async (peer: Peer) => {
     const key = `clipboard:${peer.id}`;
-    const response = await run(async () => {
-      const text = await service.readClipboard();
-      if (!text.trim()) throw new Error('Your clipboard is empty. Copy some text first.');
-      if (!shareableText(text)) throw new Error('That clipboard is too large to send. Send it as a file instead.');
-      return service.perform({ action: 'send_text', peerId: peer.id, text, kind: 'clipboard' });
-    }, key);
-    if (response) setToast(`Clipboard sent to ${peer.name}.`);
+    let text: string;
+    try { text = await service.readClipboard(); } catch (failure) { setError(key, friendlyError(failure)); setToast(friendlyError(failure)); return; }
+    const problem = !text.trim() ? t('clipboard.empty') : !shareableText(text) ? t('clipboard.tooLarge') : '';
+    if (problem) { setError(key, problem); setToast(problem); return; }
+    const response = await run({ action: 'send_text', peerId: peer.id, text, kind: 'clipboard' }, key);
+    if (response) setToast(t('toast.clipboardSent', { device: nameOf(peer) }));
+  }, [run, nameOf, setError]);
+  const paste = useCallback(async () => {
+    try { return await service.readClipboard(); } catch (failure) { setToast(friendlyError(failure)); return ''; }
+  }, []);
+  const handlers: ActivityHandlers = useMemo(() => ({
+    onCancel: (transfer: Transfer) => void run({ action: 'cancel_transfer', transferId: transfer.id }),
+    cancelPending: (transfer: Transfer) => pending(actionKey({ action: 'cancel_transfer', transferId: transfer.id })),
+    onCopy: (message: Message) => { void copy(message.text); if (message.direction !== 'send') void run({ action: 'mark_opened', messageId: message.id }, `opened:${message.id}`); },
+    onOpenLink: (message: Message) => { service.openLink(message.id).then(() => { if (message.direction !== 'send') void run({ action: 'mark_opened', messageId: message.id }, `opened:${message.id}`); }).catch((failure) => setToast(friendlyError(failure))); },
+    onOpenFile: (transfer: Transfer, reveal: boolean) => { service.openReceived(transfer.id, reveal).catch((failure) => setToast(friendlyError(failure))); },
+  }), [run, pending, copy]);
+  function openPairing(id?: string, peer?: Peer) { clearError(PAIRING); setPairingId(id); setPairingPeer(peer); setDialog('pairing'); }
+  const rename = useCallback(async (name: string) => {
+    const response = await run({ action: 'rename_local', name });
+    if (response) setToast(t('toast.nameSaved'));
+    return Boolean(response);
   }, [run]);
-  function openPairing(id?: string) { clearError(PAIRING); setPairingId(id); setPairing(true); }
-  function saveName() {
-    if (deviceName === undefined || nameError || deviceName.trim() === localName) { setDeviceName(undefined); return; }
-    void run({ action: 'rename_local', name: deviceName.trim() }).then((response) => { if (response) { setDeviceName(undefined); setToast('Name saved. Your other devices see it now.'); } });
-  }
+  const changeHost = useCallback(async (change: Partial<HostSettings>) => {
+    setHostError('');
+    const before = host;
+    setHost((current) => ({ ...current, ...change }));
+    try { setHost(await service.setHostSettings(change)); } catch (failure) { setHost(before); setHostError(friendlyError(failure)); }
+  }, [host]);
+  const zoom = useCallback((direction: 1 | -1 | 0) => {
+    update((current) => {
+      if (direction === 0) return { textSize: 100 };
+      const index = TEXT_SIZES.indexOf(current.textSize as typeof TEXT_SIZES[number]);
+      return { textSize: TEXT_SIZES[Math.min(TEXT_SIZES.length - 1, Math.max(0, (index < 0 ? 1 : index) + direction))] };
+    });
+  }, [update]);
+
+  useEffect(() => {
+    const keydown = (event: KeyboardEvent) => {
+      const command = event.ctrlKey || event.metaKey;
+      const key = event.key.toLowerCase();
+      if (command && key === 'k') { event.preventDefault(); setDialog('palette'); }
+      else if (command && key === 'n') { event.preventDefault(); openPairing(); }
+      else if (command && key === ',') { event.preventDefault(); setView({ kind: 'settings' }); }
+      else if (command && key === 'o' && selected) { event.preventDefault(); void sendFiles(selected); }
+      else if (command && event.shiftKey && key === 'v' && selected) { event.preventDefault(); void sendClipboard(selected); }
+      else if (command && /^[1-9]$/.test(event.key) && peers[Number(event.key) - 1]) { event.preventDefault(); setView({ kind: 'device', id: peers[Number(event.key) - 1].id }); }
+      else if (command && (event.key === '=' || event.key === '+')) { event.preventDefault(); zoom(1); }
+      else if (command && event.key === '-') { event.preventDefault(); zoom(-1); }
+      else if (command && event.key === '0') { event.preventDefault(); zoom(0); }
+      else if (event.key === 'F1') { event.preventDefault(); setDialog('help'); }
+    };
+    document.addEventListener('keydown', keydown);
+    return () => document.removeEventListener('keydown', keydown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, peers, sendFiles, sendClipboard, zoom]);
+
+  // Files dropped from the OS: the target is the device under the pointer, else the open one.
+  useEffect(() => service.onDrop((event) => {
+    const under = event.x !== undefined && event.y !== undefined ? document.elementFromPoint(event.x, event.y)?.closest<HTMLElement>('[data-peer-id]')?.dataset.peerId : undefined;
+    const target = peers.find((peer) => peer.id === (under ?? viewingId));
+    if (event.type === 'leave') { setDrop(null); return; }
+    if (event.type === 'over') { setDrop({ peerId: target?.id }); return; }
+    setDrop(null);
+    if (!event.id) return;
+    if (!target || !canSend(available, target)) { setToast(target ? t('drop.offline', { device: nameOf(target) }) : t('drop.chooseDevice')); return; }
+    service.sendDropped(event.id, target.id).then(() => { void fileQueue.refresh(); setView({ kind: 'device', id: target.id }); }).catch((failure) => setToast(friendlyError(failure)));
+  }), [peers, viewingId, available, nameOf, fileQueue]);
+  useEffect(() => service.onNavigate((target) => {
+    const [kind, id] = target.split('/');
+    if (kind === 'device' && id) setView({ kind: 'device', id });
+    else if (kind === 'activity') setView({ kind: 'activity' });
+    else if (kind === 'settings') setView({ kind: 'settings' });
+    else if (kind === 'add') openPairing();
+    else if (kind === 'pairing' && id) openPairing(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), []);
+
+  const commands = useMemo<Command[]>(() => {
+    const list: Command[] = [];
+    for (const [index, peer] of peers.entries()) {
+      const name = nameOf(peer);
+      list.push({ id: `open:${peer.id}`, group: t('palette.devices'), label: name, icon: <DeviceIcon type={peer.deviceType} platform={peer.platform} size={16} />, shortcut: index < 9 ? `Ctrl ${index + 1}` : undefined, run: () => setView({ kind: 'device', id: peer.id }) });
+      list.push({ id: `files:${peer.id}`, group: t('palette.actions'), label: t('action.sendFilesTo', { device: name }), icon: <FileUp size={16} />, disabled: !canSend(available, peer) || fileQueue.busy, run: () => void sendFiles(peer) });
+      list.push({ id: `clipboard:${peer.id}`, group: t('palette.actions'), label: t('action.sendClipboardTo', { device: name }), icon: <ClipboardPaste size={16} />, disabled: !canSend(available, peer), run: () => void sendClipboard(peer) });
+      list.push({ id: `settings:${peer.id}`, group: t('palette.settings'), label: t('device.settingsNamed', { device: name }), icon: <Settings2 size={16} />, run: () => setView({ kind: 'device', id: peer.id, settings: true }) });
+    }
+    list.push(
+      { id: 'add', group: t('palette.actions'), label: t('action.addDevice'), icon: <Plus size={16} />, shortcut: 'Ctrl N', run: () => openPairing() },
+      { id: 'activity', group: t('palette.go'), label: t('nav.activity'), icon: <History size={16} />, run: () => setView({ kind: 'activity' }) },
+      { id: 'settings', group: t('palette.go'), label: t('nav.settings'), icon: <Settings2 size={16} />, shortcut: 'Ctrl ,', run: () => setView({ kind: 'settings' }) },
+      { id: 'help', group: t('palette.go'), label: t('help.connectionHelp'), icon: <HelpCircle size={16} />, shortcut: 'F1', run: () => setDialog('help') },
+      { id: 'shortcuts', group: t('palette.go'), label: t('help.shortcuts'), icon: <Keyboard size={16} />, run: () => setDialog('shortcuts') },
+      { id: 'theme-light', group: t('palette.settings'), label: t('palette.themeLight'), icon: <Sun size={16} />, keywords: t('settings.theme'), run: () => update({ theme: 'light' }) },
+      { id: 'theme-dark', group: t('palette.settings'), label: t('palette.themeDark'), icon: <Moon size={16} />, keywords: t('settings.theme'), run: () => update({ theme: 'dark' }) },
+      { id: 'theme-system', group: t('palette.settings'), label: t('palette.themeSystem'), icon: <Monitor size={16} />, keywords: t('settings.theme'), run: () => update({ theme: 'system' }) },
+    );
+    return list;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [peers, nameOf, available, fileQueue.busy, sendFiles, sendClipboard, update]);
 
   const serviceProblem = !available || connectionError;
-  return <div className="app-shell">
-    <a href="#main-content" className="skip-link">Skip to content</a>
-    <aside className="sidebar"><div className="sidebar-brand"><Brand /></div><nav aria-label="Main navigation">{pages.map(({ id, title, icon: Icon }) => <button key={id} className={`nav-item ${page === id ? 'active' : ''}`} onClick={() => setPage(id)} aria-current={page === id ? 'page' : undefined}><Icon size={19} /><span>{title}</span>{id === 'activity' && activeCount > 0 && <span className="nav-count" aria-label={`${activeCount} in progress`}>{activeCount}</span>}</button>)}</nav>
-      <div className="sidebar-bottom"><div className="local-device-mini"><span className="mini-device-icon"><DeviceIcon type={data?.localDevice.deviceType} platform={data?.localDevice.platform ?? 'windows'} size={19} /></span><div><span className="identity-label">This PC</span><strong title={localName}>{localName || 'Starting…'}</strong></div></div><button className={`nav-item ${page === 'settings' ? 'active' : ''}`} onClick={() => setPage('settings')} aria-current={page === 'settings' ? 'page' : undefined}><Settings2 size={19} />Settings</button><button className="nav-item" onClick={() => setHelp(true)}><HelpCircle size={19} />Help</button></div>
-    </aside>
-    <div className="main-shell">
-      <main id="main-content"><div className="page-heading"><h1>{titles[page]}</h1>{page === 'devices' && <div className="page-heading-actions">{peers.length > 0 && <div className="search-field"><Search size={16} /><input ref={searchRef} aria-label="Find a device" placeholder="Find a device" value={search} onChange={(event) => setSearch(event.target.value)} /><kbd>Ctrl K</kbd></div>}<button className="button primary pair-button" onClick={() => openPairing()}><Plus size={18} />Add device</button></div>}</div>
-        {serviceProblem && <div className={`service-banner ${connectionError ? 'has-error' : ''}`} role={connectionError ? 'alert' : 'status'}><span className="banner-icon">{loading ? <LoaderCircle size={18} className="spin" /> : <Radio size={18} />}</span><div><strong>{loading ? 'Starting the connection service…' : service.nativeAvailable ? 'The connection service isn’t responding' : 'This is a preview of the desktop app'}</strong><span>{connectionError || (service.nativeAvailable ? 'Checking the connection service on this PC.' : 'Open the OneConnect app to find and add devices.')}</span></div>{service.nativeAvailable && <button className="text-button" onClick={() => void refresh()}>Retry <ArrowRight size={15} /></button>}</div>}
-        {(data?.pairingRequests.length ?? 0) > 0 && !pairing && <div className="pair-request-banner"><ShieldCheck size={20} /><div><strong>{data?.pairingRequests[0]?.peerName} wants to connect</strong><span>Check the code on both screens before adding it.</span></div><button className="button small primary" onClick={() => openPairing(data?.pairingRequests[0]?.id)}>Review <ArrowRight size={15} /></button></div>}
-        {fileQueue.error && <p className="queue-error" role="alert">{fileQueue.error}</p>}
+  const showSidebar = !narrow || view.kind === 'home';
+  const showContent = !narrow || view.kind !== 'home';
+  const batch = fileQueue.batch;
+  const back = narrow ? () => setView({ kind: 'home' }) : undefined;
+  const dropTarget = drop ? peers.find((peer) => peer.id === drop.peerId) : undefined;
+  return <div className={`app-shell ${narrow ? 'narrow' : ''}`}>
+    <a href="#main-content" className="skip-link">{t('nav.skip')}</a>
+    {showSidebar && <Sidebar data={data} available={available} view={view} nicknames={preferences.nicknames} unread={unread} filesBusy={fileQueue.busy} renamePending={pending(RENAME)} renameError={errorFor(RENAME)} onRename={rename} onClearRenameError={() => clearError(RENAME)} onSelect={setView} onAdd={(peer) => openPairing(undefined, peer)} onHelp={() => setDialog('help')} onSendFiles={(peer) => void sendFiles(peer)} onSendClipboard={(peer) => void sendClipboard(peer)} />}
+    {showContent && <main id="main-content" className="content" tabIndex={-1}>
+      {serviceProblem && <div className={`service-banner ${connectionError ? 'has-error' : ''}`} role={connectionError ? 'alert' : 'status'}><span className="banner-icon">{loading ? <LoaderCircle size={18} className="spin" /> : <Radio size={18} />}</span><div><strong>{loading ? t('service.starting') : service.nativeAvailable ? t('service.notResponding') : t('service.preview')}</strong><span>{connectionError || (service.nativeAvailable ? t('service.checking') : t('service.previewHelp'))}</span></div>{service.nativeAvailable && <button className="text-button" onClick={() => void refresh()}>{t('action.retry')} <ArrowRight size={15} /></button>}</div>}
+      {(data?.pairingRequests.length ?? 0) > 0 && dialog !== 'pairing' && <div className="request-banner" role="status"><ShieldCheck size={20} aria-hidden="true" /><div><strong>{t('pairing.wantsToConnect', { device: data!.pairingRequests[0].peerName })}</strong><span>{t('pairing.reviewHelp')}</span></div><button className="button small primary" onClick={() => openPairing(data?.pairingRequests[0]?.id)}>{t('action.review')} <ArrowRight size={15} /></button></div>}
+      {fileQueue.error && <p className="queue-error" role="alert">{fileQueue.error}</p>}
 
-        {page === 'devices' && <div className="page-content">
-          {peers.length === 0 && !search ? <section className="panel empty-devices"><h2>No devices yet</h2><p>Add a phone or computer to send files, share your clipboard, control media and more.</p><button className="button primary" onClick={() => openPairing()}><Plus size={18} />Add device</button><small>OneConnect works on your own network. No account needed.</small></section>
-            : <section className="device-section" aria-label="Your devices">{filteredPeers.length ? <div className="device-grid">{filteredPeers.map((peer) => <button className="device-card" key={peer.id} onClick={() => setSelectedId(peer.id)} aria-label={`${peer.name}, ${deviceTypeLabel(peer.deviceType, peer.platform)}, ${deviceStatus(available, peer)}`}><div className="device-card-top"><span className={`device-icon ${peer.online && available ? 'connected' : ''}`}><DeviceIcon type={peer.deviceType} platform={peer.platform} size={27} /></span><span className={`device-state ${peer.online && available ? 'online' : ''}`}><span className="status-dot" />{deviceStatus(available, peer)}</span></div><strong>{peer.name}</strong><span className="device-platform">{deviceTypeLabel(peer.deviceType, peer.platform)}</span><BatteryStatus peer={peer} available={available} /></button>)}</div> : <div className="quiet-empty"><span>No devices match that search.</span><button className="text-button" onClick={() => setSearch('')}>Clear search</button></div>}</section>}
-          {nearby.length > 0 && <section className="device-section nearby-section" aria-label="Nearby"><div className="section-heading"><h2>Nearby</h2><span className="scanning-label"><span className={`status-dot ${data?.discoveryRunning ? 'online' : ''}`} />{data?.discoveryRunning ? 'Looking…' : 'Discovery unavailable'}</span></div><div className="nearby-list">{nearby.map((peer) => <div key={peer.id} className="nearby-device"><span className="device-icon"><DeviceIcon type={peer.deviceType} platform={peer.platform} /></span><span><strong>{peer.name}</strong><small>{deviceTypeLabel(peer.deviceType, peer.platform)}</small></span><button className="button small secondary" onClick={() => openPairing()}>Add</button></div>)}</div></section>}
-          {transfers.length > 0 && <section className="panel recent-panel"><div className="section-heading"><h2>Recent activity</h2><button className="text-button subtle" onClick={() => setPage('activity')}>View all <ArrowRight size={15} /></button></div>{[...transfers].reverse().slice(0, 3).map((transfer) => <TransferRow key={transfer.id} transfer={transfer} peerName={peerName(transfer.peerId)} pending={pending(actionKey({ action: 'cancel_transfer', transferId: transfer.id }))} onCancel={() => void run({ action: 'cancel_transfer', transferId: transfer.id })} />)}</section>}
-        </div>}
+      {view.kind === 'home' && (peers.length === 0 ? <section className="empty-devices"><h1>{t('devices.emptyTitle')}</h1><p>{t('devices.emptyBody')}</p><button className="button primary" onClick={() => openPairing()}><Plus size={18} />{t('action.addDevice')}</button><small>{t('devices.emptyNote')}</small></section> : null)}
+      {selected && data && !deviceView?.settings && <div data-peer-id={selected.id} className="device-drop-zone">
+        {batch && batch.peerId === selected.id && <BatchPanel batch={batch} cancelling={fileQueue.cancelling} onCancel={() => void fileQueue.cancel()} />}
+        <DevicePage key={selected.id} peer={{ ...selected, name: nameOf(selected) }} data={data} available={available} service={state} handlers={handlers} filesBusy={fileQueue.busy} onBack={back} onSettings={() => setView({ kind: 'device', id: selected.id, settings: true })} onSendFiles={() => void sendFiles(selected)} onSendClipboard={() => void sendClipboard(selected)} onPaste={paste} onHelp={() => setDialog('help')} clipboardPending={pending(`clipboard:${selected.id}`)} clipboardError={errorFor(`clipboard:${selected.id}`)} />
+      </div>}
+      {selected && data && deviceView?.settings && <DeviceSettings key={selected.id} peer={selected} data={data} localBattery={data.localBattery} available={available} service={state} nickname={preferences.nicknames[selected.id] ?? ''} onNickname={(nickname) => update((current) => { const nicknames = { ...current.nicknames }; if (nickname) nicknames[selected.id] = nickname; else delete nicknames[selected.id]; return { nicknames }; })} onBack={() => setView({ kind: 'device', id: selected.id })} onForgotten={() => { setView({ kind: 'home' }); setToast(t('toast.forgotten', { device: selected.name })); }} onCopy={(text) => void copy(text)} />}
+      {view.kind === 'activity' && <ActivityView data={data} handlers={handlers} batch={batch} cancelling={fileQueue.cancelling} onCancelBatch={() => void fileQueue.cancel()} onBack={back} />}
+      {view.kind === 'settings' && <><Settings data={data} available={available} service={state} preferences={preferences} onPreferences={update} host={host} onHost={(change) => void changeHost(change)} hostError={hostError} onCopy={copy} onOpenReceived={() => service.openReceiveFolder().catch((failure) => setToast(friendlyError(failure)))} onOpenDevice={(peer) => setView({ kind: 'device', id: peer.id, settings: true })} onHelp={() => setDialog('help')} onShortcuts={() => setDialog('shortcuts')} />{back && <button className="text-button back-link" onClick={back}>{t('action.backToDevices')}</button>}</>}
+    </main>}
+    {drop && <div className="drop-overlay" aria-hidden="true"><Upload size={32} /><strong>{dropTarget ? t('drop.to', { device: nameOf(dropTarget) }) : t('drop.chooseDevice')}</strong></div>}
+    {dialog === 'pairing' && <PairingDialog data={data} available={available} error={errorFor(PAIRING)} initialRequestId={pairingId} connectTo={pairingPeer} run={(action, key = PAIRING) => run(action, key)} onClose={() => { clearError(PAIRING); setDialog(undefined); }} />}
+    {dialog === 'palette' && <CommandPalette commands={commands} onClose={() => setDialog(undefined)} />}
+    {dialog === 'help' && <ConnectionHelp available={available} data={data} onClose={() => setDialog(undefined)} />}
+    {dialog === 'shortcuts' && <Shortcuts onClose={() => setDialog(undefined)} />}
+    <div className="visually-hidden" role="status" aria-live="polite">{announcement}</div>
+    <div className="toast-region" role="status" aria-live="polite">{toast && <div className="toast"><span><Check size={16} /></span>{toast}<button className="icon-button" onClick={() => setToast('')} aria-label={t('action.dismiss')}><X size={15} /></button></div>}</div>
+  </div>;
+}
 
-        {page === 'activity' && <div className="page-content activity-page">{fileQueue.batch && <BatchPanel batch={fileQueue.batch} cancelling={fileQueue.cancelling} onCancel={() => void fileQueue.cancel()} />}
-          <section className="panel transfer-list" aria-label="Files"><div className="section-heading"><h2>Files</h2><span className="small-muted">{activeCount ? `${activeCount} in progress` : ''}</span></div>{transfers.length ? [...transfers].reverse().map((transfer) => <TransferRow key={transfer.id} transfer={transfer} peerName={peerName(transfer.peerId)} pending={pending(actionKey({ action: 'cancel_transfer', transferId: transfer.id }))} onCancel={() => void run({ action: 'cancel_transfer', transferId: transfer.id })} />) : <EmptyState icon={<ArrowDownLeft size={31} />} title="No files yet" description="Files you send and receive appear here." />}{data?.receiveDirectory && <div className="receive-location"><Folder size={17} /><span>Received files are saved to <code>{data.receiveDirectory}</code></span></div>}</section>
-          <section className="panel inbox-panel" aria-label="Messages"><div className="section-heading"><h2>Messages</h2></div>{messages.length ? <div className="message-list">{[...messages].reverse().map((message) => { const link = message.kind === 'link' || isLink(message.text); const sent = message.direction === 'send'; const kind = message.kind === 'clipboard' ? 'Clipboard' : link ? 'Link' : 'Text'; return <article className="message-card" key={message.id}><div className="message-heading"><span className="message-icon">{link ? <Link2 size={18} /> : message.kind === 'clipboard' ? <Clipboard size={18} /> : <Send size={18} />}</span><div><strong>{sent ? `To ${peerName(message.peerId)}` : peerName(message.peerId)}</strong><span>{kind} <i>·</i> <time dateTime={new Date(message.receivedAt * 1000).toISOString()}>{new Date(message.receivedAt > 1e12 ? message.receivedAt : message.receivedAt * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>{sent && <> <i>·</i> {message.delivery === 'opened' ? 'Opened' : message.delivery === 'delivered' ? 'Delivered' : 'Sent'}</>}</span></div><button className="icon-button" disabled={!available} aria-label={`Copy ${link ? 'link' : 'text'} ${sent ? 'to' : 'from'} ${peerName(message.peerId)}`} onClick={() => { void copy(message.text); if (!sent) void run({ action: 'mark_opened', messageId: message.id }, `opened:${message.id}`); }}><Copy size={17} /></button></div><p>{message.text}</p></article>; })}</div> : <EmptyState icon={<Send size={31} />} title="No messages yet" description="Text, links and clipboard items from your devices appear here." />}</section>
-        </div>}
-
-        {(page === 'photos' || page === 'files') && <div className="page-content"><Library photos={page === 'photos'} data={data} available={available} service={state} /></div>}
-
-        {page === 'settings' && <div className="page-content settings-grid">
-          <section className="panel settings-panel" aria-labelledby="this-pc"><div className="section-heading"><h2 id="this-pc">This PC</h2></div><form onSubmit={(event) => { event.preventDefault(); saveName(); }}><label className="field-label" htmlFor="device-name">Name</label><div className="input-with-button rename-input"><input id="device-name" value={nameDraft} onChange={(event) => { setDeviceName(event.target.value); clearError(RENAME); }} onKeyDown={(event) => { if (event.key === 'Escape') setDeviceName(undefined); }} maxLength={80} disabled={!available} aria-invalid={Boolean(nameError) || undefined} aria-describedby="device-name-help" /><button type="submit" disabled={!available || pending(RENAME) || deviceName === undefined || Boolean(nameError) || deviceName.trim() === localName}>{pending(RENAME) ? <LoaderCircle size={17} className="spin" /> : <Check size={19} />}<span>Save</span></button></div><p className="field-help" id="device-name-help">{nameError || errorFor(RENAME) || (localName ? `Your other devices see this PC as “${nameDraft.trim() || localName}”.` : 'Your other devices see this name.')}</p></form>
-            <ConnectionAddresses available={available} port={data?.localDevice.port} onCopy={copy} />
-            <div className="setting-row"><div><strong>Received files</strong><p>{data?.receiveDirectory ?? 'Available in the desktop app'}</p></div><Folder size={19} className="muted-text" /></div></section>
-          <section className="panel settings-panel" aria-labelledby="appearance"><div className="section-heading"><h2 id="appearance">Appearance</h2></div><fieldset className="choice-field"><legend className="field-label">Theme</legend><div className="segmented">{(['system', 'light', 'dark'] as const).map((choice) => <label key={choice} className={theme === choice ? 'selected' : ''}><input type="radio" name="theme" value={choice} checked={theme === choice} onChange={() => setTheme(choice)} />{choice === 'system' ? 'Match system' : choice === 'light' ? 'Light' : 'Dark'}</label>)}</div></fieldset>
-            <div className="setting-row"><div><strong>About</strong><p>OneConnect 0.1 · Early access</p></div></div></section>
-        </div>}
-      </main>
-    </div>
-    {pairing && <PairingDialog data={data} available={available} error={errorFor(PAIRING)} initialRequestId={pairingId} run={(action, key = PAIRING) => run(action, key)} onClose={() => { clearError(PAIRING); setPairing(false); }} />}
-    {selectedPeer && <DeviceDetail peer={selectedPeer} localBattery={data?.localBattery} available={available} service={state} filesBusy={fileQueue.busy} filesError={fileQueue.error} clipboardPending={pending(`clipboard:${selectedPeer.id}`)} clipboardError={errorFor(`clipboard:${selectedPeer.id}`)} onFiles={(peer) => void sendFiles(peer)} onCopy={copy} onClose={() => { setError(`clipboard:${selectedPeer.id}`, ''); setSelectedId(undefined); }} onClipboard={(peer) => void sendClipboard(peer)} />}
-    {help && <Modal title="Help" subtitle="Connections and sharing" onClose={() => setHelp(false)}><div className="help-list"><div><Wifi size={23} /><h3>Start on the same network</h3><p>Open OneConnect on both devices. If they don’t appear under Nearby, check that your Wi‑Fi lets devices reach each other.</p></div><div><Globe2 size={23} /><h3>Connect by address</h3><p>Add device › Other ways › Connect by address. Enter an address from Settings on the other device. A Tailscale address works too.</p></div><div><ShieldCheck size={23} /><h3>Check the code</h3><p>Both screens show the same code. Choose Codes match on each device. You can forget a device at any time from its page.</p></div><div><Monitor size={23} /><h3>Private by design</h3><p>Connections are direct and encrypted, with no account. Clipboard is read only when you choose Send clipboard, or when you turn on Use your clipboard for a device.</p></div></div><div className="shortcut-row"><span><kbd>Ctrl K</kbd> Find a device</span><span><kbd>Ctrl N</kbd> Add device</span><span><kbd>Ctrl ,</kbd> Settings</span></div></Modal>}
-    <div className="toast-region" role="status" aria-live="polite">{toast && <div className="toast"><span><Check size={16} /></span>{toast}<button className="icon-button" onClick={() => setToast('')} aria-label="Dismiss"><X size={15} /></button></div>}</div>
+function ActivityView({ data, handlers, batch, cancelling, onCancelBatch, onBack }: { data?: Snapshot; handlers: ActivityHandlers; batch: FileBatch | null; cancelling: boolean; onCancelBatch: () => void; onBack?: () => void }) {
+  const [filter, setFilter] = useState('all');
+  const peers = data?.peers ?? [];
+  const entries = activityOf(data, filter === 'all' ? undefined : filter).slice().reverse();
+  return <div className="activity-page">
+    <header className="page-heading">{onBack && <button className="icon-button back-button" onClick={onBack} aria-label={t('action.backToDevices')}><ArrowLeft size={20} /></button>}<h1>{t('nav.activity')}</h1>
+      <label className="source-field"><span>{t('activity.show')}</span><select value={filter} onChange={(event) => setFilter(event.target.value)}><option value="all">{t('activity.allDevices')}</option>{peers.filter((peer) => peer.paired).map((peer) => <option key={peer.id} value={peer.id}>{peer.name}</option>)}</select></label></header>
+    {batch && <BatchPanel batch={batch} cancelling={cancelling} onCancel={onCancelBatch} />}
+    {entries.length ? <ActivityList entries={entries} peers={peers} showPeer handlers={handlers} label={t('nav.activity')} /> : <EmptyState icon={<History size={28} />} title={t('activity.emptyTitle')} description={t('activity.emptyAll')} />}
+    {data?.receiveDirectory && <p className="small-muted receive-location">{t('activity.savedTo', { path: data.receiveDirectory })}</p>}
   </div>;
 }

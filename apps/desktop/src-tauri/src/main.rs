@@ -2,8 +2,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod addresses;
 mod batch;
+mod host;
 #[cfg(windows)]
 mod memory;
+#[rustfmt::skip]
+mod strings;
 
 use oneconnect_daemon::{Client, Pool};
 use serde::Deserialize;
@@ -15,8 +18,10 @@ use std::{
     sync::Mutex,
     time::{Duration, Instant},
 };
-use tauri::{ipc::Channel, Manager, State};
+use tauri::{ipc::Channel, Emitter, Manager, State};
+use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
 
 struct ServiceState {
     storage: PathBuf,
@@ -330,81 +335,284 @@ async fn service_action(
     .map_err(|_| "Couldn’t finish that request.".to_owned())?
 }
 
+/// The device's name if it is paired and online; files go only to such a device.
+fn online_peer_name(state: &ServiceState, peer_id: &str) -> Result<String, String> {
+    let snapshot = state
+        .pool
+        .request(json!({ "action": "snapshot" }))
+        .map_err(|_| "The connection service is unavailable.".to_owned())?;
+    snapshot
+        .pointer("/snapshot/peers")
+        .and_then(Value::as_array)
+        .and_then(|peers| {
+            peers.iter().find(|peer| {
+                peer["id"] == peer_id && peer["paired"] == true && peer["online"] == true
+            })
+        })
+        .map(|peer| peer["name"].as_str().unwrap_or("Device").to_owned())
+        .ok_or_else(|| "Choose an online, paired device to send a file.".into())
+}
+
+/// Native picker, then the queue. Used by the window and the tray.
+pub(crate) fn pick_and_send(
+    app: &tauri::AppHandle,
+    peer_id: &str,
+) -> Result<batch::Envelope, String> {
+    let state = app.state::<ServiceState>();
+    let name = online_peer_name(&state, peer_id)?;
+    let queue = app.state::<BatchState>().0.clone();
+    let picker = queue.reserve(peer_id.to_owned(), name.clone())?;
+    // Keep this preference in the native process only. Missing folders or
+    // unavailable platform paths must not prevent a user from choosing files.
+    let directory = state
+        .last_picker_directory
+        .lock()
+        .ok()
+        .and_then(|directory| directory.clone())
+        .filter(|directory| directory.is_dir())
+        .or_else(|| app.path().download_dir().ok().filter(|path| path.is_dir()))
+        .or_else(|| app.path().home_dir().ok().filter(|path| path.is_dir()));
+    let mut dialog = app
+        .dialog()
+        .file()
+        .set_title(format!("Send files to {name} · up to 32 files"));
+    if let Some(directory) = directory {
+        dialog = dialog.set_directory(directory);
+    }
+    let Some(files) = dialog.blocking_pick_files() else {
+        drop(picker);
+        return Ok(queue.snapshot());
+    };
+    let paths = files
+        .into_iter()
+        .map(|file| {
+            file.into_path()
+                .map_err(|_| "Choose files stored on this computer.".to_owned())
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let selected_directory = paths
+        .first()
+        .and_then(|path| path.parent())
+        .map(std::path::Path::to_path_buf);
+    let response = start_batch(&queue, &picker, paths)?;
+    if let Ok(mut directory) = state.last_picker_directory.lock() {
+        *directory = selected_directory;
+    }
+    Ok(response)
+}
+
+fn start_batch(
+    queue: &Arc<batch::Queue>,
+    picker: &batch::Picker,
+    paths: Vec<PathBuf>,
+) -> Result<batch::Envelope, String> {
+    let response = queue.start(picker, paths)?;
+    let id = response
+        .batch
+        .as_ref()
+        .ok_or("Couldn’t start this batch.")?
+        .id
+        .clone();
+    let queue = queue.clone();
+    std::thread::spawn(move || queue.run(id));
+    Ok(response)
+}
+
 #[tauri::command]
 async fn select_files(app: tauri::AppHandle, peer_id: String) -> Result<batch::Envelope, String> {
+    tauri::async_runtime::spawn_blocking(move || pick_and_send(&app, &peer_id))
+        .await
+        .map_err(|_| "Couldn’t open the file chooser.".to_owned())?
+}
+
+/// Files the OS dropped on the window. The paths never left this process;
+/// the webview names the drop by its one-time ID and chooses the device.
+#[tauri::command]
+async fn send_dropped(
+    app: tauri::AppHandle,
+    drop_id: String,
+    peer_id: String,
+) -> Result<batch::Envelope, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<ServiceState>();
-        let snapshot = state
-            .pool
-            .request(json!({ "action": "snapshot" }))
-            .map_err(|_| "The connection service is unavailable.".to_owned())?;
-        let allowed = snapshot
-            .pointer("/snapshot/peers")
-            .and_then(Value::as_array)
-            .is_some_and(|peers| {
-                peers.iter().any(|peer| {
-                    peer["id"] == peer_id && peer["paired"] == true && peer["online"] == true
-                })
-            });
-        if !allowed {
-            return Err("Choose an online, paired device to send a file.".into());
+        let paths = app
+            .state::<host::HostState>()
+            .take_drop(&drop_id)
+            .ok_or("Drop those files again.")?;
+        if paths.iter().any(|path| !path.is_file()) {
+            return Err("Folders can’t be sent yet. Drop the files inside instead.".into());
         }
-        let name = snapshot
-            .pointer("/snapshot/peers")
-            .and_then(Value::as_array)
-            .and_then(|peers| peers.iter().find(|peer| peer["id"] == peer_id))
-            .and_then(|peer| peer["name"].as_str())
-            .unwrap_or("Device")
-            .to_owned();
+        let name = online_peer_name(&app.state::<ServiceState>(), &peer_id)?;
         let queue = app.state::<BatchState>().0.clone();
-        let picker = queue.reserve(peer_id, name.clone())?;
-        // Keep this preference in the native process only. Missing folders or
-        // unavailable platform paths must not prevent a user from choosing files.
-        let directory = state
-            .last_picker_directory
-            .lock()
-            .ok()
-            .and_then(|directory| directory.clone())
-            .filter(|directory| directory.is_dir())
-            .or_else(|| app.path().download_dir().ok().filter(|path| path.is_dir()))
-            .or_else(|| app.path().home_dir().ok().filter(|path| path.is_dir()));
-        let mut dialog = app
-            .dialog()
-            .file()
-            .set_title(format!("Send files to {name} · up to 32 files"));
-        if let Some(directory) = directory {
-            dialog = dialog.set_directory(directory);
-        }
-        let Some(files) = dialog.blocking_pick_files() else {
-            drop(picker);
-            return Ok(queue.snapshot());
-        };
-        let paths = files
-            .into_iter()
-            .map(|file| {
-                file.into_path()
-                    .map_err(|_| "Choose files stored on this computer.".to_owned())
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let selected_directory = paths
-            .first()
-            .and_then(|path| path.parent())
-            .map(std::path::Path::to_path_buf);
-        let response = queue.start(&picker, paths)?;
-        let id = response
-            .batch
-            .as_ref()
-            .ok_or("Couldn’t start this batch.")?
-            .id
-            .clone();
-        if let Ok(mut directory) = state.last_picker_directory.lock() {
-            *directory = selected_directory;
-        }
-        std::thread::spawn(move || queue.run(id));
-        Ok(response)
+        let picker = queue.reserve(peer_id, name)?;
+        start_batch(&queue, &picker, paths)
     })
     .await
-    .map_err(|_| "Couldn’t open the file chooser.".to_owned())?
+    .map_err(|_| "Couldn’t send those files.".to_owned())?
+}
+
+/// One click from the tray: read this PC's clipboard and send it.
+pub(crate) fn send_clipboard_now(app: &tauri::AppHandle, peer_id: &str) -> Result<(), String> {
+    let text = read_clipboard_text(app)?;
+    if text.trim().is_empty() {
+        return Err("Your clipboard is empty.".into());
+    }
+    let response = app
+        .state::<ServiceState>()
+        .pool
+        .request(json!({"action":"send_text","peerId":peer_id,"text":text,"kind":"clipboard"}))
+        .map_err(|_| "Couldn’t reach the connection service.".to_owned())?;
+    (response["ok"] == true)
+        .then_some(())
+        .ok_or_else(|| "Couldn’t send the clipboard.".into())
+}
+
+/// A received file, resolved inside the receive folder only.
+fn received_path(state: &ServiceState, transfer_id: &str) -> Result<PathBuf, String> {
+    let snapshot = state
+        .pool
+        .request(json!({"action":"snapshot"}))
+        .map_err(|_| "The connection service is unavailable.")?;
+    let name = snapshot["snapshot"]["transfers"]
+        .as_array()
+        .and_then(|items| {
+            items.iter().find(|v| {
+                v["id"] == transfer_id && v["direction"] == "receive" && v["status"] == "complete"
+            })
+        })
+        .and_then(|item| item["fileName"].as_str())
+        .ok_or("That file isn’t available any more.")?;
+    oneconnect_core::validate_file_name(name).map_err(|_| "That file isn’t available any more.")?;
+    let root = state
+        .receive
+        .canonicalize()
+        .map_err(|_| "The received files folder is missing.")?;
+    let path = root
+        .join(name)
+        .canonicalize()
+        .map_err(|_| "That file was moved or deleted.")?;
+    if !path.starts_with(&root) {
+        return Err("That file isn’t available any more.".into());
+    }
+    Ok(path)
+}
+
+#[tauri::command]
+async fn open_received(
+    app: tauri::AppHandle,
+    transfer_id: String,
+    reveal: bool,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = received_path(&app.state::<ServiceState>(), &transfer_id)?;
+        if reveal || host::runs_code(&path) {
+            return app
+                .opener()
+                .reveal_item_in_dir(&path)
+                .map_err(|_| "Couldn’t show that file.".to_owned());
+        }
+        app.opener()
+            .open_path(path.to_string_lossy(), None::<&str>)
+            .map_err(|_| "No app on this PC opens that kind of file.".to_owned())
+    })
+    .await
+    .map_err(|_| "Couldn’t open that file.".to_owned())?
+}
+
+#[tauri::command]
+async fn open_receive_folder(app: tauri::AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let folder = app.state::<ServiceState>().receive.clone();
+        std::fs::create_dir_all(&folder).map_err(|_| "Couldn’t open the received files folder.")?;
+        app.opener()
+            .open_path(folder.to_string_lossy(), None::<&str>)
+            .map_err(|_| "Couldn’t open the received files folder.".to_owned())
+    })
+    .await
+    .map_err(|_| "Couldn’t open the received files folder.".to_owned())?
+}
+
+/// Opens a link that arrived as a message, looked up by ID: the webview
+/// cannot ask the host to open arbitrary URLs.
+#[tauri::command]
+async fn open_link(app: tauri::AppHandle, message_id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let snapshot = app
+            .state::<ServiceState>()
+            .pool
+            .request(json!({"action":"snapshot"}))
+            .map_err(|_| "The connection service is unavailable.")?;
+        let text = snapshot["snapshot"]["messages"]
+            .as_array()
+            .and_then(|items| items.iter().find(|v| v["id"] == message_id))
+            .and_then(|item| item["text"].as_str())
+            .ok_or("That link isn’t available any more.")?
+            .to_owned();
+        let link = host::openable_link(&text).ok_or("Only web links can be opened.")?;
+        app.opener()
+            .open_url(link, None::<&str>)
+            .map_err(|_| "Couldn’t open that link.".to_owned())
+    })
+    .await
+    .map_err(|_| "Couldn’t open that link.".to_owned())?
+}
+
+#[tauri::command]
+async fn network_report() -> Result<host::NetworkReport, String> {
+    tauri::async_runtime::spawn_blocking(host::network_report)
+        .await
+        .map_err(|_| "Couldn’t check this PC’s network.".to_owned())
+}
+
+#[derive(serde::Serialize)]
+struct HostSettings {
+    autostart: bool,
+    notifications: bool,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HostSettingsChange {
+    autostart: Option<bool>,
+    notifications: Option<bool>,
+}
+fn host_settings_now(app: &tauri::AppHandle) -> HostSettings {
+    HostSettings {
+        autostart: app.autolaunch().is_enabled().unwrap_or(false),
+        notifications: app
+            .state::<host::HostState>()
+            .preferences
+            .lock()
+            .map(|p| p.notifications)
+            .unwrap_or(true),
+    }
+}
+
+#[tauri::command]
+fn host_settings(app: tauri::AppHandle) -> HostSettings {
+    host_settings_now(&app)
+}
+
+#[tauri::command]
+fn set_host_settings(
+    app: tauri::AppHandle,
+    change: HostSettingsChange,
+) -> Result<HostSettings, String> {
+    if let Some(autostart) = change.autostart {
+        let manager = app.autolaunch();
+        let result = if autostart {
+            manager.enable()
+        } else {
+            manager.disable()
+        };
+        result.map_err(|_| "Couldn’t change start at sign-in.".to_owned())?;
+    }
+    if let Some(notifications) = change.notifications {
+        let state = app.state::<host::HostState>();
+        if let Ok(mut preferences) = state.preferences.lock() {
+            preferences.notifications = notifications;
+        }
+        state.save();
+    }
+    Ok(host_settings_now(&app))
 }
 
 #[tauri::command]
@@ -547,34 +755,36 @@ async fn cancel_batch(app: tauri::AppHandle, batch_id: String) -> Result<batch::
         .map_err(|_| "Couldn’t cancel this batch.".to_owned())?
 }
 
+fn read_clipboard_text(app: &tauri::AppHandle) -> Result<String, String> {
+    let state = app.state::<ClipboardState>();
+    let mut guard = state
+        .0
+        .lock()
+        .map_err(|_| "Please restart OneConnect.".to_owned())?;
+    if guard.is_none() {
+        *guard = Some(
+            arboard::Clipboard::new()
+                .map_err(|_| "This desktop session doesn’t allow clipboard access.".to_owned())?,
+        );
+    }
+    let clipboard = guard
+        .as_mut()
+        .ok_or_else(|| "Couldn’t open the clipboard.".to_owned())?;
+    match clipboard.get_text() {
+        Ok(text) if text.len() <= 32_768 => Ok(text),
+        Ok(_) => {
+            Err("That clipboard is too large to share. Choose a smaller piece of text.".into())
+        }
+        Err(arboard::Error::ContentNotAvailable) => Ok(String::new()),
+        Err(_) => Err("Couldn’t read the clipboard. Copy some text, then try again.".into()),
+    }
+}
+
 #[tauri::command]
 async fn read_clipboard(app: tauri::AppHandle) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<ClipboardState>();
-        let mut guard = state
-            .0
-            .lock()
-            .map_err(|_| "Please restart OneConnect.".to_owned())?;
-        if guard.is_none() {
-            *guard =
-                Some(arboard::Clipboard::new().map_err(|_| {
-                    "This desktop session doesn’t allow clipboard access.".to_owned()
-                })?);
-        }
-        let clipboard = guard
-            .as_mut()
-            .ok_or_else(|| "Couldn’t open the clipboard.".to_owned())?;
-        match clipboard.get_text() {
-            Ok(text) if text.len() <= 32_768 => Ok(text),
-            Ok(_) => {
-                Err("That clipboard is too large to share. Choose a smaller piece of text.".into())
-            }
-            Err(arboard::Error::ContentNotAvailable) => Ok(String::new()),
-            Err(_) => Err("Couldn’t read the clipboard. Copy some text, then try again.".into()),
-        }
-    })
-    .await
-    .map_err(|_| "Couldn’t read the clipboard.".to_owned())?
+    tauri::async_runtime::spawn_blocking(move || read_clipboard_text(&app))
+        .await
+        .map_err(|_| "Couldn’t read the clipboard.".to_owned())?
 }
 
 #[tauri::command]
@@ -606,16 +816,53 @@ async fn write_clipboard(app: tauri::AppHandle, text: String) -> Result<(), Stri
 }
 
 fn main() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
+        // First, so a second launch only forwards its arguments here.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            host::handle_args(app, &args);
+        }))
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
-        .on_window_event(|_window, _event| {
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec![host::BACKGROUND_ARG]),
+        ))
+        .on_window_event(|window, event| match event {
             #[cfg(windows)]
-            if let tauri::WindowEvent::Focused(active) = _event {
-                memory::set_active(_window, *active);
+            tauri::WindowEvent::Focused(active) => memory::set_active(window, *active),
+            tauri::WindowEvent::DragDrop(drop) => {
+                let scale = window.scale_factor().unwrap_or(1.0);
+                let at = |position: &tauri::PhysicalPosition<f64>| {
+                    let logical = position.to_logical::<f64>(scale);
+                    Some((logical.x, logical.y))
+                };
+                let payload = match drop {
+                    tauri::DragDropEvent::Enter { position, .. }
+                    | tauri::DragDropEvent::Over { position } => {
+                        host::drop_payload("over", at(position), json!({}))
+                    }
+                    tauri::DragDropEvent::Drop { paths, position } => {
+                        let id = window
+                            .state::<host::HostState>()
+                            .remember_drop(paths.clone());
+                        host::drop_payload(
+                            "drop",
+                            at(position),
+                            json!({ "id": id, "count": paths.len() }),
+                        )
+                    }
+                    _ => host::drop_payload("leave", None, json!({})),
+                };
+                let _ = window.emit_to(window.label(), "oneconnect://drop", payload);
             }
+            _ => {}
         })
         .setup(|app| {
             let storage = app.path().app_config_dir()?;
+            std::fs::create_dir_all(&storage)?;
             let receive = app
                 .path()
                 .download_dir()
@@ -640,8 +887,10 @@ fn main() {
             app.manage(BatchState(batch::Queue::new(std::sync::Arc::new(
                 BatchBackend { pool: pool.clone() },
             ))));
+            let (host_state, first_run) = host::HostState::load(&storage);
+            app.manage(host_state);
             app.manage(ServiceState {
-                storage,
+                storage: storage.clone(),
                 pool,
                 receive,
                 binary,
@@ -651,6 +900,25 @@ fn main() {
             // Keep ownership alive for Linux clipboard sessions without a manager.
             // Creation and text access stay lazy, behind explicit user actions.
             app.manage(ClipboardState(Mutex::new(None)));
+            // Start at sign-in is on by default after the first run (plan §6.0).
+            if first_run && !cfg!(debug_assertions) {
+                let _ = app.autolaunch().enable();
+            }
+            let handle = app.handle().clone();
+            if let Err(error) = host::create_tray(&handle) {
+                // Without a tray (some GNOME sessions), the window stays the way back in.
+                eprintln!("OneConnect tray unavailable: {error}");
+            }
+            host::watch(handle.clone(), storage, |app| {
+                let _ = launch_service(&app.state::<ServiceState>());
+            });
+            let args: Vec<String> = std::env::args().collect();
+            if args.iter().any(|arg| arg == host::BACKGROUND_ARG) {
+                // Tray only: launch the service so devices can reach this PC.
+                let _ = launch_service(&handle.state::<ServiceState>());
+            } else {
+                host::handle_args(&handle, &args);
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -661,15 +929,31 @@ fn main() {
             subscribe_service,
             service_action,
             select_files,
+            send_dropped,
             batch_snapshot,
             publish_library_files,
             library_preview,
             cancel_batch,
             read_clipboard,
-            write_clipboard
+            write_clipboard,
+            open_received,
+            open_receive_folder,
+            open_link,
+            network_report,
+            host_settings,
+            set_host_settings
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .expect("OneConnect could not start");
+    app.run(|app, event| {
+        // Closing the window destroys its webview; OneConnect keeps running
+        // in the tray until Quit.
+        if let tauri::RunEvent::ExitRequested { api, code, .. } = event {
+            if code.is_none() && !app.state::<host::HostState>().quitting() {
+                api.prevent_exit();
+            }
+        }
+    });
 }
 
 #[cfg(test)]

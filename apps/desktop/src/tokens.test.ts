@@ -5,9 +5,11 @@ import { describe, expect, it } from 'vitest';
 
 // Vitest runs from the desktop package; CSS imports are stubbed in tests.
 const css = readFileSync(resolve(process.cwd(), 'src/styles.css'), 'utf8');
+const generated = readFileSync(resolve(process.cwd(), 'src/generated/tokens.css'), 'utf8');
 
-// WCAG 2.x contrast over the theme tokens actually shipped in styles.css.
+// WCAG 2.x contrast over the theme tokens actually shipped, generated from packages/design-tokens.
 function tokens(selector: string): Record<string, string> {
+  const css = generated;
   const start = css.indexOf(`${selector} {`);
   expect(start, `${selector} block`).toBeGreaterThanOrEqual(0);
   const block = css.slice(start, css.indexOf('}', start));
@@ -35,7 +37,7 @@ describe.each(Object.entries(themes))('%s theme tokens', (_, theme) => {
 });
 
 it('sets no text smaller than 12 px', () => {
-  const sizes = [...css.matchAll(/font-size:\s*([\d.]+)px/g)].map(([, size]) => Number(size));
+  const sizes = [...`${css}${generated}`.matchAll(/(?:font-size|-size):\s*([\d.]+)px/g)].map(([, size]) => Number(size));
   expect(sizes.length).toBeGreaterThan(0);
   expect(Math.min(...sizes)).toBeGreaterThanOrEqual(12);
 });

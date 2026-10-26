@@ -208,6 +208,9 @@ pub struct Transfer {
     pub direction: String,
     pub status: String,
     pub error: Option<String>,
+    /// Local time the transfer started, so Activity can order it with messages.
+    #[serde(default)]
+    pub started_at: u64,
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -47,3 +47,28 @@ commands.allow = ["read_clipboard"]
 identifier = "allow-write-clipboard"
 description = "Copy received text on an explicit action."
 commands.allow = ["write_clipboard"]
+
+[[permission]]
+identifier = "allow-send-dropped"
+description = "Send files the OS dropped on the window, named by a one-time native ID, to one online paired device."
+commands.allow = ["send_dropped"]
+
+[[permission]]
+identifier = "allow-open-received"
+description = "Open or show a completed received file by transfer ID, resolved inside the receive folder. Programs are only shown, never opened."
+commands.allow = ["open_received", "open_receive_folder"]
+
+[[permission]]
+identifier = "allow-open-link"
+description = "Open an http or https link that arrived as a message, by message ID."
+commands.allow = ["open_link"]
+
+[[permission]]
+identifier = "allow-network-report"
+description = "Read the Windows network category, the OneConnect firewall rule and Tailscale presence for Connection help."
+commands.allow = ["network_report"]
+
+[[permission]]
+identifier = "allow-host-settings"
+description = "Read and change start at sign-in and notifications."
+commands.allow = ["host_settings", "set_host_settings"]

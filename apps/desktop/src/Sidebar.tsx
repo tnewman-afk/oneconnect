@@ -1,0 +1,105 @@
+import { useRef, useState } from 'react';
+import type { KeyboardEvent } from 'react';
+import { Check, ClipboardPaste, FileUp, HelpCircle, History, LoaderCircle, Pencil, Plus, Settings2, X } from 'lucide-react';
+import { Brand, DeviceIcon, StatusDot, deviceTypeLabel, presenceOf } from './components';
+import BatteryStatus from './BatteryStatus';
+import { canSend, currentBattery, deviceStatus, nameProblem } from './model';
+import type { Peer, Snapshot } from './model';
+import { t } from './i18n';
+
+export type View = { kind: 'device'; id: string; settings?: boolean } | { kind: 'activity' } | { kind: 'settings' } | { kind: 'home' };
+interface Props {
+  data?: Snapshot;
+  available: boolean;
+  view: View;
+  nicknames: Record<string, string>;
+  unread: (peerId: string) => number;
+  renamePending: boolean;
+  renameError: string;
+  filesBusy: boolean;
+  onRename: (name: string) => Promise<boolean>;
+  onClearRenameError: () => void;
+  onSelect: (view: View) => void;
+  onAdd: (peer?: Peer) => void;
+  onHelp: () => void;
+  onSendFiles: (peer: Peer) => void;
+  onSendClipboard: (peer: Peer) => void;
+}
+
+/** "Pixel 9, Android phone, Connected, battery 78%, charging, 2 new items" */
+export function deviceAccessibleName(peer: Peer, available: boolean, name: string, unread: number): string {
+  const parts = [name, deviceTypeLabel(peer.deviceType, peer.platform), deviceStatus(available, peer)];
+  const battery = currentBattery(available, peer);
+  if (battery) parts.push(battery.charging ? t('battery.levelCharging', { level: battery.level }) : t('battery.level', { level: battery.level }));
+  if (unread > 0) parts.push(t('device.unread', { count: unread }));
+  return parts.join(', ');
+}
+
+export default function Sidebar({ data, available, view, nicknames, unread, renamePending, renameError, filesBusy, onRename, onClearRenameError, onSelect, onAdd, onHelp, onSendFiles, onSendClipboard }: Props) {
+  const [editing, setEditing] = useState<string>();
+  const list = useRef<HTMLUListElement>(null);
+  const peers = data?.peers.filter((peer) => peer.paired) ?? [];
+  const nearby = data?.peers.filter((peer) => !peer.paired && !data.pairingRequests.some((request) => request.peerId === peer.id)) ?? [];
+  const localName = data?.localDevice.name ?? '';
+  const problem = editing !== undefined ? nameProblem(editing) : '';
+  const selectedId = view.kind === 'device' ? view.id : undefined;
+  async function save() {
+    if (editing === undefined) return;
+    if (problem || editing.trim() === localName) { if (!problem) setEditing(undefined); return; }
+    if (await onRename(editing.trim())) setEditing(undefined);
+  }
+  /** Arrow keys move between devices; Tab moves on to the next region. */
+  function rove(event: KeyboardEvent<HTMLButtonElement>) {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    const rows = [...(list.current?.querySelectorAll<HTMLButtonElement>('.device-row-main') ?? [])];
+    const index = rows.indexOf(event.currentTarget);
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1 : Math.min(rows.length - 1, Math.max(0, index + (event.key === 'ArrowDown' ? 1 : -1)));
+    event.preventDefault();
+    rows[next]?.focus();
+  }
+  return <aside className="sidebar" aria-label={t('nav.sidebar')}>
+    <div className="sidebar-brand"><Brand /></div>
+    <section className="this-device" aria-label={t('local.thisPc')}>
+      <span className="identity-label">{t('local.thisPc')}</span>
+      {editing === undefined ? <div className="this-device-name"><strong title={localName}>{localName || t('local.starting')}</strong><button className="icon-button" disabled={!available} aria-label={t('local.rename')} onClick={() => { onClearRenameError(); setEditing(localName); }}><Pencil size={15} /></button></div>
+        : <form className="this-device-edit" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+          <input aria-label={t('local.nameField')} value={editing} autoFocus maxLength={80} aria-invalid={Boolean(problem) || undefined} aria-describedby="sidebar-name-help" onChange={(event) => { setEditing(event.target.value); onClearRenameError(); }} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); setEditing(undefined); } }} />
+          <button className="icon-button" type="submit" aria-label={t('action.save')} disabled={Boolean(problem) || renamePending} aria-busy={renamePending || undefined}>{renamePending ? <LoaderCircle size={15} className="spin" /> : <Check size={15} />}</button>
+          <button className="icon-button" type="button" aria-label={t('action.cancel')} onClick={() => setEditing(undefined)}><X size={15} /></button>
+          <p id="sidebar-name-help" className={problem || renameError ? 'error-text inline' : 'field-help'} role={problem || renameError ? 'alert' : undefined}>{problem || renameError || t('local.renameHelp')}</p>
+        </form>}
+    </section>
+
+    <nav className="sidebar-devices" aria-label={t('nav.devices')}>
+      <div className="sidebar-heading"><h2>{t('nav.devices')}</h2><button className="icon-button" aria-label={t('action.addDevice')} onClick={() => onAdd()}><Plus size={17} /></button></div>
+      {peers.length ? <ul ref={list} className="device-list">{peers.map((peer) => {
+        const name = nicknames[peer.id] || peer.name;
+        const count = unread(peer.id);
+        const presence = presenceOf(available, peer);
+        const sendable = canSend(available, peer);
+        return <li key={peer.id} className={`device-row ${selectedId === peer.id ? 'selected' : ''}`}>
+          <button className="device-row-main" aria-current={selectedId === peer.id ? 'page' : undefined} aria-label={deviceAccessibleName(peer, available, name, count)} onKeyDown={rove} onClick={() => onSelect({ kind: 'device', id: peer.id })}>
+            <span className={`device-icon ${presence}`}><DeviceIcon type={peer.deviceType} platform={peer.platform} size={19} /><StatusDot presence={presence} /></span>
+            <span className="device-row-text"><strong>{name}</strong><small>{deviceStatus(available, peer)}</small></span>
+            <BatteryStatus peer={peer} available={available} compact />
+            {count > 0 && <span className="unread-count" aria-hidden="true">{count}</span>}
+          </button>
+          <span className="device-row-actions">
+            <button className="icon-button" disabled={!sendable || filesBusy} aria-label={t('action.sendFilesTo', { device: name })} title={t('action.sendFilesTo', { device: name })} onClick={() => onSendFiles(peer)}><FileUp size={15} /></button>
+            <button className="icon-button" disabled={!sendable} aria-label={t('action.sendClipboardTo', { device: name })} title={t('action.sendClipboardTo', { device: name })} onClick={() => onSendClipboard(peer)}><ClipboardPaste size={15} /></button>
+          </span>
+        </li>;
+      })}</ul> : <p className="sidebar-empty">{t('devices.noneShort')}</p>}
+
+      {nearby.length > 0 && <section className="sidebar-nearby" aria-labelledby="nearby-heading"><div className="sidebar-heading"><h2 id="nearby-heading">{t('nearby.title')}</h2><span className="scanning-label">{data?.discoveryRunning ? t('nearby.looking') : t('nearby.unavailable')}</span></div>
+        <ul className="device-list">{nearby.map((peer) => <li key={peer.id} className="device-row nearby"><span className="device-icon"><DeviceIcon type={peer.deviceType} platform={peer.platform} size={19} /></span><span className="device-row-text"><strong>{peer.name}</strong><small>{deviceTypeLabel(peer.deviceType, peer.platform)}</small></span><button className="button small secondary" disabled={!available} aria-label={t('nearby.addNamed', { device: peer.name, type: deviceTypeLabel(peer.deviceType, peer.platform) })} onClick={() => onAdd(peer)}>{t('action.add')}</button></li>)}</ul>
+      </section>}
+    </nav>
+
+    <nav className="sidebar-bottom" aria-label={t('nav.app')}>
+      <button className={`nav-item ${view.kind === 'activity' ? 'active' : ''}`} aria-current={view.kind === 'activity' ? 'page' : undefined} onClick={() => onSelect({ kind: 'activity' })}><History size={18} />{t('nav.activity')}</button>
+      <button className={`nav-item ${view.kind === 'settings' ? 'active' : ''}`} aria-current={view.kind === 'settings' ? 'page' : undefined} onClick={() => onSelect({ kind: 'settings' })}><Settings2 size={18} />{t('nav.settings')}</button>
+      <button className="nav-item" onClick={onHelp}><HelpCircle size={18} />{t('nav.help')}</button>
+    </nav>
+  </aside>;
+}

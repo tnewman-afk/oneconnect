@@ -1,22 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, ChevronDown, Globe2, LoaderCircle, Radio, ShieldCheck } from 'lucide-react';
 import PairingCodeCard from './PairingCodeCard';
+import ShareSetup from './ShareSetup';
 import { usePairingCode } from './use-pairing-code';
 import { DeviceIcon, Modal, deviceTypeLabel } from './components';
 import { canApprovePairing } from './model';
-import type { Action, ConnectReceipt, PairingRequest, ServiceResponse, Snapshot } from './model';
+import type { Action, ConnectReceipt, PairingRequest, Peer, ServiceResponse, Snapshot } from './model';
+import { t } from './i18n';
 
 interface Props {
   data?: Snapshot;
   available: boolean;
   initialRequestId?: string;
+  /** Nearby › Add from elsewhere: connect to this device straight away. */
+  connectTo?: Peer;
   run: (action: Action, key?: string) => Promise<ServiceResponse | undefined>;
   /** Errors from this flow only. */
   error?: string;
   onClose: () => void;
 }
 const FLOW = 'add-device';
-export default function PairingDialog({ data, available, error = '', initialRequestId, run, onClose }: Props) {
+export default function PairingDialog({ data, available, error = '', initialRequestId, connectTo, run, onClose }: Props) {
   const [address, setAddress] = useState('');
   const [requestId, setRequestId] = useState(initialRequestId);
   const [receipt, setReceipt] = useState<ConnectReceipt>();
@@ -26,7 +30,10 @@ export default function PairingDialog({ data, available, error = '', initialRequ
   const [approvedPeerId, setApprovedPeerId] = useState<string>();
   const [lastPeerName, setLastPeerName] = useState('');
   const [otherWays, setOtherWays] = useState(false);
-  const showCode = available && !requestId && !connecting;
+  /** A newly added device gets one "Choose what to share" step. */
+  const [setupPeerId, setSetupPeerId] = useState<string>();
+  const setupPeer = data?.peers.find((peer) => peer.id === setupPeerId && peer.paired);
+  const showCode = available && !requestId && !connecting && !setupPeerId;
   // The code stays valid while its own pairing request is being checked:
   // revoking it would end that session. It is revoked when the dialog closes.
   const pairingCode = usePairingCode(available);
@@ -41,28 +48,36 @@ export default function PairingDialog({ data, available, error = '', initialRequ
   const otherName = request?.peerName ?? lastPeerName;
 
   useEffect(() => { if (request) setLastPeerName(request.peerName); }, [request]);
-  useEffect(() => { if (pairingComplete) { attempt.current += 1; onClose(); } }, [pairingComplete, onClose]);
+  useEffect(() => { if (pairingComplete && completedPeer && !setupPeerId) { attempt.current += 1; setSetupPeerId(completedPeer); } }, [pairingComplete, completedPeer, setupPeerId]);
   useEffect(() => {
     if (!available) { attempt.current += 1; setConnecting(false); }
   }, [available]);
   useEffect(() => () => { attempt.current += 1; }, []);
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current || !connectTo || !available) return;
+    started.current = true;
+    void connect(connectTo.address, connectTo.name);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [connectTo, available]);
   // Codes renew quietly before they expire, so nobody races a countdown.
   const { code, remaining, loading, error: codeError, renew } = pairingCode;
   useEffect(() => { if (showCode && code && remaining === 0 && !loading && !codeError) void renew(); }, [showCode, code, remaining, loading, codeError, renew]);
   useEffect(() => {
     const matched = data?.invitationMatch;
-    if (!pairingCode.code || !matched || matched.invitationId !== pairingCode.code.id) return;
+    if (setupPeerId || !pairingCode.code || !matched || matched.invitationId !== pairingCode.code.id) return;
     if (!matched.active) { setRequestId(matched.sessionId); return; }
     const selected = data.pairingRequests.find(item => item.id === matched.sessionId && item.peerId === matched.peerId);
     if (selected && requestId !== selected.id) setRequestId(selected.id);
-    else if (data.peers.some(peer => peer.id === matched.peerId && peer.paired && peer.online)) onClose();
-  }, [pairingCode.code, data, onClose, requestId]);
+    // Only once its request is gone: the scan finished pairing.
+    else if (!selected && data.peers.some(peer => peer.id === matched.peerId && peer.paired && peer.online)) setSetupPeerId(matched.peerId);
+  }, [pairingCode.code, data, requestId, setupPeerId]);
 
   async function connect(endpoint: string, name = '') {
     if (blocked || !available) return;
     const current = ++attempt.current;
     setProblem('');
-    setConnecting(name || 'your device');
+    setConnecting(name || t('pairing.yourDevice'));
     if (name) setLastPeerName(name);
     const response = await run({ action: 'connect', address: endpoint.trim() }, FLOW);
     if (current !== attempt.current) return;
@@ -70,7 +85,7 @@ export default function PairingDialog({ data, available, error = '', initialRequ
     if (!response?.ok) return;
     const connected = response.connection;
     if (!connected || (!connected.paired && !connected.pairingRequestId)) {
-      setProblem('Couldn’t confirm which device connected. Close this window and try again.');
+      setProblem(t('pairing.unconfirmed'));
       return;
     }
     if (connected.paired) { onClose(); return; }
@@ -97,19 +112,21 @@ export default function PairingDialog({ data, available, error = '', initialRequ
     if (approve) setApprovedPeerId(selected.peerId); else close();
   }
 
-  const title = request ? 'Check the code' : connecting ? `Connecting to ${connecting}…` : ended ? `${otherName || 'The other device'} stopped responding` : 'Add a device';
-  const subtitle = request ? `${request.peerName} should show the same code.` : connecting ? 'Keep OneConnect open on both devices.' : ended ? `Make sure OneConnect is open on ${otherName || 'it'}, then try again.` : undefined;
+  if (setupPeer) return <Modal title={t('setup.title', { device: setupPeer.name })} onClose={close}><ShareSetup peer={setupPeer} run={run} onDone={close} /></Modal>;
+  const other = otherName || t('pairing.otherDevice');
+  const title = request ? t('pairing.checkTitle') : connecting ? t('pairing.connecting', { device: connecting }) : ended ? t('pairing.ended', { device: other }) : t('pairing.title');
+  const subtitle = request ? t('pairing.checkSubtitle', { device: request.peerName }) : connecting ? t('pairing.keepOpen') : ended ? t('pairing.endedHelp', { device: otherName || t('pairing.it') }) : undefined;
   return <Modal title={title} subtitle={subtitle} onClose={close}>
-    {request ? <div className="verify-content"><div className="verification-code" aria-label={`Verification code ${request.verificationCode}`}>{request.verificationCode}</div>
-      {request.approvedLocally ? <div className="waiting-label" role="status"><Radio size={18} /> Waiting for {request.peerName}…</div> : <p>Only continue if both screens show this code.</p>}
-      <div className="modal-actions"><button className="button secondary" disabled={blocked || !available} onClick={() => void decide(request, false)}>Cancel</button><button className="button primary" disabled={blocked || !canApprovePairing(available, request, true)} onClick={() => void decide(request, true)}><ShieldCheck size={17} />Codes match</button></div>
-    </div> : connecting ? <div className="pair-connection-state" role="status"><div className="fingerprint-art"><LoaderCircle size={35} className="spin" /></div><small>The code to check appears when both devices are connected.</small></div> : ended ? <div className="pair-connection-state"><div className="fingerprint-art"><Radio size={35} /></div><button className="button primary" disabled={blocked || !available} onClick={startAgain}>Try again <ArrowRight size={17} /></button></div> : <>
-      {available ? <PairingCodeCard {...pairingCode} onRenew={() => void renew()} /> : <div className="inline-notice">{data ? 'The connection service is unavailable. Close this window and use Retry to reconnect.' : 'Open the OneConnect desktop app to add devices.'}</div>}
-      {Boolean(data?.pairingRequests.length) && <div className="nearby-list"><div className="section-label"><span>Waiting to connect</span></div>{data?.pairingRequests.map((incoming) => <button key={incoming.id} className="nearby-device" aria-label={`Review request from ${incoming.peerName}`} disabled={blocked || !available} onClick={() => setRequestId(incoming.id)}><ShieldCheck size={21} /><span><strong>{incoming.peerName}</strong><small>Check the code before adding</small></span><ArrowRight size={18} /></button>)}</div>}
-      <div className="section-label"><span>Nearby</span><span className="scanning-label"><span className={`status-dot ${discovery ? 'online' : ''}`} />{discovery ? 'Looking…' : available ? 'Discovery unavailable' : 'Desktop app required'}</span></div>
-      <div className="nearby-list">{peers.length ? peers.map((peer) => <div key={peer.id} className="nearby-device"><span className="device-icon"><DeviceIcon type={peer.deviceType} platform={peer.platform} /></span><span><strong>{peer.name}</strong><small>{deviceTypeLabel(peer.deviceType, peer.platform)}</small></span><button className="button small primary" aria-label={`Add ${peer.name}, ${deviceTypeLabel(peer.deviceType, peer.platform)}`} disabled={blocked || !available} onClick={() => void connect(peer.address, peer.name)}>Add</button></div>) : <p>Nothing nearby yet. Open OneConnect on your other device, on the same network.</p>}</div>
-      <button className="text-button subtle other-ways" aria-expanded={otherWays} onClick={() => setOtherWays((open) => !open)}>Other ways <ChevronDown size={15} /></button>
-      {otherWays && <form className="address-form" onSubmit={(event) => { event.preventDefault(); void connect(address); }}><label htmlFor="peer-address">Connect by address</label><div className="input-with-button"><Globe2 size={18} /><input id="peer-address" placeholder="192.168.1.20:45454" autoComplete="off" value={address} onChange={(event) => setAddress(event.target.value)} disabled={!available || Boolean(connecting)} /><button type="submit" aria-label="Connect to address" disabled={!available || blocked || !address.trim()}><ArrowRight size={20} /></button></div><small>Use an address from Settings on your other device. A Tailscale address works too.</small></form>}
+    {request ? <div className="verify-content"><div className="verification-code" aria-label={t('pairing.codeLabel', { code: request.verificationCode })}>{request.verificationCode}</div>
+      {request.approvedLocally ? <div className="waiting-label" role="status"><Radio size={18} /> {t('pairing.waiting', { device: request.peerName })}</div> : <p>{t('pairing.onlyIfMatch')}</p>}
+      <div className="modal-actions"><button className="button secondary" disabled={blocked || !available} onClick={() => void decide(request, false)}>{t('action.cancel')}</button><button className="button primary" disabled={blocked || !canApprovePairing(available, request, true)} onClick={() => void decide(request, true)}><ShieldCheck size={17} />{t('action.codesMatch')}</button></div>
+    </div> : connecting ? <div className="pair-connection-state" role="status"><div className="fingerprint-art"><LoaderCircle size={35} className="spin" /></div><small>{t('pairing.codeAppears')}</small></div> : ended ? <div className="pair-connection-state"><div className="fingerprint-art"><Radio size={35} /></div><button className="button primary" disabled={blocked || !available} onClick={startAgain}>{t('action.tryAgain')} <ArrowRight size={17} /></button></div> : <>
+      {available ? <PairingCodeCard {...pairingCode} onRenew={() => void renew()} /> : <div className="inline-notice">{data ? t('pairing.serviceDown') : t('pairing.desktopOnly')}</div>}
+      {Boolean(data?.pairingRequests.length) && <div className="nearby-list"><div className="section-label"><span>{t('pairing.waitingToConnect')}</span></div>{data?.pairingRequests.map((incoming) => <button key={incoming.id} className="nearby-device" aria-label={t('pairing.reviewNamed', { device: incoming.peerName })} disabled={blocked || !available} onClick={() => setRequestId(incoming.id)}><ShieldCheck size={21} /><span><strong>{incoming.peerName}</strong><small>{t('pairing.checkBeforeAdding')}</small></span><ArrowRight size={18} /></button>)}</div>}
+      <div className="section-label"><span>{t('nearby.title')}</span><span className="scanning-label"><span className={`status-dot ${discovery ? 'connected' : ''}`} />{discovery ? t('nearby.looking') : available ? t('nearby.unavailable') : t('pairing.desktopRequired')}</span></div>
+      <div className="nearby-list">{peers.length ? peers.map((peer) => <div key={peer.id} className="nearby-device"><span className="device-icon"><DeviceIcon type={peer.deviceType} platform={peer.platform} /></span><span><strong>{peer.name}</strong><small>{deviceTypeLabel(peer.deviceType, peer.platform)}</small></span><button className="button small primary" aria-label={t('nearby.addNamed', { device: peer.name, type: deviceTypeLabel(peer.deviceType, peer.platform) })} disabled={blocked || !available} onClick={() => void connect(peer.address, peer.name)}>{t('action.add')}</button></div>) : <p>{t('nearby.empty')}</p>}</div>
+      <button className="text-button subtle other-ways" aria-expanded={otherWays} onClick={() => setOtherWays((open) => !open)}>{t('pairing.otherWays')} <ChevronDown size={15} /></button>
+      {otherWays && <form className="address-form" onSubmit={(event) => { event.preventDefault(); void connect(address); }}><label htmlFor="peer-address">{t('pairing.byAddress')}</label><div className="input-with-button"><Globe2 size={18} /><input id="peer-address" placeholder={t('pairing.addressExample')} autoComplete="off" value={address} onChange={(event) => setAddress(event.target.value)} disabled={!available || Boolean(connecting)} /><button type="submit" aria-label={t('pairing.connectAddress')} disabled={!available || blocked || !address.trim()}><ArrowRight size={20} /></button></div><small>{t('pairing.addressHelp')}</small></form>}
     </>}{(problem || error) && <p className="error-text" role="alert">{problem || error}</p>}
   </Modal>;
 }

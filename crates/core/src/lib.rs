@@ -1316,6 +1316,7 @@ impl Engine {
             direction: "send".into(),
             status: "hashing".into(),
             error: None,
+            started_at: now(),
         })?;
         let e = self.clone();
         let path = path.to_path_buf();
@@ -2541,6 +2542,7 @@ impl Engine {
                                         direction: "receive".into(),
                                         status: "receiving".into(),
                                         error: None,
+                                        started_at: now(),
                                     },
                                 )?;
                                 // Queue acceptance before a concurrent revocation
