@@ -38,6 +38,8 @@ enum class Destination(@param:StringRes val label: Int, val icon: ImageVector) {
 }
 
 class NavigationCallbacks(
+    /** Received items in a device's Activity not yet seen. */
+    val unread: (peerId: String) -> Int = { 0 },
     val onAdd: () -> Unit,
     val onRename: () -> Unit,
     val onRunningChange: (Boolean) -> Unit,
@@ -148,7 +150,7 @@ class NavigationCallbacks(
         }
         item { SectionHeading(stringResource(R.string.phone_your_devices)) }
         if (yours.isEmpty()) item { EmptyCard(Icons.Outlined.Devices, stringResource(R.string.devices_empty_title), stringResource(R.string.devices_empty_body)) }
-        items(yours, key = { it.id }) { peer -> DeviceCard(peer, state, motion, peer.id == selectedId, { onSelect(peer.id) }, device) }
+        items(yours, key = { it.id }) { peer -> DeviceCard(peer, state, motion, peer.id == selectedId, navigation.unread(peer.id), { onSelect(peer.id) }, device) }
         if (nearby.isNotEmpty()) {
             item { SectionHeading(stringResource(R.string.nearby_title)) }
             items(nearby, key = { "nearby-${it.id}" }) { peer ->
@@ -171,9 +173,9 @@ class NavigationCallbacks(
 }
 
 /** Name, status and battery, with Send and Clipboard right on the card. */
-@Composable private fun DeviceCard(peer: Peer, state: AppState, motion: Boolean, selected: Boolean, onOpen: () -> Unit, device: DeviceCallbacks) {
+@Composable private fun DeviceCard(peer: Peer, state: AppState, motion: Boolean, selected: Boolean, unread: Int, onOpen: () -> Unit, device: DeviceCallbacks) {
     val online = state.running && peer.online
-    val open = stringResource(R.string.phone_open_device, peer.name)
+    val open = stringResource(R.string.phone_open_device, peer.name) + if (unread > 0) ", " + pluralStringResource(R.plurals.device_unread, unread, unread) else ""
     Surface(onClick = onOpen, shape = RoundedCornerShape(Tokens.Radius.card),
         color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
         modifier = Modifier.semantics { contentDescription = open }) {
@@ -187,6 +189,7 @@ class NavigationCallbacks(
                     Text(peer.status(state.running), color = if (online) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                 }
                 peer.visibleBattery()?.let { BatteryBadge(it, motion) }
+                if (unread > 0) Badge(Modifier.padding(start = 8.dp)) { Text(unread.toString()) }
             }
             if (online) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(onClick = { device.pickFiles(peer.id) }, enabled = !state.sendQueue.active) {

@@ -27,6 +27,9 @@ pub const MAIN: &str = "main";
 const TRAY: &str = "main";
 /// Launched at sign-in: tray only, no window and no webview.
 pub const BACKGROUND_ARG: &str = "--background";
+/// File-manager "Send to": the files follow, and the window asks which device.
+pub const SEND_ARG: &str = "--send";
+const SEND_LIMIT: usize = 32;
 const DROP_LIMIT: usize = 8;
 const DROP_LIFETIME: Duration = Duration::from_secs(120);
 
@@ -153,24 +156,55 @@ pub fn navigation_target(url: &str) -> Option<String> {
     }
 }
 
+/// Regular files named after `--send`, at most 32; anything else is ignored.
+pub fn files_to_send(args: &[String]) -> Vec<PathBuf> {
+    let Some(start) = args.iter().position(|arg| arg == SEND_ARG) else {
+        return vec![];
+    };
+    args[start + 1..]
+        .iter()
+        .map(PathBuf::from)
+        .filter(|path| path.is_file())
+        .take(SEND_LIMIT)
+        .collect()
+}
+
 pub fn handle_args(app: &AppHandle, args: &[String]) {
     let target = args.iter().find_map(|arg| navigation_target(arg));
-    if args.iter().any(|arg| arg == BACKGROUND_ARG) && target.is_none() {
+    let files = files_to_send(args);
+    if args.iter().any(|arg| arg == BACKGROUND_ARG) && target.is_none() && files.is_empty() {
         return;
     }
     show_main(app);
     if let Some(target) = target {
         navigate(app, target);
     }
+    if !files.is_empty() {
+        let count = files.len();
+        if let Some(id) = app.state::<HostState>().remember_drop(files) {
+            emit_when_ready(
+                app,
+                "oneconnect://drop",
+                json!({ "type": "pick", "id": id, "count": count }),
+            );
+        }
+    }
 }
 
 fn navigate(app: &AppHandle, target: String) {
+    emit_when_ready(app, "oneconnect://navigate", json!(target));
+}
+
+/// A newly created webview needs a moment before it listens.
+fn emit_when_ready(app: &AppHandle, event: &'static str, payload: Value) {
     let handle = app.clone();
-    // A newly created webview needs a moment before it listens.
     std::thread::spawn(move || {
-        for _ in 0..20 {
+        for attempt in 0..20 {
             if handle.get_webview_window(MAIN).is_some() {
-                let _ = handle.emit_to(MAIN, "oneconnect://navigate", target.clone());
+                if attempt > 0 {
+                    std::thread::sleep(Duration::from_millis(600));
+                }
+                let _ = handle.emit_to(MAIN, event, payload.clone());
                 return;
             }
             std::thread::sleep(Duration::from_millis(150));
@@ -617,6 +651,25 @@ mod tests {
         assert_eq!(navigation_target("oneconnect://shell/rm"), None);
         assert_eq!(navigation_target("https://activity"), None);
         assert_eq!(navigation_target("oneconnect://activity/extra"), None);
+    }
+
+    #[test]
+    fn send_to_takes_only_existing_files_after_the_flag() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("report.pdf");
+        std::fs::write(&file, b"x").unwrap();
+        let args = |rest: &[&str]| -> Vec<String> {
+            ["oneconnect-desktop"]
+                .iter()
+                .chain(rest)
+                .map(|s| s.to_string())
+                .collect()
+        };
+        let path = file.to_string_lossy().to_string();
+        assert_eq!(files_to_send(&args(&[SEND_ARG, &path])), vec![file.clone()]);
+        let folder = dir.path().to_string_lossy().to_string();
+        assert!(files_to_send(&args(&[SEND_ARG, &folder, "missing.txt"])).is_empty());
+        assert!(files_to_send(&args(&[&path])).is_empty());
     }
 
     #[test]

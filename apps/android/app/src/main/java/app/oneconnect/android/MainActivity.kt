@@ -66,6 +66,11 @@ class MainActivity : ComponentActivity() {
         }
     }
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    private var localNetworkAllowed by mutableStateOf(true)
+    private val localNetworkPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        localNetworkAllowed = granted
+        if (granted) startConnections()
+    }
     private val filePicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { files ->
         val peer = fileRecipient
         if (files.isNotEmpty() && peer != null) ConnectionRepository.enqueueFiles(this, peer, files)
@@ -146,6 +151,8 @@ class MainActivity : ComponentActivity() {
                     onOpenLink = { message -> if (isLink(message.text)) startSafely { Intent(Intent.ACTION_VIEW, Uri.parse(message.text.trim())).addCategory(Intent.CATEGORY_BROWSABLE) } },
                     savedToDownloads = { transfer -> ReceivedFiles.savedUri(this, transfer.id) != null },
                     keepPrivate = keepPrivate,
+                    localNetwork = if (LocalNetworkAccess.required(this)) localNetworkAllowed else null,
+                    onFixLocalNetwork = { startSafely { LocalNetworkAccess.settingsIntent(this).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) } },
                     onKeepPrivate = { keepPrivate = it; ReceivedFiles.setKeepPrivate(this, it) },
                     initialDevice = openDevice,
                     openAddDevice = openAddDevice,
@@ -174,12 +181,17 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
-        if (!ConnectionRepository.state.value.running) startConnections()
+        // Android 17: ask for local network access before the first connection.
+        localNetworkAllowed = LocalNetworkAccess.granted(this)
+        if (!localNetworkAllowed) localNetworkPermission.launch(LocalNetworkAccess.PERMISSION)
+        else if (!ConnectionRepository.state.value.running) startConnections()
     }
 
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener { if (hasWindowFocus()) shareClipboard() }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        // Back from system settings: pick up a changed answer.
+        if (hasFocus && !localNetworkAllowed && LocalNetworkAccess.granted(this)) { localNetworkAllowed = true; startConnections() }
         if (hasFocus) shareClipboard()
     }
     override fun onDestroy() {

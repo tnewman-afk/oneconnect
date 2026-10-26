@@ -88,7 +88,8 @@ export async function setHostSettings(change: Partial<HostSettings>): Promise<Ho
   if (!nativeAvailable) throw desktopOnly();
   return invoke<HostSettings>('set_host_settings', { change });
 }
-export interface DropEvent { type: 'over' | 'leave' | 'drop'; id?: string; count?: number; x?: number; y?: number }
+/** `pick`: files from a file manager's Send to, waiting for a device to be chosen. */
+export interface DropEvent { type: 'over' | 'leave' | 'drop' | 'pick'; id?: string; count?: number; x?: number; y?: number }
 /** Files dragged over or dropped on the window, from the native drop handler. */
 export function onDrop(handler: (event: DropEvent) => void): () => void {
   if (!nativeAvailable) return () => {};

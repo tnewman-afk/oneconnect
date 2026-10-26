@@ -259,6 +259,19 @@ describe('device-first desktop shell', () => {
     expect(service.sendDropped).toHaveBeenCalledWith('drop-1', 'phone');
     expect(screen.queryByText('Drop to send to Pixel 9')).not.toBeInTheDocument();
   });
+  it('asks which device gets files from a file manager’s Send to', async () => {
+    const user = userEvent.setup();
+    let dropped!: (event: DropEvent) => void;
+    vi.mocked(service.onDrop).mockImplementation((handler) => { dropped = handler; return () => {}; });
+    vi.mocked(service.sendDropped).mockResolvedValue({ revision: 1, picking: false, batch: null });
+    start({ ...data, peers: [phone] });
+    render(<App />);
+    await screen.findByRole('heading', { level: 1, name: 'Pixel 9' });
+    await act(async () => { dropped({ type: 'pick', id: 'send-to-1', count: 2 }); });
+    const dialog = screen.getByRole('dialog', { name: 'Send 2 files to…' });
+    await user.click(within(dialog).getByRole('button', { name: /Pixel 9/ }));
+    expect(service.sendDropped).toHaveBeenCalledWith('send-to-1', 'phone');
+  });
   it('uses one pane in a narrow window, with Back to the device list', async () => {
     const user = userEvent.setup();
     const original = window.matchMedia;

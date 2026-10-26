@@ -515,4 +515,17 @@
     <string name="grant_files_auto" formatted="false">Accept automatically</string>
     <string name="grant_files_ask" formatted="false">Ask each time</string>
     <string name="grant_files_block" formatted="false">Don’t allow</string>
+    <string name="phone_local_network" formatted="false">Nearby devices</string>
+    <string name="phone_local_network_allowed" formatted="false">Allowed. OneConnect can find and reach devices on your network.</string>
+    <string name="phone_local_network_denied" formatted="false">Not allowed. OneConnect can’t find or reach devices on your network until you allow it.</string>
+    <string name="action_fix" formatted="false">Fix</string>
+    <string name="phone_battery_optimised" formatted="false">Battery optimisation</string>
+    <string name="phone_battery_optimised_on" formatted="false">Android may pause OneConnect while the phone is idle, so devices go offline. Allow it to run in the background.</string>
+    <string name="phone_battery_optimised_off" formatted="false">OneConnect may keep connections while the phone is idle.</string>
+    <string name="phone_service_paused" formatted="false">Connections are paused. Resume them to reach your devices.</string>
+    <plurals name="pick_title">
+        <item quantity="one">Send %1$d file to…</item>
+        <item quantity="other">Send %1$d files to…</item>
+    </plurals>
+    <string name="pick_none" formatted="false">None of your devices is connected. Open OneConnect on the device you want, then try again.</string>
 </resources>

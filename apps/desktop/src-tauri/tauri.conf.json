@@ -58,7 +58,10 @@
         "depends": [
           "libwebkit2gtk-4.1-0",
           "libgtk-3-0"
-        ]
+        ],
+        "files": {
+          "/usr/share/kio/servicemenus/oneconnect-send.desktop": "linux/oneconnect-send.desktop"
+        }
       }
     }
   },

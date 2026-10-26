@@ -486,6 +486,16 @@ export interface StringParams {
   "grant.filesAuto": undefined;
   "grant.filesAsk": undefined;
   "grant.filesBlock": undefined;
+  "phone.localNetwork": undefined;
+  "phone.localNetworkAllowed": undefined;
+  "phone.localNetworkDenied": undefined;
+  "action.fix": undefined;
+  "phone.batteryOptimised": undefined;
+  "phone.batteryOptimisedOn": undefined;
+  "phone.batteryOptimisedOff": undefined;
+  "phone.servicePaused": undefined;
+  "pick.title": { "count": number };
+  "pick.none": undefined;
 }
 export type StringKey = keyof StringParams;
 export const messages: Record<StringKey, readonly MessagePart[]> = {
@@ -2662,5 +2672,56 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "grant.filesBlock": [
     "Don’t allow"
+  ],
+  "phone.localNetwork": [
+    "Nearby devices"
+  ],
+  "phone.localNetworkAllowed": [
+    "Allowed. OneConnect can find and reach devices on your network."
+  ],
+  "phone.localNetworkDenied": [
+    "Not allowed. OneConnect can’t find or reach devices on your network until you allow it."
+  ],
+  "action.fix": [
+    "Fix"
+  ],
+  "phone.batteryOptimised": [
+    "Battery optimisation"
+  ],
+  "phone.batteryOptimisedOn": [
+    "Android may pause OneConnect while the phone is idle, so devices go offline. Allow it to run in the background."
+  ],
+  "phone.batteryOptimisedOff": [
+    "OneConnect may keep connections while the phone is idle."
+  ],
+  "phone.servicePaused": [
+    "Connections are paused. Resume them to reach your devices."
+  ],
+  "pick.title": [
+    {
+      "type": "plural",
+      "name": "count",
+      "branches": {
+        "one": [
+          "Send ",
+          {
+            "type": "count",
+            "name": "count"
+          },
+          " file to…"
+        ],
+        "other": [
+          "Send ",
+          {
+            "type": "count",
+            "name": "count"
+          },
+          " files to…"
+        ]
+      }
+    }
+  ],
+  "pick.none": [
+    "None of your devices is connected. Open OneConnect on the device you want, then try again."
   ]
 };

@@ -70,6 +70,9 @@ import kotlinx.coroutines.withContext
     keepPrivate: Boolean = false,
     onKeepPrivate: (Boolean) -> Unit = {},
     initialDevice: String? = null,
+    /** Null when Android doesn't ask for local network access. */
+    localNetwork: Boolean? = null,
+    onFixLocalNetwork: () -> Unit = {},
     openAddDevice: Boolean = false,
 ) {
     var destination by rememberSaveable { mutableStateOf(Destination.DEVICES) }
@@ -84,6 +87,16 @@ import kotlinx.coroutines.withContext
     val snackbar = remember { SnackbarHostState() }
     val snapshot = state.snapshot
     val context = LocalContext.current
+    // When each device's Activity was last on screen, kept on this phone only.
+    val viewedPrefs = remember { context.getSharedPreferences("activity_viewed", android.content.Context.MODE_PRIVATE) }
+    var viewed by remember { mutableStateOf(viewedPrefs.all.mapNotNull { (key, value) -> (value as? Long)?.let { key to it } }.toMap()) }
+    val unreadCount = { id: String -> snapshot.activity(id).count { it.incoming && it.at > (viewed[id] ?: 0) && it.at < Long.MAX_VALUE / 2 } }
+    val openId = selectedId.takeIf { destination == Destination.DEVICES }
+    LaunchedEffect(openId, snapshot.messages.size, snapshot.transfers.size) {
+        val id = openId ?: return@LaunchedEffect
+        val latest = snapshot.activity(id).filter { it.at < Long.MAX_VALUE / 2 }.maxOfOrNull { it.at } ?: return@LaunchedEffect
+        if (latest > (viewed[id] ?: 0)) { viewed = viewed + (id to latest); viewedPrefs.edit().putLong(id, latest).apply() }
+    }
     LaunchedEffect(state.running) { if (!state.running) { scanCode = false; addDevice = false } }
     LaunchedEffect(state.error, state.notice) {
         (state.error ?: state.notice)?.let { snackbar.showSnackbar(it); onClearMessage() }
@@ -120,10 +133,10 @@ import kotlinx.coroutines.withContext
         state = state, motion = motion, snackbar = snackbar,
         destination = destination, onDestination = { destination = it },
         selectedId = selectedId, onSelect = { selectedId = it },
-        navigation = NavigationCallbacks(onAdd = { addDevice = true }, onRename = { rename = true }, onRunningChange = onRunningChange, onSelectPairingRequest = onSelectPairingRequest),
+        navigation = NavigationCallbacks(unread = { id -> unreadCount(id) }, onAdd = { addDevice = true }, onRename = { rename = true }, onRunningChange = onRunningChange, onSelectPairingRequest = onSelectPairingRequest),
         device = device,
     ) {
-        SettingsPage(snapshot, state.running, theme, motion, { rename = true }, onRunningChange, onNotifications, onThemeChange, onMotionChange, notificationOptions, onNotificationOptions, onCopy, keepPrivate, onKeepPrivate, onCommand)
+        SettingsPage(snapshot, state.running, theme, motion, { rename = true }, onRunningChange, onNotifications, onThemeChange, onMotionChange, notificationOptions, onNotificationOptions, onCopy, keepPrivate, onKeepPrivate, onCommand, localNetwork, onFixLocalNetwork) { selectedId = it; destination = Destination.DEVICES }
     }
 
     if (addDevice) AddDeviceSheet(state, onDismiss = { addDevice = false }, onScan = { addDevice = false; scanCode = true }) { address ->
@@ -271,7 +284,8 @@ private fun android.content.Context.toast(text: String) = android.widget.Toast.m
     }
 }
 
-@Composable private fun SettingsPage(snapshot: Snapshot, running: Boolean, theme: ThemeChoice, motion: Boolean, onRename: () -> Unit, onRunningChange: (Boolean) -> Unit, onNotifications: () -> Unit, onThemeChange: (ThemeChoice) -> Unit, onMotionChange: (Boolean) -> Unit, options: NotificationOptions, onOptions: (NotificationOptions) -> Unit, onCopy: (String) -> Unit, keepPrivate: Boolean, onKeepPrivate: (Boolean) -> Unit, onCommand: (String, List<Pair<String, String>>) -> Unit) {
+@Composable private fun SettingsPage(snapshot: Snapshot, running: Boolean, theme: ThemeChoice, motion: Boolean, onRename: () -> Unit, onRunningChange: (Boolean) -> Unit, onNotifications: () -> Unit, onThemeChange: (ThemeChoice) -> Unit, onMotionChange: (Boolean) -> Unit, options: NotificationOptions, onOptions: (NotificationOptions) -> Unit, onCopy: (String) -> Unit, keepPrivate: Boolean, onKeepPrivate: (Boolean) -> Unit, onCommand: (String, List<Pair<String, String>>) -> Unit,
+    localNetwork: Boolean?, onFixLocalNetwork: () -> Unit, onOpenDevice: (String) -> Unit) {
     // Read again when the network changes, not on a timer.
     val context = LocalContext.current
     var networkChanges by remember { mutableIntStateOf(0) }
@@ -309,6 +323,18 @@ private fun android.content.Context.toast(text: String) = android.widget.Toast.m
                     val local = snapshot.localBattery?.takeIf { running && it.level in 0..100 }
                     if (local != null) BatteryBadge(RemoteBattery(local.level, local.charging), motion)
                     else Text("Unavailable", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        if (localNetwork != null) item {
+            Surface(shape = RoundedCornerShape(Tokens.Radius.card), color = MaterialTheme.colorScheme.surface) {
+                Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.phone_local_network), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(if (localNetwork) R.string.phone_local_network_allowed else R.string.phone_local_network_denied), style = MaterialTheme.typography.bodyMedium,
+                            color = if (localNetwork) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
+                    }
+                    if (!localNetwork) Button(onClick = onFixLocalNetwork) { Text(stringResource(R.string.action_fix)) }
                 }
             }
         }
@@ -364,14 +390,13 @@ private fun android.content.Context.toast(text: String) = android.widget.Toast.m
                 }
             }
         }
-        item { Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Text("Privacy", style = MaterialTheme.typography.titleMedium)
-                Text("Adding a device needs the same code on both screens. Connections are encrypted and go directly between your devices.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                Text("Clipboard is shared when you tap Send clipboard. Android keeps background clipboard access private.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                Text("Away from home? Enter the other device's address on your own private network, such as Tailscale.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-            }
-        } }
+        item { Text(stringResource(R.string.settings_privacy), style = MaterialTheme.typography.titleLarge) }
+        item { Text(stringResource(R.string.settings_privacy_help), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        val paired = snapshot.peers.filter { it.paired }
+        if (paired.isEmpty()) item { Text(stringResource(R.string.settings_privacy_empty), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        items(paired, key = { "access-${it.id}" }) { peer -> AccessRow(peer) { onOpenDevice(peer.id) } }
+        item { Text(stringResource(R.string.help_connection_help), style = MaterialTheme.typography.titleLarge) }
+        item { ConnectionChecks(snapshot, running, addresses, localNetwork, onFixLocalNetwork) }
         item { Text("OneConnect 0.1.0 · Early access", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 14.dp)) }
     }
 }
@@ -441,3 +466,49 @@ private fun android.content.Context.toast(text: String) = android.widget.Toast.m
     }
 }
 
+
+private val ACCESS = mapOf("files" to R.string.access_files, "text" to R.string.access_text, "battery" to R.string.access_battery, "clipboard" to R.string.access_clipboard, "media" to R.string.access_media, "library" to R.string.access_library)
+
+/** One line per device: what it can do on this phone. */
+@Composable private fun AccessRow(peer: Peer, onOpen: () -> Unit) {
+    val allowed = FEATURES.filter { peer.permissions.allows(it) }.map { stringResource(ACCESS.getValue(it)) }
+    Surface(onClick = onOpen, shape = RoundedCornerShape(Tokens.Radius.card), color = MaterialTheme.colorScheme.surface) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(deviceIcon(peer), null, tint = MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(peer.name, style = MaterialTheme.typography.titleMedium)
+                Text(if (allowed.isEmpty()) stringResource(R.string.access_nothing, peer.name) else stringResource(R.string.access_summary, peer.name, allowed.joinToString(", ")),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** Real checks with a plain explanation and, where Android allows, a fix. */
+@Composable private fun ConnectionChecks(snapshot: Snapshot, running: Boolean, addresses: List<String>, localNetwork: Boolean?, onFixLocalNetwork: () -> Unit) {
+    val context = LocalContext.current
+    val unrestricted = remember { context.getSystemService(android.os.PowerManager::class.java)?.isIgnoringBatteryOptimizations(context.packageName) == true }
+    @Composable fun Check(ok: Boolean, title: String, detail: String, fix: (() -> Unit)? = null) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.Top) {
+            Icon(if (ok) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline, null, tint = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (fix != null) TextButton(onClick = fix) { Text(stringResource(R.string.action_fix)) }
+        }
+    }
+    Surface(shape = RoundedCornerShape(Tokens.Radius.card), color = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Check(running, stringResource(R.string.checks_service), stringResource(if (running) R.string.checks_service_ok else R.string.phone_service_paused))
+            Check(addresses.isNotEmpty(), stringResource(R.string.checks_network),
+                if (addresses.isNotEmpty()) stringResource(R.string.checks_network_ok, addresses.joinToString(", ")) else stringResource(R.string.checks_network_problem))
+            Check(snapshot.discoveryRunning, stringResource(R.string.checks_discovery), stringResource(if (snapshot.discoveryRunning) R.string.checks_discovery_ok else R.string.checks_discovery_problem))
+            if (localNetwork != null) Check(localNetwork, stringResource(R.string.phone_local_network),
+                stringResource(if (localNetwork) R.string.phone_local_network_allowed else R.string.phone_local_network_denied), onFixLocalNetwork.takeIf { !localNetwork })
+            Check(unrestricted, stringResource(R.string.phone_battery_optimised), stringResource(if (unrestricted) R.string.phone_battery_optimised_off else R.string.phone_battery_optimised_on),
+                if (unrestricted) null else ({ runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } }))
+        }
+    }
+}

@@ -483,5 +483,15 @@
   "delivery.expired": "Not sent: {device} didn’t connect within 7 days",
   "grant.filesAuto": "Accept automatically",
   "grant.filesAsk": "Ask each time",
-  "grant.filesBlock": "Don’t allow"
+  "grant.filesBlock": "Don’t allow",
+  "phone.localNetwork": "Nearby devices",
+  "phone.localNetworkAllowed": "Allowed. OneConnect can find and reach devices on your network.",
+  "phone.localNetworkDenied": "Not allowed. OneConnect can’t find or reach devices on your network until you allow it.",
+  "action.fix": "Fix",
+  "phone.batteryOptimised": "Battery optimisation",
+  "phone.batteryOptimisedOn": "Android may pause OneConnect while the phone is idle, so devices go offline. Allow it to run in the background.",
+  "phone.batteryOptimisedOff": "OneConnect may keep connections while the phone is idle.",
+  "phone.servicePaused": "Connections are paused. Resume them to reach your devices.",
+  "pick.title": "{count, plural, one {Send # file to…} other {Send # files to…}}",
+  "pick.none": "None of your devices is connected. Open OneConnect on the device you want, then try again."
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, ClipboardPaste, FileUp, HelpCircle, History, Keyboard, LoaderCircle, Monitor, Moon, Plus, Radio, Settings2, ShieldCheck, Sun, Upload, X } from 'lucide-react';
-import { DeviceIcon, EmptyState } from './components';
+import { DeviceIcon, EmptyState, Modal } from './components';
 import Sidebar from './Sidebar';
 import type { View } from './Sidebar';
 import DevicePage from './DevicePage';
@@ -14,7 +14,7 @@ import { ActivityList } from './Activity';
 import type { ActivityHandlers } from './Activity';
 import BatchPanel from './BatchPanel';
 import PairingDialog from './PairingDialog';
-import { activityOf, canSend, friendlyError, readableBytes, shareableText } from './model';
+import { activityOf, canSend, deviceStatus, friendlyError, readableBytes, shareableText } from './model';
 import type { FileBatch, Message, Peer, Snapshot, Transfer } from './model';
 import * as service from './service';
 import { actionKey, useService } from './use-service';
@@ -56,6 +56,7 @@ export default function App() {
   const [host, setHost] = useState<Partial<HostSettings>>({});
   const [hostError, setHostError] = useState('');
   const [drop, setDrop] = useState<{ peerId?: string } | null>(null);
+  const [pick, setPick] = useState<{ id: string; count: number } | null>(null);
   const announcement = useAnnouncements(data);
   const peers = useMemo(() => data?.peers.filter((peer) => peer.paired) ?? [], [data]);
   const deviceView = view.kind === 'device' ? view : undefined;
@@ -155,6 +156,7 @@ export default function App() {
   useEffect(() => service.onDrop((event) => {
     const under = event.x !== undefined && event.y !== undefined ? document.elementFromPoint(event.x, event.y)?.closest<HTMLElement>('[data-peer-id]')?.dataset.peerId : undefined;
     const target = peers.find((peer) => peer.id === (under ?? viewingId));
+    if (event.type === 'pick') { if (event.id) setPick({ id: event.id, count: event.count ?? 1 }); return; }
     if (event.type === 'leave') { setDrop(null); return; }
     if (event.type === 'over') { setDrop({ peerId: target?.id }); return; }
     setDrop(null);
@@ -221,6 +223,7 @@ export default function App() {
     </main>}
     {drop && <div className="drop-overlay" aria-hidden="true"><Upload size={32} /><strong>{dropTarget ? t('drop.to', { device: nameOf(dropTarget) }) : t('drop.chooseDevice')}</strong></div>}
     {dialog === 'pairing' && <PairingDialog data={data} available={available} error={errorFor(PAIRING)} initialRequestId={pairingId} connectTo={pairingPeer} run={(action, key = PAIRING) => run(action, key)} onClose={() => { clearError(PAIRING); setDialog(undefined); }} />}
+    {pick && <Modal title={t('pick.title', { count: pick.count })} onClose={() => setPick(null)}><div className="nearby-list">{peers.some((peer) => canSend(available, peer)) ? peers.filter((peer) => canSend(available, peer)).map((peer) => <button key={peer.id} className="nearby-device" onClick={() => { const chosen = pick; setPick(null); service.sendDropped(chosen.id, peer.id).then(() => { void fileQueue.refresh(); setView({ kind: 'device', id: peer.id }); }).catch((failure) => setToast(friendlyError(failure))); }}><span className="device-icon"><DeviceIcon type={peer.deviceType} platform={peer.platform} /></span><span><strong>{nameOf(peer)}</strong><small>{deviceStatus(available, peer)}</small></span><ArrowRight size={18} /></button>) : <p>{t('pick.none')}</p>}</div></Modal>}
     {dialog === 'palette' && <CommandPalette commands={commands} onClose={() => setDialog(undefined)} />}
     {dialog === 'help' && <ConnectionHelp available={available} data={data} onClose={() => setDialog(undefined)} />}
     {dialog === 'shortcuts' && <Shortcuts onClose={() => setDialog(undefined)} />}
