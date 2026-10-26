@@ -26,6 +26,7 @@ pub fn text(key: &str, args: &[(&str, &str)]) -> String {
         "tray.noDevices" => &[Part::Text("No devices yet")],
         "notify.offer" => &[Part::Arg("device"), Part::Text(" wants to send "), Part::Arg("file")],
         "notify.offerBody" => &[Part::Text("Open OneConnect to accept or decline.")],
+        "notify.clipboardSent" => &[Part::Text("Clipboard sent to "), Part::Arg("device")],
         _ => return key.to_owned(),
     };
     parts

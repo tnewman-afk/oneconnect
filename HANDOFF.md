@@ -15,7 +15,7 @@ For the next agent picking up this work. Read this first, then `plan.md` → "Ph
 - [x] Android: "Show my code" (`ShowCodeDialog.kt`; bridge `createInvitation`/`revokeInvitation` return only drawing modules and an ID). The scanning device still goes through the code check; the plan's one-tap "Add Pixel 9?" after a QR scan is not built on either platform.
 - [x] Android 17 local-network permission flow (`LocalNetworkAccess.kt`; only active once target SDK is 37).
 - [x] Desktop: file-manager "Send to": `oneconnect-desktop --send <files>` (Windows SendTo shortcut from `windows/hooks.nsh`, Dolphin service menu in `src-tauri/linux/`), then a device picker. Nautilus/Nemo/Thunar actions not added.
-- [ ] Desktop: global shortcut (off by default) and opening the right screen from a notification click.
+- [x] Desktop: opt-in global shortcut Ctrl+Alt+V sends the clipboard (Settings › Shortcuts). [ ] Opening the right screen from a notification click is NOT done: tauri-plugin-notification has no click/action callbacks on desktop; would need a WinRT toast activator (Windows) and a D-Bus ActionInvoked listener (Linux).
 - [ ] Engine: send later for files (today only text/links/clipboard queue for offline devices; see `crates/core/src/offers.rs`).
 - [ ] Update `plan.md` Phase 2 progress and `docs/FEATURES.md` from verified results only.
 

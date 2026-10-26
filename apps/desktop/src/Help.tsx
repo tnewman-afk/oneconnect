@@ -48,7 +48,7 @@ export function ConnectionHelp({ available, data, onClose }: { available: boolea
   </Modal>;
 }
 
-export const SHORTCUTS: Array<[string, PlainKey]> = [['Ctrl K', 'shortcut.palette'], ['Ctrl N', 'shortcut.add'], ['Ctrl O', 'shortcut.sendFiles'], ['Ctrl Shift V', 'shortcut.sendClipboard'], ['Ctrl 1…9', 'shortcut.switch'], ['Ctrl ,', 'shortcut.settings'], ['Ctrl + / − / 0', 'shortcut.zoom'], ['F1', 'shortcut.help'], ['Esc', 'shortcut.close']];
+export const SHORTCUTS: Array<[string, PlainKey]> = [['Ctrl K', 'shortcut.palette'], ['Ctrl N', 'shortcut.add'], ['Ctrl O', 'shortcut.sendFiles'], ['Ctrl Shift V', 'shortcut.sendClipboard'], ['Ctrl Alt V', 'shortcut.globalClipboard'], ['Ctrl 1…9', 'shortcut.switch'], ['Ctrl ,', 'shortcut.settings'], ['Ctrl + / − / 0', 'shortcut.zoom'], ['F1', 'shortcut.help'], ['Esc', 'shortcut.close']];
 export function Shortcuts({ onClose }: { onClose: () => void }) {
   return <Modal title={t('help.shortcuts')} onClose={onClose}><dl className="shortcut-list">{SHORTCUTS.map(([keys, label]) => <div key={keys}><dt><kbd>{keys}</kbd></dt><dd>{t(label)}</dd></div>)}</dl></Modal>;
 }

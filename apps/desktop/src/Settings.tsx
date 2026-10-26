@@ -12,7 +12,7 @@ import { t } from './i18n';
 import type { PlainKey } from './i18n';
 
 type Service = Pick<ServiceState, 'run' | 'pending' | 'errorFor' | 'clearError'>;
-export interface HostSettings { autostart?: boolean; notifications?: boolean }
+export interface HostSettings { autostart?: boolean; notifications?: boolean; globalShortcut?: boolean }
 interface Props {
   data?: Snapshot;
   available: boolean;
@@ -101,6 +101,10 @@ export default function Settings({ data, available, service, preferences, onPref
         const allowed = FEATURES.filter((feature) => peer.permissions?.[PERMISSION_FIELD[feature]]);
         return <li key={peer.id}><button className="access-row" onClick={() => onOpenDevice(peer)}><span className="device-icon"><DeviceIcon type={peer.deviceType} platform={peer.platform} size={18} /></span><span><strong>{peer.name}</strong><small>{allowed.length ? t('access.summary', { device: peer.name, list: allowed.map((feature) => t(ACCESS[feature])).join(', ') }) : t('access.nothing', { device: peer.name })}</small></span><ChevronRight size={16} aria-hidden="true" /></button></li>;
       })}</ul> : <p className="small-muted">{t('settings.privacyEmpty')}</p>}
+    </section>
+
+    <section className="settings-section" aria-labelledby="settings-shortcuts"><h2 id="settings-shortcuts">{t('settings.shortcuts')}</h2>
+      <HostSwitch label={t('settings.globalShortcut')} description={t('settings.globalShortcutHelp')} checked={host.globalShortcut} disabled={false} onChange={(globalShortcut) => onHost({ globalShortcut })} />
     </section>
 
     <section className="settings-section" aria-labelledby="settings-help"><h2 id="settings-help">{t('nav.help')}</h2>

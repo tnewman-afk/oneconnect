@@ -37,12 +37,62 @@ const DROP_LIFETIME: Duration = Duration::from_secs(120);
 #[serde(rename_all = "camelCase", default)]
 pub struct Preferences {
     pub notifications: bool,
+    /// Ctrl+Alt+V from any app sends the clipboard. Off by default: it takes
+    /// a key combination away from every other app.
+    pub global_shortcut: bool,
 }
 impl Default for Preferences {
     fn default() -> Self {
         Self {
             notifications: true,
+            global_shortcut: false,
         }
+    }
+}
+
+pub const SEND_CLIPBOARD_SHORTCUT: &str = "CommandOrControl+Alt+V";
+
+/// Register or release the global Send clipboard shortcut.
+pub fn apply_global_shortcut(app: &AppHandle, enabled: bool) -> Result<(), String> {
+    use tauri_plugin_global_shortcut::GlobalShortcutExt;
+    let shortcuts = app.global_shortcut();
+    let registered = shortcuts.is_registered(SEND_CLIPBOARD_SHORTCUT);
+    if enabled && !registered {
+        shortcuts
+            .on_shortcut(SEND_CLIPBOARD_SHORTCUT, |app, _, event| {
+                if event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed {
+                    let app = app.clone();
+                    std::thread::spawn(move || send_clipboard_shortcut(&app));
+                }
+            })
+            .map_err(|_| "Another app already uses Ctrl+Alt+V.".to_owned())?;
+    } else if !enabled && registered {
+        let _ = shortcuts.unregister(SEND_CLIPBOARD_SHORTCUT);
+    }
+    Ok(())
+}
+
+/// With one connected device, send to it; otherwise open the window to choose.
+fn send_clipboard_shortcut(app: &AppHandle) {
+    let online: Vec<Peer> = app
+        .state::<HostState>()
+        .snapshot()
+        .map(|s| {
+            s.peers
+                .into_iter()
+                .filter(|p| p.paired && p.online)
+                .collect()
+        })
+        .unwrap_or_default();
+    match online.as_slice() {
+        [peer] => {
+            let title = match crate::send_clipboard_now(app, &peer.id) {
+                Ok(()) => text("notify.clipboardSent", &[("device", &peer.name)]),
+                Err(error) => error,
+            };
+            let _ = app.notification().builder().title(title).show();
+        }
+        _ => show_main(app),
     }
 }
 

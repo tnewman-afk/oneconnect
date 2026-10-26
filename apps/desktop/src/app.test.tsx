@@ -29,7 +29,7 @@ beforeEach(() => {
   vi.mocked(service.batchSnapshot).mockResolvedValue({ revision: 0, picking: false, batch: null });
   vi.mocked(service.readClipboard).mockResolvedValue('Only after I ask');
   vi.mocked(service.connectionAddresses).mockResolvedValue(['192.168.1.10']);
-  vi.mocked(service.hostSettings).mockResolvedValue({ autostart: true, notifications: true });
+  vi.mocked(service.hostSettings).mockResolvedValue({ autostart: true, notifications: true, globalShortcut: false });
   vi.mocked(service.networkReport).mockResolvedValue({ networkProfile: 'private', firewallRule: true, tailscale: false });
   vi.mocked(service.onDrop).mockReturnValue(() => {});
   vi.mocked(service.onNavigate).mockReturnValue(() => {});
@@ -222,7 +222,7 @@ describe('device-first desktop shell', () => {
   });
   it('turns start at sign-in off through the host', async () => {
     const user = userEvent.setup();
-    vi.mocked(service.setHostSettings).mockResolvedValue({ autostart: false, notifications: true });
+    vi.mocked(service.setHostSettings).mockResolvedValue({ autostart: false, notifications: true, globalShortcut: false });
     render(<App />);
     await user.click(await screen.findByRole('button', { name: 'Settings' }));
     const toggle = await screen.findByRole('switch', { name: 'Start OneConnect when I sign in' });

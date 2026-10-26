@@ -497,6 +497,11 @@ export interface StringParams {
   "pick.title": { "count": number };
   "pick.none": undefined;
   "phone.showCodeHelp": undefined;
+  "notify.clipboardSent": { "device": string | number };
+  "settings.shortcuts": undefined;
+  "settings.globalShortcut": undefined;
+  "settings.globalShortcutHelp": undefined;
+  "shortcut.globalClipboard": undefined;
 }
 export type StringKey = keyof StringParams;
 export const messages: Record<StringKey, readonly MessagePart[]> = {
@@ -2727,5 +2732,24 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "phone.showCodeHelp": [
     "On your other device, choose Add device › Scan code and point it here. Works once. Refreshes automatically."
+  ],
+  "notify.clipboardSent": [
+    "Clipboard sent to ",
+    {
+      "type": "arg",
+      "name": "device"
+    }
+  ],
+  "settings.shortcuts": [
+    "Shortcuts"
+  ],
+  "settings.globalShortcut": [
+    "Send clipboard with Ctrl+Alt+V from any app"
+  ],
+  "settings.globalShortcutHelp": [
+    "Sends to your connected device. With several connected, it opens OneConnect so you can choose."
+  ],
+  "shortcut.globalClipboard": [
+    "Send clipboard from any app (when turned on in Settings)"
   ]
 };

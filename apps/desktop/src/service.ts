@@ -79,7 +79,7 @@ export async function openLink(messageId: string): Promise<void> {
   if (!nativeAvailable) throw desktopOnly();
   return invoke<void>('open_link', { messageId });
 }
-export interface HostSettings { autostart: boolean; notifications: boolean }
+export interface HostSettings { autostart: boolean; notifications: boolean; globalShortcut: boolean }
 export async function hostSettings(): Promise<HostSettings> {
   if (!nativeAvailable) throw desktopOnly();
   return invoke<HostSettings>('host_settings');

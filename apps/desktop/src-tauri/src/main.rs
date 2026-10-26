@@ -575,25 +575,31 @@ async fn network_report() -> Result<host::NetworkReport, String> {
 }
 
 #[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 struct HostSettings {
     autostart: bool,
     notifications: bool,
+    global_shortcut: bool,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 struct HostSettingsChange {
     autostart: Option<bool>,
     notifications: Option<bool>,
+    global_shortcut: Option<bool>,
 }
 fn host_settings_now(app: &tauri::AppHandle) -> HostSettings {
+    let preferences = app
+        .state::<host::HostState>()
+        .preferences
+        .lock()
+        .map(|p| p.clone())
+        .unwrap_or_default();
     HostSettings {
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
-        notifications: app
-            .state::<host::HostState>()
-            .preferences
-            .lock()
-            .map(|p| p.notifications)
-            .unwrap_or(true),
+        notifications: preferences.notifications,
+        global_shortcut: preferences.global_shortcut,
     }
 }
 
@@ -616,10 +622,18 @@ fn set_host_settings(
         };
         result.map_err(|_| "Couldn’t change start at sign-in.".to_owned())?;
     }
-    if let Some(notifications) = change.notifications {
+    if let Some(enabled) = change.global_shortcut {
+        host::apply_global_shortcut(&app, enabled)?;
+    }
+    if change.notifications.is_some() || change.global_shortcut.is_some() {
         let state = app.state::<host::HostState>();
         if let Ok(mut preferences) = state.preferences.lock() {
-            preferences.notifications = notifications;
+            if let Some(notifications) = change.notifications {
+                preferences.notifications = notifications;
+            }
+            if let Some(enabled) = change.global_shortcut {
+                preferences.global_shortcut = enabled;
+            }
         }
         state.save();
     }
@@ -836,6 +850,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
@@ -916,6 +931,15 @@ fn main() {
                 let _ = app.autolaunch().enable();
             }
             let handle = app.handle().clone();
+            let shortcut = handle
+                .state::<host::HostState>()
+                .preferences
+                .lock()
+                .map(|p| p.global_shortcut)
+                .unwrap_or(false);
+            if shortcut {
+                let _ = host::apply_global_shortcut(&handle, true);
+            }
             if let Err(error) = host::create_tray(&handle) {
                 // Without a tray (some GNOME sessions), the window stays the way back in.
                 eprintln!("OneConnect tray unavailable: {error}");

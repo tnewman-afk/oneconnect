@@ -494,5 +494,10 @@
   "phone.servicePaused": "Connections are paused. Resume them to reach your devices.",
   "pick.title": "{count, plural, one {Send # file to…} other {Send # files to…}}",
   "pick.none": "None of your devices is connected. Open OneConnect on the device you want, then try again.",
-  "phone.showCodeHelp": "On your other device, choose Add device › Scan code and point it here. Works once. Refreshes automatically."
+  "phone.showCodeHelp": "On your other device, choose Add device › Scan code and point it here. Works once. Refreshes automatically.",
+  "notify.clipboardSent": "Clipboard sent to {device}",
+  "settings.shortcuts": "Shortcuts",
+  "settings.globalShortcut": "Send clipboard with Ctrl+Alt+V from any app",
+  "settings.globalShortcutHelp": "Sends to your connected device. With several connected, it opens OneConnect so you can choose.",
+  "shortcut.globalClipboard": "Send clipboard from any app (when turned on in Settings)"
 }

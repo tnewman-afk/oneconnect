@@ -529,4 +529,9 @@
     </plurals>
     <string name="pick_none" formatted="false">None of your devices is connected. Open OneConnect on the device you want, then try again.</string>
     <string name="phone_show_code_help" formatted="false">On your other device, choose Add device › Scan code and point it here. Works once. Refreshes automatically.</string>
+    <string name="notify_clipboard_sent">Clipboard sent to %1$s</string>
+    <string name="settings_shortcuts" formatted="false">Shortcuts</string>
+    <string name="settings_global_shortcut" formatted="false">Send clipboard with Ctrl+Alt+V from any app</string>
+    <string name="settings_global_shortcut_help" formatted="false">Sends to your connected device. With several connected, it opens OneConnect so you can choose.</string>
+    <string name="shortcut_global_clipboard" formatted="false">Send clipboard from any app (when turned on in Settings)</string>
 </resources>
