@@ -85,7 +85,7 @@ fn deny_and_reenable_incoming_sharing_without_blocking_outgoing() {
     let file = root.path().join("Check.txt");
     std::fs::write(&file, b"checked file bytes").unwrap();
     complete_file(&a, &b, &file);
-    assert!(b.snapshot().messages.is_empty());
+    assert!(b.snapshot().received_messages().is_empty());
     b.set_permission(&aid, "files", "block").unwrap();
     let denied = a.send_file(&bid, &file).unwrap();
     wait(|| transfer_status(&a, &denied) == "failed");
@@ -121,7 +121,10 @@ fn deny_and_reenable_incoming_sharing_without_blocking_outgoing() {
     );
     b.send_text(&aid, "outgoing still allowed", "text").unwrap();
     complete_file(&b, &a, &file);
-    assert_eq!(a.snapshot().messages[0].text, "outgoing still allowed");
+    assert_eq!(
+        a.snapshot().received_messages()[0].text,
+        "outgoing still allowed"
+    );
     assert!(a
         .snapshot()
         .transfers
@@ -138,7 +141,7 @@ fn deny_and_reenable_incoming_sharing_without_blocking_outgoing() {
         a.send_text(&bid, &format!("allowed {kind}"), kind).unwrap();
     }
     complete_file(&a, &b, &file);
-    assert_eq!(b.snapshot().messages.len(), 3);
+    assert_eq!(b.snapshot().received_messages().len(), 3);
     assert_eq!(
         std::fs::read(root.path().join("B/received/Check (1).txt")).unwrap(),
         b"checked file bytes"
@@ -205,7 +208,7 @@ fn blocked_settings_survive_restart_reconnect_and_offline_updates() {
     std::fs::write(&path, b"blocked").unwrap();
     let id = a.send_file(&bid, &path).unwrap();
     wait(|| transfer_status(&a, &id) == "failed");
-    assert!(b.snapshot().messages.is_empty());
+    assert!(b.snapshot().received_messages().is_empty());
     assert_eq!(
         std::fs::read_dir(root.path().join("B/received"))
             .unwrap()
@@ -333,9 +336,11 @@ fn simultaneous_bidirectional_file_and_text_transfers_complete() {
         std::fs::read(root.path().join("A/received/From B.bin")).unwrap(),
         b_bytes
     );
-    wait(|| !a.snapshot().messages.is_empty() && !b.snapshot().messages.is_empty());
-    assert_eq!(a.snapshot().messages[0].text, "B to A");
-    assert_eq!(b.snapshot().messages[0].text, "A to B");
+    wait(|| {
+        !a.snapshot().received_messages().is_empty() && !b.snapshot().received_messages().is_empty()
+    });
+    assert_eq!(a.snapshot().received_messages()[0].text, "B to A");
+    assert_eq!(b.snapshot().received_messages()[0].text, "A to B");
     a.stop();
     b.stop();
 }

@@ -25,7 +25,7 @@ Settings → Notifications and island controls media, transfers, live update req
 
 HyperOS notifications include Xiaomi's documented client-side island data, images and action bundles, with an ordinary Android notification fallback. Xiaomi requires registration, signing-certificate configuration and approval for each scenario before guaranteed island placement. Supply the registered app ID with `-PxiaomiAppId=...`; the manifest marks debug builds separately. Do not ship a made-up app ID. See [Xiaomi's setup](https://dev.mi.com/xiaomihyperos/documentation/detail?pId=2132), [client guide](https://dev.mi.com/xiaomihyperos/documentation/detail?pId=2131), and [Android live updates](https://developer.android.com/develop/ui/views/notifications/live-update).
 
-Automatic background clipboard reads, notification mirroring, remote input and built-in relays remain unavailable. This revision uses protocol v4 / ALPN `oneconnect/4`; update both endpoints together.
+Automatic background clipboard reads, notification mirroring, remote input and built-in relays remain unavailable. This revision uses protocol v5 / ALPN `oneconnect/5`; update both endpoints together.
 
 Transfers shows queue preparation, current native progress and per-file results. Stop sending stops the current file and skips the remainder; cancelling one transfer skips that file. Local provider failures are reported and skipped, while a lost connection or native transfer failure stops the remainder. Queues survive activity recreation while the process/service remains alive, but do not survive process exit or reboot. Sharing permissions and other actions remain available during preparation. Disconnect releases owned staging only after the native engine acknowledges stopping.
 

@@ -303,7 +303,9 @@ fn issuer_fingerprint_is_checked_before_sending_hello_or_secret() {
     let (address, server) =
         crate::connect_tests::controlled(&runtime, identity, |mut wire, _| async move {
             assert!(
-                protocol::read_frame(&mut wire).await.is_err(),
+                protocol::read_frame_skipping_announcements(&mut wire)
+                    .await
+                    .is_err(),
                 "A wrong issuer must receive no application identity or claim"
             );
         });
@@ -335,7 +337,9 @@ fn missing_or_mismatched_claim_acknowledgement_never_returns_a_receipt() {
                 let Frame::Control(Control::Hello {
                     invitation: Some(claim),
                     ..
-                }) = protocol::read_frame(&mut wire).await.unwrap()
+                }) = protocol::read_frame_skipping_announcements(&mut wire)
+                    .await
+                    .unwrap()
                 else {
                     panic!("Expected claim")
                 };
@@ -346,6 +350,7 @@ fn missing_or_mismatched_claim_acknowledgement_never_returns_a_receipt() {
                         id,
                         name: "Issuer".into(),
                         platform: "test".into(),
+                        device_type: "unknown".into(),
                         port: 53317,
                         paired: false,
                         invitation: None,

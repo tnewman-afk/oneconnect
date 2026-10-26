@@ -1,0 +1,413 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Real-time targets from the redesign plan, measured on loopback peers.
+use super::*;
+
+fn config(root: &Path, name: &str, port: u16) -> EngineConfig {
+    EngineConfig {
+        storage_dir: root.join(name).join("state"),
+        receive_dir: root.join(name).join("received"),
+        name: name.into(),
+        bind_address: "127.0.0.1".into(),
+        port,
+        ..Default::default()
+    }
+}
+fn engine(root: &Path, name: &str) -> Arc<Engine> {
+    Engine::start(config(root, name, 0)).unwrap()
+}
+fn until(limit: Duration, mut predicate: impl FnMut() -> bool) -> Duration {
+    let started = Instant::now();
+    while !predicate() {
+        assert!(
+            started.elapsed() < limit,
+            "State did not settle within {limit:?}"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    started.elapsed()
+}
+fn address(engine: &Engine) -> String {
+    format!("127.0.0.1:{}", engine.snapshot().local_device.port)
+}
+fn pair(a: &Arc<Engine>, b: &Arc<Engine>) {
+    a.connect(&address(b)).unwrap();
+    until(Duration::from_secs(5), || {
+        a.snapshot().pairing_requests.len() == 1 && b.snapshot().pairing_requests.len() == 1
+    });
+    let ar = a.snapshot().pairing_requests[0].clone();
+    let br = b.snapshot().pairing_requests[0].clone();
+    a.approve_pairing(&ar.id).unwrap();
+    b.approve_pairing(&br.id).unwrap();
+    until(Duration::from_secs(5), || {
+        a.snapshot().peers.iter().any(|p| p.paired && p.online)
+            && b.snapshot().peers.iter().any(|p| p.paired && p.online)
+    });
+}
+fn peer(engine: &Engine, id: &str) -> Peer {
+    engine
+        .snapshot()
+        .peers
+        .into_iter()
+        .find(|p| p.id == id)
+        .unwrap()
+}
+/// A block of ports below the ephemeral range, free right now.
+fn free_ports(count: u16) -> u16 {
+    let seed = u16::from_le_bytes(uuid::Uuid::new_v4().as_bytes()[..2].try_into().unwrap());
+    (0..500)
+        .map(|attempt| 30_000 + (seed.wrapping_add(attempt * 41) % 9_000))
+        .find(|base| {
+            (0..count)
+                .all(|offset| std::net::TcpListener::bind(("127.0.0.1", base + offset)).is_ok())
+        })
+        .expect("a free port block")
+}
+
+#[test]
+fn subscribers_wake_on_each_change_with_ordered_revisions() {
+    let root = tempfile::tempdir().unwrap();
+    let a = engine(root.path(), "A");
+    let (revision, snapshot, mut changes) = a.subscribe();
+    assert_eq!(snapshot.local_device.name, "A");
+    a.rename_local("Renamed").unwrap();
+    let woke = a
+        .runtime
+        .block_on(async { tokio::time::timeout(Duration::from_secs(1), changes.changed()).await });
+    assert!(woke.is_ok());
+    let (next, snapshot) = a.snapshot_with_revision();
+    assert!(next > revision);
+    assert_eq!(snapshot.local_device.name, "Renamed");
+    // Reading state and bookkeeping are not changes.
+    let _ = a.snapshot();
+    assert_eq!(a.revision(), next);
+    assert_eq!(a.wait_for_change(next, Duration::from_millis(50)), next);
+    a.stop();
+}
+
+#[test]
+fn events_turn_one_snapshot_into_the_next() {
+    let root = tempfile::tempdir().unwrap();
+    let a = engine(root.path(), "A");
+    let b = engine(root.path(), "B");
+    let (_, mut mirror, _) = a.subscribe();
+    let before = mirror.clone();
+    pair(&a, &b);
+    a.send_text(&b.snapshot().local_device.id, "hello", "text")
+        .unwrap();
+    a.rename_local("A2").unwrap();
+    let after = a.snapshot();
+    let events = events::diff(&before, &after);
+    assert!(events
+        .iter()
+        .any(|e| matches!(e, EngineEvent::Peer { peer } if peer.paired)));
+    assert!(events
+        .iter()
+        .any(|e| matches!(e, EngineEvent::LocalDevice { device } if device.name == "A2")));
+    events::apply(&mut mirror, &events);
+    assert_eq!(mirror, after);
+    // Removals apply too.
+    let mut fewer = after.clone();
+    fewer.peers.clear();
+    fewer.messages.clear();
+    let mut replay = after.clone();
+    events::apply(&mut replay, &events::diff(&after, &fewer));
+    assert_eq!(replay, fewer);
+    assert!(events::diff(&after, &after).is_empty());
+    a.stop();
+    b.stop();
+}
+
+#[test]
+fn grants_reach_the_other_device_at_once_and_revocation_is_enforced_first() {
+    let root = tempfile::tempdir().unwrap();
+    let a = engine(root.path(), "A");
+    let b = engine(root.path(), "B");
+    let aid = a.snapshot().local_device.id;
+    let bid = b.snapshot().local_device.id;
+    pair(&a, &b);
+    until(Duration::from_secs(2), || {
+        peer(&b, &aid).grants_from_peer.is_some()
+    });
+    let started = Instant::now();
+    a.set_permission(&bid, "battery", "allow").unwrap();
+    until(Duration::from_millis(300), || {
+        peer(&b, &aid)
+            .grants_from_peer
+            .is_some_and(|g| g.iter().any(|f| f == "battery"))
+    });
+    a.set_permission(&bid, "text", "block").unwrap();
+    // Enforced locally before the peer hears about it.
+    b.send_text(&aid, "after revocation", "text").unwrap();
+    until(Duration::from_millis(300), || {
+        peer(&b, &aid)
+            .grants_from_peer
+            .is_some_and(|g| !g.iter().any(|f| f == "text"))
+    });
+    assert!(started.elapsed() < Duration::from_secs(1));
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(a.snapshot().received_messages().is_empty());
+    assert!(peer(&b, &aid)
+        .capabilities
+        .is_some_and(|c| c.contains_key("files") && c.contains_key("receipts")));
+    a.stop();
+    b.stop();
+}
+
+#[test]
+fn asking_for_access_reaches_the_owner_who_answers_it() {
+    let root = tempfile::tempdir().unwrap();
+    let a = engine(root.path(), "A");
+    let b = engine(root.path(), "B");
+    let aid = a.snapshot().local_device.id;
+    let bid = b.snapshot().local_device.id;
+    pair(&a, &b);
+    a.request_grant(&bid, "library").unwrap();
+    until(Duration::from_millis(300), || {
+        b.snapshot()
+            .grant_requests
+            .iter()
+            .any(|r| r.peer_id == aid && r.feature == "library")
+    });
+    // A repeat within a minute does not nag.
+    a.request_grant(&bid, "library").unwrap();
+    a.request_grant(&bid, "media").unwrap();
+    until(Duration::from_millis(300), || {
+        b.snapshot().grant_requests.len() == 2
+    });
+    assert!(a.request_grant(&bid, "shell").is_err());
+    let media = b
+        .snapshot()
+        .grant_requests
+        .into_iter()
+        .find(|r| r.feature == "media")
+        .unwrap();
+    b.dismiss_grant_request(&media.id).unwrap();
+    b.set_permission(&aid, "library", "allow").unwrap();
+    assert!(b.snapshot().grant_requests.is_empty());
+    until(Duration::from_millis(300), || {
+        peer(&a, &bid)
+            .grants_from_peer
+            .is_some_and(|g| g.iter().any(|f| f == "library"))
+    });
+    a.stop();
+    b.stop();
+}
+
+#[test]
+fn sent_text_is_kept_with_delivery_and_open_receipts() {
+    let root = tempfile::tempdir().unwrap();
+    let a = engine(root.path(), "A");
+    let b = engine(root.path(), "B");
+    let bid = b.snapshot().local_device.id;
+    pair(&a, &b);
+    let id = a.send_text(&bid, "https://example.com", "link").unwrap();
+    let delivery = |engine: &Engine| {
+        engine
+            .snapshot()
+            .messages
+            .into_iter()
+            .find(|m| m.id == id)
+            .and_then(|m| m.delivery)
+    };
+    until(Duration::from_millis(150), || {
+        delivery(&a).as_deref() == Some("delivered")
+    });
+    b.mark_opened(&id).unwrap();
+    until(Duration::from_millis(300), || {
+        delivery(&a).as_deref() == Some("opened")
+    });
+    let sent = a
+        .snapshot()
+        .messages
+        .into_iter()
+        .find(|m| m.id == id)
+        .unwrap();
+    assert_eq!(sent.direction, "send");
+    assert!(a.snapshot().received_messages().is_empty());
+    // Clipboard sync is not history.
+    a.set_permission(&bid, "clipboard", "allow").unwrap();
+    a.send_text(&bid, "copied", "clipboardSync").unwrap();
+    assert_eq!(a.snapshot().messages.len(), 1);
+    a.stop();
+    b.stop();
+}
+
+#[test]
+fn test_connection_measures_round_trip_time() {
+    let root = tempfile::tempdir().unwrap();
+    let a = engine(root.path(), "A");
+    let b = engine(root.path(), "B");
+    let bid = b.snapshot().local_device.id;
+    pair(&a, &b);
+    a.test_connection(&bid).unwrap();
+    until(Duration::from_secs(1), || peer(&a, &bid).rtt_ms.is_some());
+    assert_eq!(peer(&a, &bid).via.as_deref(), Some("lan"));
+    assert!(a.test_connection("unknown").is_err());
+    a.stop();
+    b.stop();
+}
+
+#[test]
+fn a_goodbye_shows_why_a_device_left_within_a_second() {
+    let root = tempfile::tempdir().unwrap();
+    let a = engine(root.path(), "A");
+    let b = engine(root.path(), "B");
+    let bid = b.snapshot().local_device.id;
+    pair(&a, &b);
+    b.stop_with_reason("paused");
+    let elapsed = until(Duration::from_secs(1), || !peer(&a, &bid).online);
+    assert!(elapsed < Duration::from_secs(1));
+    assert_eq!(peer(&a, &bid).presence, Presence::Paused);
+    a.stop();
+}
+
+#[test]
+fn a_silent_device_goes_offline_after_three_missed_pings() {
+    // A scripted peer completes pairing, then never answers again.
+    let root = tempfile::tempdir().unwrap();
+    let local = engine(root.path(), "Local");
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let material = create_identity().unwrap();
+    let identity =
+        Identity::from_material(material.certificate_der, material.private_key_pkcs8).unwrap();
+    let peer_id = identity.id.clone();
+    let listener = runtime.block_on(TcpListener::bind("127.0.0.1:0")).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let silent = runtime.spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut wire = TlsAcceptor::from(identity.server().unwrap())
+            .accept(stream)
+            .await
+            .unwrap();
+        protocol::write_frame(
+            &mut wire,
+            Frame::Control(Control::Hello {
+                version: protocol::VERSION,
+                id: identity.id,
+                name: "Silent".into(),
+                platform: "test".into(),
+                device_type: "desktop".into(),
+                port: 1,
+                paired: false,
+                invitation: None,
+            }),
+        )
+        .await
+        .unwrap();
+        // Keep the socket open and read nothing.
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        drop(wire);
+    });
+    local.connect(&format!("127.0.0.1:{port}")).unwrap();
+    assert!(peer(&local, &peer_id).online);
+    // PC to PC: 5 s pings, three missed plus slack.
+    let elapsed = until(Duration::from_secs(25), || !peer(&local, &peer_id).online);
+    assert!(elapsed >= Duration::from_secs(14), "{elapsed:?}");
+    assert_eq!(peer(&local, &peer_id).presence, Presence::Offline);
+    silent.abort();
+    local.stop();
+}
+
+#[test]
+fn a_restarted_device_reconnects_within_three_seconds_without_discovery() {
+    let root = tempfile::tempdir().unwrap();
+    let ports = free_ports(2);
+    let names = [("A", ports), ("B", ports + 1)];
+    let mut engines: Vec<Arc<Engine>> = names
+        .iter()
+        .map(|(name, port)| Engine::start(config(root.path(), name, *port)).unwrap())
+        .collect();
+    let ids: Vec<String> = engines
+        .iter()
+        .map(|e| e.snapshot().local_device.id)
+        .collect();
+    pair(&engines[0], &engines[1]);
+    // Restart each side in turn: both dial, so the identity order is moot.
+    for leave in [0, 1] {
+        let stay = 1 - leave;
+        engines[leave].stop();
+        until(Duration::from_secs(2), || {
+            !peer(&engines[stay], &ids[leave]).online
+        });
+        std::thread::sleep(Duration::from_millis(50));
+        let started = Instant::now();
+        let (name, port) = names[leave];
+        engines[leave] = Engine::start(config(root.path(), name, port)).unwrap();
+        let settled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            until(Duration::from_secs(3), || {
+                peer(&engines[stay], &ids[leave]).online && peer(&engines[leave], &ids[stay]).online
+            })
+        }));
+        assert!(
+            settled.is_ok(),
+            "restart of {name}: stay sees {:?}; restarted sees {:?}",
+            peer(&engines[stay], &ids[leave]),
+            peer(&engines[leave], &ids[stay])
+        );
+        assert!(started.elapsed() < Duration::from_secs(3));
+        assert!(engines[leave].snapshot().pairing_requests.is_empty());
+    }
+    for engine in engines {
+        engine.stop();
+    }
+}
+
+#[test]
+fn simultaneous_dials_settle_on_one_session_on_both_sides() {
+    let root = tempfile::tempdir().unwrap();
+    let a = engine(root.path(), "A");
+    let b = engine(root.path(), "B");
+    let aid = a.snapshot().local_device.id;
+    let bid = b.snapshot().local_device.id;
+    pair(&a, &b);
+    let session_ids =
+        |engine: &Engine, peer: &str| lock(&engine.state).sessions.get(peer).map(|s| s.id.clone());
+    for _ in 0..3 {
+        let (aa, bb) = (a.clone(), b.clone());
+        let (a_to_b, b_to_a) = (address(&b), address(&a));
+        let one = std::thread::spawn(move || aa.connect(&a_to_b));
+        let two = std::thread::spawn(move || bb.connect(&b_to_a));
+        let _ = one.join();
+        let _ = two.join();
+        until(Duration::from_secs(3), || {
+            let (x, y) = (session_ids(&a, &bid), session_ids(&b, &aid));
+            x.is_some() && x == y && peer(&a, &bid).online && peer(&b, &aid).online
+        });
+    }
+    let id = a.send_text(&bid, "still one session", "text").unwrap();
+    until(Duration::from_secs(1), || {
+        b.snapshot().received_messages().iter().any(|m| m.id == id)
+    });
+    a.stop();
+    b.stop();
+}
+
+#[test]
+fn beacons_label_nearby_devices_but_never_rename_paired_ones() {
+    let root = tempfile::tempdir().unwrap();
+    let a = engine(root.path(), "A");
+    let b = engine(root.path(), "B");
+    let bid = b.snapshot().local_device.id;
+    pair(&a, &b);
+    let from: SocketAddr = "192.168.1.9:50000".parse().unwrap();
+    let beacon = |id: &str, name: &str| {
+        serde_json::to_vec(&serde_json::json!({
+            "oneconnect": 1, "id": id, "name": name, "platform": "android", "type": "phone", "port": 45454
+        }))
+        .unwrap()
+    };
+    a.beacon_received(&beacon(&bid, "Spoofed"), from);
+    assert_eq!(peer(&a, &bid).name, "B");
+    let nearby = "cd".repeat(32);
+    a.beacon_received(&beacon(&nearby, "Tablet"), from);
+    let found = peer(&a, &nearby);
+    assert_eq!(found.address, "192.168.1.9:45454");
+    assert_eq!(found.device_type, "phone");
+    a.beacon_received(b"not json", from);
+    a.beacon_received(&beacon("short", "Bad"), from);
+    a.stop();
+    b.stop();
+}

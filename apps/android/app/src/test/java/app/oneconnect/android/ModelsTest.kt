@@ -49,4 +49,31 @@ class ModelsTest {
         val empty = wireJson.decodeFromJsonElement<Snapshot>(wireJson.parseToJsonElement("""{}"""))
         assertNull(empty.localBattery)
     }
+    @Test fun namesFollowTheEngineRule() {
+        assertEquals("Pixel 9", validDeviceName("  Pixel 9 "))
+        assertEquals("é".repeat(64), validDeviceName("é".repeat(64)))
+        // Code points, not UTF-16 units: 64 emoji are 128 chars in Kotlin.
+        assertEquals("😊".repeat(64), validDeviceName("😊".repeat(64)))
+        assertNull(validDeviceName("😊".repeat(65)))
+        assertNull(validDeviceName("   "))
+        assertNull(validDeviceName("line\nbreak"))
+    }
+    @Test fun offlineDevicesSayWhenTheyWereLastSeen() {
+        val now = 1_000_000L
+        val peer = Peer("pc", "Laptop", paired = true, online = false, lastSeen = now - 7200)
+        assertEquals("Offline · seen 2 h ago", peer.status(running = true, now = now))
+        assertEquals("Connected", peer.copy(online = true).status(running = true, now = now))
+        assertEquals("Offline · seen 2 h ago", peer.copy(online = true).status(running = false, now = now))
+        assertEquals("Offline", peer.copy(lastSeen = 0).status(running = true, now = now))
+        assertEquals("Nearby", peer.copy(paired = false).status(running = true, now = now))
+        assertEquals("seen 3 days ago", seenAgo(now - 3 * 86_400, now))
+        val typed = wireJson.decodeFromJsonElement<Peer>(wireJson.parseToJsonElement("""{"id":"pc","name":"Laptop","deviceType":"laptop"}"""))
+        assertEquals("laptop", typed.deviceType)
+    }
+    @Test fun themeChoiceDefaultsToMatchingTheSystem() {
+        assertEquals(ThemeChoice.SYSTEM, ThemeChoice.from(null))
+        assertEquals(ThemeChoice.LIGHT, ThemeChoice.from("light"))
+        assertTrue(ThemeChoice.SYSTEM.isDark(system = true))
+        assertFalse(ThemeChoice.SYSTEM.isDark(system = false))
+    }
 }

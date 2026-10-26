@@ -10,25 +10,31 @@ fn fixture() -> (State, Arc<Session>) {
         id: "peer".into(),
         name: "Test device".into(),
         platform: "test".into(),
+        device_type: "unknown".into(),
         address: "127.0.0.1:53317".into(),
         paired: true,
         online: true,
         last_seen: 1,
         permissions: PeerPermissions::default(),
         battery: None,
+        ..Peer::unpaired("", "", "", "unknown", "")
     };
     let (tx, _) = mpsc::channel(32);
-    let session = Arc::new(Session {
-        id: "session".into(),
-        pairing_deadline: Instant::now() + PAIRING_TIMEOUT,
+    let session = Session::new(
+        "session".into(),
+        Instant::now() + PAIRING_TIMEOUT,
         tx,
-        authorized: AtomicBool::new(true),
-        local_approved: AtomicBool::new(true),
-        remote_approved: AtomicBool::new(true),
-        abort: Mutex::new(vec![]),
-        incoming_changed: tokio::sync::Notify::new(),
-        battery_changed: tokio::sync::Notify::new(),
-    });
+        true,
+        Duration::from_secs(5),
+    );
+    for approval in [
+        &session.authorized,
+        &session.local_approved,
+        &session.remote_approved,
+    ] {
+        approval.store(true, Ordering::SeqCst);
+    }
+    let session = Arc::new(session);
     (
         State {
             invitation: None,
@@ -38,6 +44,7 @@ fn fixture() -> (State, Arc<Session>) {
                     id: "local".into(),
                     name: "Local".into(),
                     platform: "test".into(),
+                    device_type: "unknown".into(),
                     port: 53318,
                 },
                 peers: vec![peer.clone()],
@@ -50,6 +57,7 @@ fn fixture() -> (State, Arc<Session>) {
                 shared_items: vec![],
                 libraries: vec![],
                 media: vec![],
+                grant_requests: vec![],
             },
             trusted: BTreeMap::from([("peer".into(), peer)]),
             sessions: HashMap::from([("peer".into(), session.clone())]),
@@ -57,6 +65,11 @@ fn fixture() -> (State, Arc<Session>) {
             local_battery_received: Some(Instant::now()),
             local_media: None,
             media_commands: vec![],
+            profile_revision: 1,
+            revision: 0,
+            grants_revision: 1,
+            peer_grants_revision: HashMap::new(),
+            grant_requested: HashMap::new(),
         },
         session,
     )
@@ -72,7 +85,7 @@ fn engine(root: &Path) -> Engine {
         },
         identity: Identity::from_material(material.certificate_der, material.private_key_pkcs8)
             .unwrap(),
-        state: Mutex::new(state),
+        state: StateLock::new(state),
         runtime: Arc::new(EngineRuntime(Some(
             tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -82,6 +95,11 @@ fn engine(root: &Path) -> Engine {
         tasks: Mutex::new(vec![]),
         stopped: AtomicBool::new(false),
         mdns: Mutex::new(None),
+        reconnect_now: Arc::new(tokio::sync::Notify::new()),
+        beacon_now: Arc::new(tokio::sync::Notify::new()),
+        media_commands_ready: Arc::new(tokio::sync::Notify::new()),
+        trust_changed: Arc::new(tokio::sync::Notify::new()),
+        trust_dirty: AtomicBool::new(false),
     }
 }
 fn value(frame: Option<Frame>) -> Option<Option<BatteryStatus>> {
@@ -581,8 +599,8 @@ fn disconnect_unpair_and_stop_clear_runtime_battery() {
 }
 
 #[test]
-fn battery_wire_schema_has_no_remote_timestamp_and_protocol_is_version_four() {
-    assert_eq!(protocol::VERSION, 4);
+fn battery_wire_schema_has_no_remote_timestamp_and_protocol_is_version_five() {
+    assert_eq!(protocol::VERSION, 5);
     let frame = Control::Battery {
         status: Some(status(0, true)),
     };

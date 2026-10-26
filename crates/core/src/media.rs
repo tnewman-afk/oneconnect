@@ -30,7 +30,8 @@ impl Engine {
             validate(status)?;
         }
         let mut state = lock(&self.state);
-        state.local_media = status.clone();
+        // Local readings are sent to peers, not shown here.
+        state.quiet().local_media = status.clone();
         for (peer, session) in &state.sessions {
             if session.authorized.load(Ordering::SeqCst)
                 && state
@@ -100,7 +101,23 @@ impl Engine {
     }
 
     pub fn take_media_commands(&self) -> Vec<MediaCommand> {
-        std::mem::take(&mut lock(&self.state).media_commands)
+        std::mem::take(&mut lock(&self.state).quiet().media_commands)
+    }
+    /// Whether any connected device may see this computer's media now.
+    pub fn shares_media(&self) -> bool {
+        let state = lock(&self.state);
+        state.snapshot.peers.iter().any(|p| {
+            p.paired
+                && p.online
+                && state
+                    .trusted
+                    .get(&p.id)
+                    .is_some_and(|t| t.permissions.share_media)
+        })
+    }
+    /// Notified when a remote device queues a playback command.
+    pub fn media_command_signal(&self) -> Arc<tokio::sync::Notify> {
+        self.media_commands_ready.clone()
     }
 
     pub fn finish_media_command(&self, command: &MediaCommand, error: Option<String>) {

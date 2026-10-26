@@ -10,7 +10,7 @@ object ClipboardSync {
     private val changes = ClipboardChanges()
 
     fun receive(context: Context, snapshot: Snapshot) {
-        val incoming = snapshot.messages.filter { it.id !in seen }
+        val incoming = snapshot.received.filter { it.id !in seen }
         seen.addAll(snapshot.messages.map { it.id })
         while (seen.size > 400) seen.remove(seen.first())
         val latest = incoming.lastOrNull { message ->

@@ -3,6 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import Library from './Library';
 import type { Snapshot } from './model';
+import { fakeService } from './test-service';
 
 vi.mock('./service', () => ({ publishLibraryFiles: vi.fn(), libraryPreview: vi.fn() }));
 afterEach(cleanup);
@@ -14,10 +15,10 @@ const data: Snapshot = {
 };
 describe('shared library', () => {
   it('browses an explicitly chosen device and downloads by opaque ID', async () => {
-    const run = vi.fn().mockResolvedValue({ ok: true }); const user = userEvent.setup();
-    render(<Library photos data={data} available busy={false} run={run} />);
+    const state = fakeService(); const run = state.run; const user = userEvent.setup();
+    render(<Library photos data={data} available service={state} />);
     expect(run).not.toHaveBeenCalled();
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Browse files on' }), 'phone');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Show' }), 'phone');
     expect(run).toHaveBeenCalledWith({ action: 'browse_library', peerId: 'phone', offset: 0 });
     expect(screen.getByText('photo.png')).toBeVisible(); expect(screen.queryByText('note.txt')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Download' }));
@@ -25,8 +26,9 @@ describe('shared library', () => {
   });
   it('blocks downloads when file receipt is disabled', async () => {
     const user = userEvent.setup(); const peers = [{ ...data.peers[0], permissions: { receiveFiles: false, receiveText: true } }];
-    render(<Library photos data={{ ...data, peers }} available busy={false} run={vi.fn().mockResolvedValue({ ok: true })} />);
+    render(<Library photos data={{ ...data, peers }} available service={fakeService()} />);
     await user.selectOptions(screen.getByRole('combobox'), 'phone');
     expect(screen.getByRole('button', { name: 'Download' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Download' })).toHaveAccessibleDescription('Turn on “Phone can send you files” to download.');
   });
 });

@@ -1,41 +1,59 @@
-import { useId, useState } from 'react';
-import { ArrowRight, Battery, Check, Clipboard, FileUp, Link2, Send, ShieldCheck, Unplug } from 'lucide-react';
-import { Modal, PlatformIcon } from './components';
+import { useState } from 'react';
+import { ArrowRight, Clipboard, Copy, FileUp, Link2, LoaderCircle, Send, Unplug } from 'lucide-react';
+import { DeviceIcon, Modal, PermissionSwitch, deviceTypeLabel } from './components';
 import BatteryStatus from './BatteryStatus';
-import { canSend, shareableText } from './model';
-import type { Action, LocalBattery, Peer, ServiceResponse } from './model';
+import { canSend, deviceStatus, isLink, shareableText } from './model';
+import type { Action, LocalBattery, Peer, PeerPermissions } from './model';
+import { actionKey } from './use-service';
+import type { ServiceState } from './use-service';
 
-interface Props { peer: Peer; localBattery?: LocalBattery | null; available: boolean; busy: boolean; error: string; run: (action: Action | (() => Promise<ServiceResponse>)) => Promise<ServiceResponse | undefined>; onClose: () => void; onClipboard: () => void; onFiles?: (peer: Peer) => void; filesBusy?: boolean }
+type Service = Pick<ServiceState, 'run' | 'pending' | 'errorFor'>;
+interface Props { peer: Peer; localBattery?: LocalBattery | null; available: boolean; service: Service; onClose: () => void; onClipboard: (peer: Peer) => void; clipboardPending?: boolean; clipboardError?: string; onFiles?: (peer: Peer) => void; filesBusy?: boolean; filesError?: string; onCopy?: (text: string) => void }
+type Grant = { permission: Extract<Action, { action: 'set_permission' }>['permission']; field: keyof PeerPermissions; label: string; description?: string };
 
-function SharingSwitch({ label, description, allowed, disabled, onChange }: { label: string; description: string; allowed: boolean; disabled: boolean; onChange: () => void }) {
-  const descriptionId = useId();
-  return <div className="sharing-control"><div><strong>{label}</strong><p id={descriptionId}>{description}</p></div><button className="sharing-switch" type="button" role="switch" aria-label={label} aria-describedby={descriptionId} aria-checked={allowed} disabled={disabled} onClick={onChange}><span className="switch-thumb"><Check size={12} /></span></button></div>;
+/** Sentences with a subject, all about what this device may do here. */
+function grants(peer: Peer, localBattery?: LocalBattery | null): Grant[] {
+  return [
+    { permission: 'files', field: 'receiveFiles', label: 'Send you files', description: 'Files and photos are saved to your received files folder.' },
+    { permission: 'text', field: 'receiveText', label: 'Send you text and links' },
+    { permission: 'battery', field: 'shareBattery', label: 'See your battery', description: localBattery === null ? 'This PC isn’t reporting a battery. Sharing starts when one is available.' : undefined },
+    { permission: 'clipboard', field: 'syncClipboard', label: 'Use your clipboard', description: `Copies sync both ways when ${peer.name} turns this on too.` },
+    { permission: 'library', field: 'shareLibrary', label: 'Browse your shared files', description: 'Only files you add under Shared files.' },
+    { permission: 'media', field: 'shareMedia', label: 'Control your media', description: 'See what’s playing on this PC and play, pause or skip.' },
+  ];
 }
 
-export default function DeviceDetail({ peer, localBattery, available, busy, error, run, onClose, onClipboard, onFiles, filesBusy = false }: Props) {
+export default function DeviceDetail({ peer, localBattery, available, service, onClose, onClipboard, clipboardPending = false, clipboardError = '', onFiles, filesBusy = false, filesError = '', onCopy }: Props) {
   const [text, setText] = useState('');
-  const [kind, setKind] = useState<'text' | 'link'>('text');
-  const [revoke, setRevoke] = useState(false);
-  const sendAllowed = canSend(available, peer) && !busy;
-  const online = available && peer.online;
-  const permissionsEditable = available && peer.paired && !busy;
-  const shareBattery = peer.permissions?.shareBattery === true;
-  return <Modal title={peer.name} subtitle={`${peer.platform} · ${online ? 'Online now' : 'Offline'}`} onClose={onClose}>
-    <div className="device-detail-art"><PlatformIcon platform={peer.platform} size={58} /><span className={`status-dot ${online ? 'online' : ''}`} /></div>
+  const [forget, setForget] = useState(false);
+  const sendAllowed = canSend(available, peer);
+  const permissionsEditable = available && peer.paired;
+  const link = isLink(text);
+  const kind = link ? 'link' : 'text';
+  const textKey = actionKey({ action: 'send_text', peerId: peer.id, text: '', kind });
+  const textPending = service.pending(textKey);
+  const forgetKey = actionKey({ action: 'unpair', peerId: peer.id });
+  return <Modal title={peer.name} subtitle={`${deviceTypeLabel(peer.deviceType, peer.platform)} · ${deviceStatus(available, peer)}`} onClose={onClose}>
+    <div className="device-detail-art"><DeviceIcon type={peer.deviceType} platform={peer.platform} size={58} /><span className={`status-dot ${available && peer.online ? 'online' : ''}`} /></div>
     <BatteryStatus peer={peer} available={available} detail />
-    <div className="trust-line"><ShieldCheck size={17} /><span>Paired & verified</span></div>
-    {!online && <div className="inline-notice">Open OneConnect on this device and check its network connection to send again.</div>}
-    <section className="incoming-sharing" aria-label="Incoming sharing"><div className="incoming-sharing-heading"><ShieldCheck size={17} /><h3>Allow from this device</h3></div>{peer.permissions ? <><SharingSwitch label="Files and photos" description="Receive files, including photos." allowed={peer.permissions.receiveFiles} disabled={!permissionsEditable} onChange={() => void run({ action: 'set_permission', peerId: peer.id, permission: 'files', value: peer.permissions.receiveFiles ? 'block' : 'allow' })} /><SharingSwitch label="Text and links" description="Receive text, links and clipboard shares." allowed={peer.permissions.receiveText} disabled={!permissionsEditable} onChange={() => void run({ action: 'set_permission', peerId: peer.id, permission: 'text', value: peer.permissions.receiveText ? 'block' : 'allow' })} /><p className="sharing-note">Blocking stops incoming shares. Things already received stay here, and you can still send.</p></> : <p className="sharing-note">Update OneConnect to manage incoming sharing.</p>}</section>
-    <section className="incoming-sharing" aria-label="Outgoing sharing"><div className="incoming-sharing-heading"><Battery size={17} /><h3>Share from this device</h3></div><SharingSwitch label="Battery level" description="Let this device see this computer’s battery level." allowed={shareBattery} disabled={!permissionsEditable} onChange={() => void run({ action: 'set_permission', peerId: peer.id, permission: 'battery', value: shareBattery ? 'block' : 'allow' })} /><p className="sharing-note">{localBattery === null ? 'This computer isn’t reporting a battery. Sharing starts when one is available.' : 'Your battery level is shared only when you turn this on.'}</p></section>
-    <section className="incoming-sharing" aria-label="Device tools"><h3>Device tools</h3>
-      <SharingSwitch label="Synced clipboard" description="Sync copied text. Enable on both devices; Android sends while OneConnect is open." allowed={peer.permissions?.syncClipboard === true} disabled={!permissionsEditable} onChange={() => void run({ action: 'set_permission', peerId: peer.id, permission: 'clipboard', value: peer.permissions?.syncClipboard ? 'block' : 'allow' })} />
-      <SharingSwitch label="Share my library" description="Allow this device to browse and download files added to Files or Photos." allowed={peer.permissions?.shareLibrary === true} disabled={!permissionsEditable} onChange={() => void run({ action: 'set_permission', peerId: peer.id, permission: 'library', value: peer.permissions?.shareLibrary ? 'block' : 'allow' })} />
-      <SharingSwitch label="Media controls" description="Show this PC's current media and allow playback controls from this device." allowed={peer.permissions?.shareMedia === true} disabled={!permissionsEditable} onChange={() => void run({ action: 'set_permission', peerId: peer.id, permission: 'media', value: peer.permissions?.shareMedia ? 'block' : 'allow' })} />
+    {!(available && peer.online) && <div className="inline-notice">{peer.name} is offline. Open OneConnect on {peer.name} and make sure both devices are on the same network.</div>}
+    <div className="device-actions"><button className="action-tile" disabled={!sendAllowed || filesBusy} onClick={() => onFiles?.(peer)}><FileUp size={23} /><span>Send files</span><ArrowRight size={16} /></button><button className="action-tile" disabled={!sendAllowed} aria-busy={clipboardPending || undefined} onClick={() => { if (!clipboardPending) onClipboard(peer); }}>{clipboardPending ? <LoaderCircle size={23} className="spin" /> : <Clipboard size={23} />}<span>Send clipboard</span><ArrowRight size={16} /></button></div>
+    {(filesError || clipboardError) && <p className="error-text" role="alert">{filesError || clipboardError}</p>}
+    <form className="send-text-form" onSubmit={(event) => { event.preventDefault(); if (textPending) return; void service.run({ action: 'send_text', peerId: peer.id, text: text.trim(), kind }, textKey).then((response) => { if (response) setText(''); }); }}>
+      <label className="section-label" htmlFor="share-text">Message or link</label>
+      <textarea id="share-text" placeholder={`Write to ${peer.name}, or paste a link`} value={text} maxLength={32768} onChange={(event) => setText(event.target.value)} disabled={!sendAllowed} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
+      <button className="button primary" type="submit" disabled={!sendAllowed || !shareableText(text)} aria-busy={textPending || undefined}>{link ? <Link2 size={16} /> : <Send size={16} />}{link ? 'Send link' : 'Send text'}</button>
+      {service.errorFor(textKey) && <p className="error-text" role="alert">{service.errorFor(textKey)}</p>}
+    </form>
+    <section className="incoming-sharing" aria-label={`${peer.name} can`}><div className="incoming-sharing-heading"><h3>{peer.name} can</h3></div>
+      {grants(peer, localBattery).map((grant) => {
+        const action: Action = { action: 'set_permission', peerId: peer.id, permission: grant.permission, value: peer.permissions?.[grant.field] ? 'block' : 'allow' };
+        const key = actionKey(action);
+        return <PermissionSwitch key={grant.permission} label={grant.label} description={grant.description} allowed={peer.permissions?.[grant.field] === true} disabled={!permissionsEditable} pending={service.pending(key)} error={service.errorFor(key)} onChange={() => void service.run(action)} />;
+      })}
+      <p className="sharing-note">Turning something off stops new items. Items you already received stay in Activity.</p>
     </section>
-    <div className="device-actions"><button className="action-tile" disabled={!sendAllowed || filesBusy} onClick={() => onFiles?.(peer)}><FileUp size={23} /><span>Send files</span><ArrowRight size={16} /></button><button className="action-tile" disabled={!sendAllowed} onClick={onClipboard}><Clipboard size={23} /><span>Send clipboard</span><ArrowRight size={16} /></button></div>
-    <form className="send-text-form" onSubmit={(event) => { event.preventDefault(); void run({ action: 'send_text', peerId: peer.id, text: text.trim(), kind }).then((response) => { if (response) setText(''); }); }}><div className="section-label"><label htmlFor="share-text">MESSAGE</label><div className="mini-tabs"><button type="button" className={kind === 'text' ? 'active' : ''} aria-pressed={kind === 'text'} onClick={() => setKind('text')}><Send size={13} />Text</button><button type="button" className={kind === 'link' ? 'active' : ''} aria-pressed={kind === 'link'} onClick={() => setKind('link')}><Link2 size={13} />Link</button></div></div><textarea id="share-text" placeholder={kind === 'link' ? 'https://…' : 'Write a message.'} value={text} maxLength={32768} onChange={(event) => setText(event.target.value)} disabled={!sendAllowed} /><button className="button primary" type="submit" disabled={!sendAllowed || !shareableText(text)}><Send size={16} />Send {kind === 'link' ? 'link' : 'text'}</button></form>
-    <div className="device-address"><span>Address</span><code>{peer.address}</code></div>
-    {revoke ? <div className="revoke-confirm"><p>Remove this trusted device? You’ll need to pair again to reconnect.</p><div><button className="button secondary" onClick={() => setRevoke(false)}>Keep device</button><button className="button danger" disabled={busy} onClick={() => void run({ action: 'unpair', peerId: peer.id }).then((response) => { if (response) onClose(); })}>Remove device</button></div></div> : <button className="text-button danger-text" disabled={!available || busy} onClick={() => setRevoke(true)}><Unplug size={15} />Remove trusted device</button>}
-    {error && <p className="error-text" role="alert">{error}</p>}
+    <div className="device-address"><span>Address</span><code>{peer.address}</code>{onCopy && peer.address && <button className="icon-button" aria-label={`Copy ${peer.address}`} onClick={() => onCopy(peer.address)}><Copy size={15} /></button>}</div>
+    {forget ? <div className="revoke-confirm"><p>Forget {peer.name}? It won’t be able to connect or send you anything until you add it again.</p><div><button className="button secondary" onClick={() => setForget(false)}>Cancel</button><button className="button danger" disabled={!available} aria-busy={service.pending(forgetKey) || undefined} onClick={() => { if (!service.pending(forgetKey)) void service.run({ action: 'unpair', peerId: peer.id }).then((response) => { if (response) onClose(); }); }}>Forget</button></div>{service.errorFor(forgetKey) && <p className="error-text" role="alert">{service.errorFor(forgetKey)}</p>}</div> : <button className="text-button danger-text" disabled={!available} onClick={() => setForget(true)}><Unplug size={15} />Forget device</button>}
   </Modal>;
 }

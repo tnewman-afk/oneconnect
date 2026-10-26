@@ -21,7 +21,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -81,26 +80,21 @@ class MainActivity : ComponentActivity() {
             File(value).canonicalFile.takeIf { it.parentFile == File(filesDir, "received").canonicalFile && it.isFile }
         }
         readShare(intent)
+        // Android lets only the focused app read the clipboard, so copies are
+        // noticed by the change listener while focused, and checked on focus.
+        getSystemService(ClipboardManager::class.java).addPrimaryClipChangedListener(clipListener)
         lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                while (true) {
-                    if (hasWindowFocus()) {
-                        val snapshot = ConnectionRepository.state.value.snapshot
-                        ClipboardSync.receive(this@MainActivity, snapshot)
-                        if (snapshot.peers.any { it.paired && it.online && it.permissions.syncClipboard }) {
-                            val clipboard = getSystemService(ClipboardManager::class.java)
-                            val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString().orEmpty()
-                            ClipboardSync.changed(text, snapshot.peers).forEach { peer -> ConnectionRepository.sendText(peer, text, "clipboardSync") }
-                        } else ClipboardSync.changed("", emptyList())
-                    }
-                    delay(1000)
-                }
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                ConnectionRepository.state.collect { state -> ClipboardSync.receive(this@MainActivity, state.snapshot) }
             }
         }
         setContent {
             val state by ConnectionRepository.state.collectAsStateWithLifecycle()
             val prefs = remember { getSharedPreferences("oneconnect", Context.MODE_PRIVATE) }
-            var dark by remember { mutableStateOf(prefs.getBoolean("dark_theme", true)) }
+            // Match system by default. The old switch saved a value on every
+            // start, so only an explicit choice in the new setting is kept.
+            var theme by remember { mutableStateOf(ThemeChoice.from(prefs.getString("theme", null))) }
+            val dark = theme.isDark(androidx.compose.foundation.isSystemInDarkTheme())
             var notificationOptions by remember { mutableStateOf(NotificationOptions.load(this@MainActivity)) }
             var motion by remember { mutableStateOf(prefs.getBoolean("motion", true)) }
             SideEffect {
@@ -109,9 +103,18 @@ class MainActivity : ComponentActivity() {
                     isAppearanceLightNavigationBars = !dark
                 }
             }
+            // Ask for alerts in context: right after the first device is added.
+            val paired = state.snapshot.peers.any { it.paired }
+            LaunchedEffect(paired) {
+                if (paired && !prefs.getBoolean("asked_notifications", false)) {
+                    prefs.edit().putBoolean("asked_notifications", true).apply()
+                    if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
             OneConnectTheme(dark) {
                 OneConnectScreen(
-                    state = state.copy(busy = state.busy || exporting), dark = dark, motion = motion, pendingShare = pendingShare,
+                    state = state.copy(busy = state.busy || exporting), theme = theme, motion = motion, pendingShare = pendingShare,
                     onCommand = { action, fields -> lifecycleScope.launch { ConnectionRepository.command(action, *fields.toTypedArray()) } },
                     onSendText = { peer, text -> lifecycleScope.launch { ConnectionRepository.sendText(peer, text) } },
                     notificationOptions = notificationOptions,
@@ -139,7 +142,7 @@ class MainActivity : ComponentActivity() {
                         startService(Intent(this, ConnectionService::class.java).setAction(ConnectionService.STOP))
                     } },
                     onNotifications = { askNotifications() },
-                    onThemeChange = { dark = it; prefs.edit().putBoolean("dark_theme", it).apply() },
+                    onThemeChange = { theme = it; prefs.edit().putString("theme", it.name.lowercase()).remove("dark_theme").apply() },
                     onMotionChange = { motion = it; prefs.edit().putBoolean("motion", it).apply() },
                     onShareTo = { peer ->
                         val share = pendingShare
@@ -160,6 +163,25 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (!ConnectionRepository.state.value.running) startConnections()
+    }
+
+    private val clipListener = ClipboardManager.OnPrimaryClipChangedListener { if (hasWindowFocus()) shareClipboard() }
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) shareClipboard()
+    }
+    override fun onDestroy() {
+        getSystemService(ClipboardManager::class.java).removePrimaryClipChangedListener(clipListener)
+        super.onDestroy()
+    }
+    private fun shareClipboard() {
+        val snapshot = ConnectionRepository.state.value.snapshot
+        if (snapshot.peers.none { it.paired && it.online && it.permissions.syncClipboard }) { ClipboardSync.changed("", emptyList()); return }
+        val text = runCatching { getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString() }.getOrNull().orEmpty()
+        // Respect Android's sensitive-content flag, set by password managers.
+        val sensitive = runCatching { getSystemService(ClipboardManager::class.java).primaryClipDescription?.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true }.getOrDefault(false)
+        if (sensitive) return
+        ClipboardSync.changed(text, snapshot.peers).forEach { peer -> lifecycleScope.launch { ConnectionRepository.sendText(peer, text, "clipboardSync") } }
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); readShare(intent) }

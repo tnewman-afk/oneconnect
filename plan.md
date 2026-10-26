@@ -1,6 +1,8 @@
 # OneConnect redesign plan
 
-Prepared 26 October 2026 on branch `vs/gifted-pascal-hzfm9o`. **This is a plan only. No product code has changed.**
+Prepared 26 October 2026 on branch `vs/gifted-pascal-hzfm9o`.
+
+**Implementation status (26 Oct 2026, branch `codex/redesign-plan`):** Phase 0 and Phase 1 of the [roadmap](#14-roadmap) are implemented and covered by automated tests; Phases 2–5 are not started. Gate items that need physical devices, an Android emulator run of the propagation test, or a usability round are not yet verified. The [feature ledger](docs/FEATURES.md) records what is implemented.
 
 **Decisions confirmed (26 Oct 2026):** skip code comparison after a QR scan; default-on clipboard, media and battery sharing for devices marked "My device"; Activity history kept 7 days by default, encrypted on the device. See [16](#16-decisions-needed-and-risks).
 

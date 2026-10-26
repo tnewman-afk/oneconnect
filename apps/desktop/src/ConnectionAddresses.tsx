@@ -35,7 +35,7 @@ export default function ConnectionAddresses({ available, port, onCopy }: Props) 
   return <section className="connection-addresses" aria-label="Connect by address">
     <div className="connection-address-heading"><div><Wifi size={17} /><strong>Connect by address</strong></div><button className="icon-button" aria-label="Refresh network addresses" disabled={!ready || loading} onClick={() => setRefresh((current) => current + 1)}><RefreshCw size={16} /></button></div>
     <div aria-live="polite">
-      {!ready ? <p>Start the connection service to see this computer’s addresses.</p> : loading ? <p className="connection-address-loading"><LoaderCircle size={14} className="spin" />Checking this computer’s network…</p> : failed ? <p>Couldn’t read this computer’s network addresses. Try again.</p> : addresses.length === 0 ? <p>No network address is available. Connect to a network, then refresh.</p> : <>
+      {!ready ? <p>Start the connection service to see this PC’s addresses.</p> : loading ? <p className="connection-address-loading"><LoaderCircle size={14} className="spin" />Checking this PC’s network…</p> : failed ? <p>Couldn’t read this PC’s network addresses. Try again.</p> : addresses.length === 0 ? <p>No network address is available. Connect to a network, then refresh.</p> : <>
         <p>Enter one of these on your other device. Use an address on a network both devices can reach.</p>
         <ul>{addresses.map((address) => {
           const endpoint = `${address}:${port}`;

@@ -2,14 +2,27 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+/// The listening port shared by every platform. Saved peer addresses stay
+/// valid across restarts, so reconnection does not depend on discovery.
+pub const DEFAULT_PORT: u16 = 45454;
+/// Ports tried after the preferred one when it is taken by other software.
+pub const DEFAULT_PORT_ATTEMPTS: u16 = 10;
+pub const DEVICE_TYPES: [&str; 6] = ["phone", "tablet", "laptop", "desktop", "tv", "unknown"];
+
 #[derive(Debug, Clone)]
 pub struct EngineConfig {
     pub storage_dir: PathBuf,
     pub receive_dir: PathBuf,
     pub name: String,
     pub platform: String,
+    pub device_type: String,
+    /// Port 0 binds a random port. Any other port is tried first, then up to
+    /// `port_attempts - 1` following ports. The bound port is saved and reused.
     pub port: u16,
+    pub port_attempts: u16,
     pub bind_address: String,
+    /// Platform features beyond the engine's own, such as "media.share".
+    pub extra_features: Vec<String>,
 }
 impl Default for EngineConfig {
     fn default() -> Self {
@@ -18,18 +31,22 @@ impl Default for EngineConfig {
             receive_dir: PathBuf::from("OneConnect"),
             name: "My device".into(),
             platform: std::env::consts::OS.into(),
+            device_type: "unknown".into(),
             port: 0,
+            port_attempts: 1,
             bind_address: "0.0.0.0".into(),
+            extra_features: vec![],
         }
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalDevice {
     pub id: String,
     pub name: String,
     pub platform: String,
+    pub device_type: String,
     pub port: u16,
 }
 /// A provider reading. An invalid percentage is rejected at the engine boundary.
@@ -47,12 +64,26 @@ pub struct RemoteBattery {
     /// Local receipt time, never a timestamp chosen by a remote device.
     pub updated_at: u64,
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Why a device is not connected, shown instead of a bare "Offline".
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum Presence {
+    Connected,
+    Connecting,
+    Paused,
+    Asleep,
+    #[default]
+    Offline,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Peer {
     pub id: String,
     pub name: String,
     pub platform: String,
+    /// Reported by the device itself, never guessed from its platform.
+    #[serde(default = "unknown_device_type")]
+    pub device_type: String,
     pub address: String,
     pub paired: bool,
     pub online: bool,
@@ -61,6 +92,60 @@ pub struct Peer {
     pub permissions: PeerPermissions,
     #[serde(default)]
     pub battery: Option<RemoteBattery>,
+    /// Up to three recent addresses, raced when reconnecting. Persisted.
+    #[serde(default)]
+    pub addresses: Vec<String>,
+    /// Runtime only: never persisted.
+    #[serde(default)]
+    pub presence: Presence,
+    #[serde(default)]
+    pub rtt_ms: Option<u32>,
+    #[serde(default)]
+    pub via: Option<String>,
+    /// What this device lets us do, as it last told us. Enforced on its side.
+    #[serde(default)]
+    pub grants_from_peer: Option<Vec<String>>,
+    #[serde(default)]
+    pub capabilities: Option<std::collections::BTreeMap<String, u16>>,
+}
+fn unknown_device_type() -> String {
+    "unknown".into()
+}
+impl Peer {
+    /// A device known only by what it says about itself; nothing is granted.
+    pub fn unpaired(
+        id: &str,
+        name: &str,
+        platform: &str,
+        device_type: &str,
+        address: &str,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            platform: platform.into(),
+            device_type: device_type.into(),
+            address: address.into(),
+            paired: false,
+            online: false,
+            last_seen: 0,
+            permissions: PeerPermissions::default(),
+            battery: None,
+            addresses: vec![],
+            presence: Presence::Offline,
+            rtt_ms: None,
+            via: None,
+            grants_from_peer: None,
+            capabilities: None,
+        }
+    }
+    /// Keep the most recent first, without duplicates, at most three.
+    pub fn remember_address(&mut self, address: &str) {
+        self.addresses.retain(|known| known != address);
+        self.addresses.insert(0, address.into());
+        self.addresses.truncate(3);
+        address.clone_into(&mut self.address);
+    }
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
@@ -84,7 +169,7 @@ impl Default for PeerPermissions {
         }
     }
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PairingRequest {
     pub id: String,
@@ -104,7 +189,7 @@ pub struct ConnectReceipt {
     pub pairing_request_id: Option<String>,
     pub paired: bool,
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InvitationMatch {
     pub invitation_id: String,
@@ -112,7 +197,7 @@ pub struct InvitationMatch {
     pub session_id: String,
     pub active: bool,
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Transfer {
     pub id: String,
@@ -124,16 +209,35 @@ pub struct Transfer {
     pub status: String,
     pub error: Option<String>,
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Message {
     pub id: String,
     pub peer_id: String,
     pub text: String,
     pub kind: String,
+    /// Local time sent or received.
     pub received_at: u64,
+    /// "receive" or "send".
+    #[serde(default = "received")]
+    pub direction: String,
+    /// For sent items: "sent", "delivered" or "opened".
+    #[serde(default)]
+    pub delivery: Option<String>,
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+fn received() -> String {
+    "receive".into()
+}
+/// "Ask Pixel 9": another device asks for access that only this device can grant.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GrantRequest {
+    pub id: String,
+    pub peer_id: String,
+    pub feature: String,
+    pub requested_at: u64,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
     #[serde(default)]
@@ -153,6 +257,18 @@ pub struct Snapshot {
     pub libraries: Vec<RemoteLibrary>,
     #[serde(default)]
     pub media: Vec<RemoteMedia>,
+    #[serde(default)]
+    pub grant_requests: Vec<GrantRequest>,
+}
+impl Snapshot {
+    /// Text, links and clipboard items that arrived from other devices.
+    pub fn received_messages(&self) -> Vec<Message> {
+        self.messages
+            .iter()
+            .filter(|m| m.direction == "receive")
+            .cloned()
+            .collect()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -166,7 +282,7 @@ pub struct MediaStatus {
     pub duration_ms: u64,
     pub actions: Vec<String>,
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteMedia {
     pub peer_id: String,
@@ -183,7 +299,7 @@ pub struct MediaCommand {
     pub position_ms: u64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SharedItem {
     pub id: String,
@@ -192,7 +308,7 @@ pub struct SharedItem {
     pub photo: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteLibrary {
     pub peer_id: String,

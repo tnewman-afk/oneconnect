@@ -20,3 +20,17 @@
     !insertmacro CheckIfAppIsRunning "$INSTDIR\binaries\oneconnect-daemon.exe" "OneConnect background connections"
   ${EndIf}
 !macroend
+
+; Allow other devices to reach the background service on private networks.
+; This needs an elevated installer; a per-user install skips it and Windows
+; asks once when the service first listens. Public networks stay closed.
+!macro NSIS_HOOK_POSTINSTALL
+  nsExec::Exec 'netsh advfirewall firewall delete rule name="OneConnect" program="$INSTDIR\binaries\oneconnect-daemon.exe"'
+  nsExec::Exec 'netsh advfirewall firewall add rule name="OneConnect" dir=in action=allow program="$INSTDIR\binaries\oneconnect-daemon.exe" protocol=TCP localport=45454-45463 profile=private,domain enable=yes'
+  nsExec::Exec 'netsh advfirewall firewall add rule name="OneConnect discovery" dir=in action=allow program="$INSTDIR\binaries\oneconnect-daemon.exe" protocol=UDP localport=5353 profile=private,domain enable=yes'
+!macroend
+
+!macro NSIS_HOOK_POSTUNINSTALL
+  nsExec::Exec 'netsh advfirewall firewall delete rule name="OneConnect" program="$INSTDIR\binaries\oneconnect-daemon.exe"'
+  nsExec::Exec 'netsh advfirewall firewall delete rule name="OneConnect discovery" program="$INSTDIR\binaries\oneconnect-daemon.exe"'
+!macroend

@@ -17,8 +17,8 @@ class InterfaceTest {
             androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA))
         val actions = mutableListOf<Pair<String, Map<String, String>>>()
         compose.setContent { OneConnectTheme { ScreenFixture(AppState(running = true)) { action, fields -> actions += action to fields.toMap() } } }
-        compose.onNodeWithContentDescription("Add a device").performClick()
-        compose.onNodeWithText("Scan a code").performClick()
+        compose.onNodeWithContentDescription("Add device").performClick()
+        compose.onNodeWithText("Scan code").performClick()
         compose.onNodeWithText("Camera images stay on this phone.").assertIsDisplayed()
         compose.onNodeWithText("Allow camera").assertIsDisplayed()
         assertEquals(android.content.pm.PackageManager.PERMISSION_DENIED,
@@ -46,7 +46,7 @@ class InterfaceTest {
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("pairing-request-${incoming.id}"))
         compose.onNodeWithTag("pairing-request-${incoming.id}").performClick()
         compose.onNodeWithText(incoming.verificationCode).assertIsDisplayed()
-        compose.onNodeWithText("Reject").performClick()
+        compose.onNodeWithText("Cancel").performClick()
         assertEquals("rejectPairing" to mapOf("requestId" to incoming.id), actions.single())
         compose.runOnIdle { state.value = state.value.copy(incomingPairing = null,
             outgoingConnection = OutgoingConnection(1, "192.168.1.2:45454", ConnectReceipt(selected.peerId, "session", selected.id, false)))
@@ -55,7 +55,7 @@ class InterfaceTest {
         compose.onNodeWithText(incoming.verificationCode).assertDoesNotExist()
         compose.onNodeWithText("Codes match").assertIsDisplayed()
         compose.runOnIdle { state.value = state.value.withPairingSnapshot(Snapshot(pairingRequests = listOf(incoming))) }
-        compose.onNodeWithText("Connection ended").assertIsDisplayed()
+        compose.onNodeWithText("Couldn’t connect").assertIsDisplayed()
         compose.onNodeWithText(incoming.verificationCode).assertDoesNotExist()
         compose.onNodeWithText("Try again").performClick()
         assertEquals("connect" to mapOf("address" to "192.168.1.2:45454"), actions.last())
@@ -63,7 +63,8 @@ class InterfaceTest {
 
     @Test fun emptyDevicesNeverClaimsAConnection() {
         compose.setContent { OneConnectTheme { ScreenFixture(AppState(running = true)) { _, _ -> } } }
-        compose.onNodeWithText("0 connected · Nearby discovery unavailable").assertExists()
+        compose.onNodeWithText("No devices connected · Nearby discovery unavailable").assertExists()
+        compose.onNodeWithText("No devices yet").assertExists()
     }
 
     @Test fun offlinePeerControlsSendExactIncomingGrantAndWaitForSnapshot() {
@@ -73,25 +74,25 @@ class InterfaceTest {
         compose.setContent { OneConnectTheme { ScreenFixture(state.value) { action, fields -> commands += action to fields.toMap() } } }
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Laptop"))
         compose.onNodeWithText("Laptop").performClick()
-        compose.onNodeWithText("Allow from this device").assertExists()
-        compose.onNodeWithContentDescription("Files and photos").performScrollTo().assertIsOn().assertIsEnabled().performClick()
+        compose.onNodeWithText("Laptop can").assertExists()
+        compose.onNodeWithContentDescription("Send you files").performScrollTo().assertIsOn().assertIsEnabled().performClick()
         assertEquals("setPermission" to mapOf("peerId" to "offline-peer", "permission" to "files", "value" to "block"), commands.single())
         // A pending command does not change the switch without an engine snapshot.
-        compose.onNodeWithContentDescription("Files and photos").assertIsOn()
+        compose.onNodeWithContentDescription("Send you files").assertIsOn()
         compose.runOnIdle { state.value = state.value.copy(snapshot = Snapshot(peers = listOf(peer.copy(permissions = PeerPermissions(receiveFiles = false))))) }
-        compose.onNodeWithContentDescription("Files and photos").assertIsOff().performClick()
+        compose.onNodeWithContentDescription("Send you files").assertIsOff().performClick()
         assertEquals("setPermission" to mapOf("peerId" to "offline-peer", "permission" to "files", "value" to "allow"), commands.last())
-        compose.onNodeWithContentDescription("Text and links").performScrollTo().assertIsOn().performClick()
+        compose.onNodeWithContentDescription("Send you text and links").performScrollTo().assertIsOn().performClick()
         assertEquals("setPermission" to mapOf("peerId" to "offline-peer", "permission" to "text", "value" to "block"), commands.last())
         compose.runOnIdle { state.value = state.value.copy(busy = true) }
-        compose.onNodeWithContentDescription("Text and links").assertIsNotEnabled()
-        compose.onNodeWithContentDescription("Files and photos").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Send you text and links").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Send you files").assertIsNotEnabled()
     }
 
     @androidx.compose.runtime.Composable
     private fun ScreenFixture(state: AppState, onCancelQueue: () -> Unit = {}, onSelectPairing: (String) -> Unit = {},
         onAction: (String, List<Pair<String, String>>) -> Unit) {
-        OneConnectScreen(state, dark = true, motion = false, onCommand = onAction, onSendText = { _, _ -> }, onPickFile = { },
+        OneConnectScreen(state, theme = ThemeChoice.DARK, motion = false, onCommand = onAction, onSendText = { _, _ -> }, onPickFile = { },
             onClipboard = { "" }, onCopy = { }, onReceivedFile = { }, onSaveReceivedFile = { }, onRename = { }, onRunningChange = { }, onNotifications = { }, onThemeChange = { },
             onMotionChange = { }, onShareTo = { }, onDiscardShare = { }, onClearMessage = { }, onCancelFileQueue = onCancelQueue,
             onSelectPairingRequest = onSelectPairing)
@@ -122,7 +123,7 @@ class InterfaceTest {
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Laptop"))
         compose.onNodeWithText("Laptop").performClick()
         compose.onNodeWithText("Send files").performScrollTo().assertIsNotEnabled()
-        compose.onNodeWithContentDescription("Files and photos").performScrollTo().assertIsEnabled()
+        compose.onNodeWithContentDescription("Send you files").performScrollTo().assertIsEnabled()
     }
 
     @Test fun batterySharingStartsPrivateAndWaitsForTheSavedOfflineGrant() {
@@ -132,15 +133,15 @@ class InterfaceTest {
         compose.setContent { OneConnectTheme { ScreenFixture(state.value) { action, fields -> actions += action to fields.toMap() } } }
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Laptop"))
         compose.onNodeWithText("Laptop").performClick()
-        compose.onNodeWithText("Share from this phone").assertExists()
-        compose.onNodeWithContentDescription("Share my battery").performScrollTo().assertIsOff().assertIsEnabled().performClick()
+        compose.onNodeWithText("Laptop can").assertExists()
+        compose.onNodeWithContentDescription("See your battery").performScrollTo().assertIsOff().assertIsEnabled().performClick()
         assertEquals("setPermission" to mapOf("peerId" to "battery-peer", "permission" to "battery", "value" to "allow"), actions.single())
-        compose.onNodeWithContentDescription("Share my battery").assertIsOff()
+        compose.onNodeWithContentDescription("See your battery").assertIsOff()
         compose.runOnIdle { state.value = state.value.copy(snapshot = Snapshot(peers = listOf(peer.copy(permissions = PeerPermissions(shareBattery = true))))) }
-        compose.onNodeWithContentDescription("Share my battery").assertIsOn().performClick()
+        compose.onNodeWithContentDescription("See your battery").assertIsOn().performClick()
         assertEquals("setPermission" to mapOf("peerId" to "battery-peer", "permission" to "battery", "value" to "block"), actions.last())
         compose.runOnIdle { state.value = state.value.copy(busy = true) }
-        compose.onNodeWithContentDescription("Share my battery").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("See your battery").assertIsNotEnabled()
     }
 
     @Test fun batteryReadingDisappearsWhenItsDeviceDisconnects() {

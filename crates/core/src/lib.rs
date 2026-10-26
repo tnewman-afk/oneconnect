@@ -4,6 +4,7 @@
 mod battery_tests;
 #[cfg(test)]
 mod connect_tests;
+pub mod events;
 mod invitation;
 mod library;
 mod media;
@@ -11,11 +12,17 @@ mod models;
 pub use invitation::PairingInvitation;
 #[cfg(test)]
 mod permissions_tests;
+#[cfg(test)]
+mod profile_tests;
 mod protocol;
 mod publication;
 pub mod security;
 #[cfg(test)]
 mod security_tests;
+mod sync;
+#[cfg(test)]
+mod sync_tests;
+pub use events::{EngineEvent, EventBatch};
 pub use models::*;
 pub use protocol::validate_file_name;
 pub use security::{create_identity, IdentityMaterial};
@@ -44,6 +51,8 @@ use tokio::{
 use tokio_rustls::{TlsAcceptor, TlsConnector, TlsStream};
 
 const SERVICE_TYPE: &str = "_oneconnect._tcp.local.";
+/// UDP broadcast beacon, the fallback when multicast discovery is blocked.
+const BEACON_PORT: u16 = DEFAULT_PORT;
 const HISTORY_LIMIT: usize = 200;
 const FILE_PERMISSION_DENIED: &str = "File sharing is blocked on the receiving device";
 const BATTERY_HEARTBEAT: Duration = Duration::from_secs(30);
@@ -58,12 +67,167 @@ fn now() -> u64 {
         .unwrap_or_default()
         .as_secs()
 }
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|p| p.into_inner())
+trait Lockable {
+    type Guard<'a>
+    where
+        Self: 'a;
+    fn lock_guard(&self) -> Self::Guard<'_>;
+}
+impl<T> Lockable for Mutex<T> {
+    type Guard<'a>
+        = std::sync::MutexGuard<'a, T>
+    where
+        T: 'a;
+    fn lock_guard(&self) -> Self::Guard<'_> {
+        self.lock().unwrap_or_else(|p| p.into_inner())
+    }
+}
+impl<L: Lockable> Lockable for Arc<L> {
+    type Guard<'a>
+        = L::Guard<'a>
+    where
+        L: 'a;
+    fn lock_guard(&self) -> Self::Guard<'_> {
+        (**self).lock_guard()
+    }
+}
+fn lock<L: Lockable>(m: &L) -> L::Guard<'_> {
+    m.lock_guard()
+}
+
+/// Engine state behind one lock. Any mutable access marks the state changed;
+/// releasing the lock then advances the revision and wakes subscribers, so a
+/// subscriber can never miss a change between its snapshot and its wait.
+struct StateLock {
+    inner: Mutex<State>,
+    changes: tokio::sync::watch::Sender<u64>,
+}
+impl StateLock {
+    fn new(state: State) -> Self {
+        let (changes, _) = tokio::sync::watch::channel(state.revision);
+        Self {
+            inner: Mutex::new(state),
+            changes,
+        }
+    }
+}
+impl Lockable for StateLock {
+    type Guard<'a> = StateGuard<'a>;
+    fn lock_guard(&self) -> StateGuard<'_> {
+        StateGuard {
+            guard: self.inner.lock().unwrap_or_else(|p| p.into_inner()),
+            changes: &self.changes,
+            touched: false,
+        }
+    }
+}
+struct StateGuard<'a> {
+    guard: std::sync::MutexGuard<'a, State>,
+    changes: &'a tokio::sync::watch::Sender<u64>,
+    touched: bool,
+}
+impl StateGuard<'_> {
+    /// Bookkeeping that no subscriber needs to see, such as a last-seen tick.
+    fn quiet(&mut self) -> &mut State {
+        &mut self.guard
+    }
+    fn touch(&mut self) {
+        self.touched = true;
+    }
+    /// Publish now, so the revision read under this lock matches the state.
+    fn commit(&mut self) {
+        if std::mem::take(&mut self.touched) {
+            self.guard.revision += 1;
+            self.changes.send_replace(self.guard.revision);
+        }
+    }
+}
+impl std::ops::Deref for StateGuard<'_> {
+    type Target = State;
+    fn deref(&self) -> &State {
+        &self.guard
+    }
+}
+impl std::ops::DerefMut for StateGuard<'_> {
+    fn deref_mut(&mut self) -> &mut State {
+        self.touched = true;
+        &mut self.guard
+    }
+}
+impl Drop for StateGuard<'_> {
+    fn drop(&mut self) {
+        self.commit();
+    }
 }
 fn valid_label(s: &str) -> bool {
     !s.trim().is_empty() && s.len() <= 80 && !s.chars().any(char::is_control)
 }
+pub const MAX_NAME_CHARS: usize = 64;
+pub const NAME_RULE: &str = "Use a device name between 1 and 64 characters";
+/// One name rule for the engine, the desktop UI and the Android UI: trimmed,
+/// 1–64 Unicode characters (code points, which every platform counts the
+/// same way), no control characters.
+fn valid_name(s: &str) -> bool {
+    s == s.trim()
+        && (1..=MAX_NAME_CHARS).contains(&s.chars().count())
+        && !s.chars().any(char::is_control)
+}
+/// Trim a device name and check it against the shared name rule.
+pub fn validate_device_name(name: &str) -> Result<String> {
+    let name = name.trim();
+    ensure!(valid_name(name), NAME_RULE);
+    Ok(name.to_owned())
+}
+/// How a session reaches its peer, for the status line.
+fn path_name(ip: std::net::IpAddr) -> &'static str {
+    match ip {
+        // Tailscale assigns addresses from the CGNAT range 100.64.0.0/10.
+        std::net::IpAddr::V4(v4)
+            if v4.octets()[0] == 100 && (64..128).contains(&v4.octets()[1]) =>
+        {
+            "tailscale"
+        }
+        std::net::IpAddr::V6(v6) if v6.segments()[..3] == [0xfd7a, 0x115c, 0xa1e0] => "tailscale",
+        _ => "lan",
+    }
+}
+fn valid_device_type(s: &str) -> bool {
+    DEVICE_TYPES.contains(&s)
+}
+fn now_millis() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+/// PC to PC: offline after three missed pings (15 s). A phone's network is
+/// suspended when idle, so faster pings would only cause reconnect churn.
+fn liveness_interval(local: &str, peer: &str) -> Duration {
+    if ["phone", "tablet"].contains(&local) || ["phone", "tablet"].contains(&peer) {
+        Duration::from_secs(15)
+    } else {
+        Duration::from_secs(5)
+    }
+}
+/// Feature ids exchanged in grants, one per local permission switch.
+const GRANT_FEATURES: [&str; 6] = ["files", "text", "battery", "clipboard", "library", "media"];
+fn granted(permissions: &PeerPermissions) -> Vec<String> {
+    [
+        ("files", permissions.receive_files),
+        ("text", permissions.receive_text),
+        ("battery", permissions.share_battery),
+        ("clipboard", permissions.sync_clipboard),
+        ("library", permissions.share_library),
+        ("media", permissions.share_media),
+    ]
+    .into_iter()
+    .filter(|(_, allowed)| *allowed)
+    .map(|(feature, _)| feature.to_owned())
+    .collect()
+}
+const PROFILE_BURST: usize = 20;
+const PROFILE_WINDOW: Duration = Duration::from_secs(10);
+const TRUST_SAVE_DELAY: Duration = Duration::from_millis(500);
 
 // The final Engine reference may be released by one of its own async tasks.
 // Runtime shutdown must never block that worker thread.
@@ -95,6 +259,43 @@ struct Session {
     // Notify coalesces provider events without retaining battery values in the
     // transfer queue. The writer reads the current persisted grant at dispatch.
     battery_changed: tokio::sync::Notify,
+    /// The side that dialed. Duplicate sessions keep the lower identity's dial.
+    dialed_locally: bool,
+    /// Ping cadence; three silent intervals end the session.
+    interval: Duration,
+    pings: Mutex<HashMap<u64, Instant>>,
+    ping_now: tokio::sync::Notify,
+    /// Set by a goodbye, so the device can show why it went away.
+    bye_reason: Mutex<Option<String>>,
+    /// Our own goodbye reached the socket.
+    bye_written: AtomicBool,
+}
+impl Session {
+    fn new(
+        id: String,
+        pairing_deadline: Instant,
+        tx: mpsc::Sender<Frame>,
+        dialed_locally: bool,
+        interval: Duration,
+    ) -> Self {
+        Self {
+            id,
+            pairing_deadline,
+            tx,
+            authorized: AtomicBool::new(false),
+            local_approved: AtomicBool::new(false),
+            remote_approved: AtomicBool::new(false),
+            abort: Mutex::new(vec![]),
+            incoming_changed: tokio::sync::Notify::new(),
+            battery_changed: tokio::sync::Notify::new(),
+            dialed_locally,
+            interval,
+            pings: Mutex::new(HashMap::new()),
+            ping_now: tokio::sync::Notify::new(),
+            bye_reason: Mutex::new(None),
+            bye_written: AtomicBool::new(false),
+        }
+    }
 }
 /// Before receipt delivery the caller owns this task. Dropping the caller or
 /// timing out aborts only that task; a successful receipt hands it to Engine.
@@ -139,14 +340,15 @@ struct BatteryDispatch {
 impl BatteryDispatch {
     /// Called only at writer dispatch, under the state lock. No battery value
     /// enters a queue, so a pending provider event cannot outlive revocation.
+    /// The third value reports whether a visible reading expired.
     fn prepare(
         &mut self,
         state: &mut State,
         peer: &str,
         session: &Session,
         instant: Instant,
-    ) -> (Option<Frame>, Duration) {
-        Engine::expire_batteries(state, instant);
+    ) -> (Option<Frame>, Duration, bool) {
+        let expired = Engine::expire_batteries(state, instant);
         let freshness_wait = state
             .local_battery_received
             .map(|received| {
@@ -163,7 +365,7 @@ impl BatteryDispatch {
                 .iter()
                 .any(|p| p.id == peer && p.online && p.paired);
         if !authorized {
-            return (None, next_heartbeat);
+            return (None, next_heartbeat, expired);
         }
         let allowed = state
             .trusted
@@ -175,7 +377,7 @@ impl BatteryDispatch {
             None
         };
         if !allowed && !matches!(self.previous, Some(Some(_))) {
-            return (None, next_heartbeat);
+            return (None, next_heartbeat, expired);
         }
         let elapsed = self
             .sent_at
@@ -183,16 +385,21 @@ impl BatteryDispatch {
         let changed = self.previous != Some(status);
         if !changed {
             if status.is_none() {
-                return (None, next_heartbeat);
+                return (None, next_heartbeat, expired);
             }
             if let Some(elapsed) = elapsed.filter(|v| *v < BATTERY_HEARTBEAT) {
-                return (None, (BATTERY_HEARTBEAT - elapsed).min(freshness_wait));
+                return (
+                    None,
+                    (BATTERY_HEARTBEAT - elapsed).min(freshness_wait),
+                    expired,
+                );
             }
         } else if status.is_some() && self.previous.is_some() {
             if let Some(elapsed) = elapsed.filter(|v| *v < BATTERY_UPDATE_INTERVAL) {
                 return (
                     None,
                     (BATTERY_UPDATE_INTERVAL - elapsed).min(freshness_wait),
+                    expired,
                 );
             }
         }
@@ -204,6 +411,7 @@ impl BatteryDispatch {
         (
             Some(Frame::Control(Control::Battery { status })),
             next_heartbeat,
+            expired,
         )
     }
 }
@@ -216,15 +424,30 @@ struct State {
     local_battery_received: Option<Instant>,
     local_media: Option<MediaStatus>,
     media_commands: Vec<MediaCommand>,
+    /// Monotonic across restarts: receivers ignore an older profile.
+    profile_revision: u64,
+    /// Advances on every visible change; see StateLock.
+    revision: u64,
+    /// Outgoing grants revision, and the newest received from each device.
+    grants_revision: u64,
+    peer_grants_revision: HashMap<String, u64>,
+    /// When each device last asked for each feature, for rate limiting.
+    grant_requested: HashMap<(String, String), Instant>,
 }
 pub struct Engine {
     config: EngineConfig,
     identity: Identity,
-    state: Mutex<State>,
+    state: StateLock,
     runtime: Arc<EngineRuntime>,
     tasks: Mutex<Vec<AbortHandle>>,
     stopped: AtomicBool,
     mdns: Mutex<Option<mdns_sd::ServiceDaemon>>,
+    // Shared with background tasks, which hold only a weak engine reference.
+    reconnect_now: Arc<tokio::sync::Notify>,
+    beacon_now: Arc<tokio::sync::Notify>,
+    media_commands_ready: Arc<tokio::sync::Notify>,
+    trust_changed: Arc<tokio::sync::Notify>,
+    trust_dirty: AtomicBool,
 }
 
 impl Engine {
@@ -252,12 +475,13 @@ impl Engine {
             Identity::from_material(certificate_der, private_key_pkcs8)?,
         )
     }
-    fn start_identity(config: EngineConfig, identity: Identity) -> Result<Arc<Self>> {
-        ensure!(
-            valid_label(&config.name),
-            "Use a device name between 1 and 80 characters"
-        );
+    fn start_identity(mut config: EngineConfig, identity: Identity) -> Result<Arc<Self>> {
+        config.name = validate_device_name(&config.name)?;
         ensure!(valid_label(&config.platform), "Invalid platform name");
+        ensure!(
+            valid_device_type(&config.device_type),
+            "Invalid device type"
+        );
         std::fs::create_dir_all(&config.receive_dir)?;
         ensure!(
             !std::fs::symlink_metadata(&config.receive_dir)?
@@ -271,11 +495,15 @@ impl Engine {
                 .enable_all()
                 .build()?,
         )));
-        let listener = runtime.block_on(TcpListener::bind(format!(
-            "{}:{}",
-            config.bind_address, config.port
-        )))?;
+        let listener = runtime.block_on(Self::bind_listener(&config))?;
         let port = listener.local_addr()?.port();
+        if config.port != 0 {
+            // A failed write only costs the preference; the bound port still works.
+            let _ = security::atomic_write(
+                &config.storage_dir.join("port.txt"),
+                port.to_string().as_bytes(),
+            );
+        }
         let mut trusted: BTreeMap<String, Peer> =
             match std::fs::read(config.storage_dir.join("trusted.json")) {
                 Ok(v) => serde_json::from_slice(&v).context("Read paired devices")?,
@@ -290,7 +518,7 @@ impl Engine {
         }
         let stored_name = std::fs::read_to_string(config.storage_dir.join("name.txt"))
             .ok()
-            .filter(|v| valid_label(v))
+            .filter(|v| valid_name(v))
             .unwrap_or_else(|| config.name.clone());
         let snapshot = Snapshot {
             invitation_match: None,
@@ -298,6 +526,7 @@ impl Engine {
                 id: identity.id.clone(),
                 name: stored_name,
                 platform: config.platform.clone(),
+                device_type: config.device_type.clone(),
                 port,
             },
             peers: trusted
@@ -317,11 +546,12 @@ impl Engine {
             shared_items: vec![],
             libraries: vec![],
             media: vec![],
+            grant_requests: vec![],
         };
         let engine = Arc::new(Self {
             config,
             identity,
-            state: Mutex::new(State {
+            state: StateLock::new(State {
                 invitation: None,
                 snapshot,
                 trusted,
@@ -330,11 +560,21 @@ impl Engine {
                 local_battery_received: None,
                 local_media: None,
                 media_commands: vec![],
+                profile_revision: now_millis(),
+                revision: 0,
+                grants_revision: now_millis(),
+                peer_grants_revision: HashMap::new(),
+                grant_requested: HashMap::new(),
             }),
             runtime,
             tasks: Mutex::new(vec![]),
             stopped: AtomicBool::new(false),
             mdns: Mutex::new(None),
+            reconnect_now: Arc::new(tokio::sync::Notify::new()),
+            beacon_now: Arc::new(tokio::sync::Notify::new()),
+            media_commands_ready: Arc::new(tokio::sync::Notify::new()),
+            trust_changed: Arc::new(tokio::sync::Notify::new()),
+            trust_dirty: AtomicBool::new(false),
         });
         lock(&engine.state).snapshot.shared_items = engine.read_shared_items()?;
         let acceptor = TlsAcceptor::from(engine.identity.server()?);
@@ -370,18 +610,125 @@ impl Engine {
             }
         });
         engine.track_task(handle.abort_handle());
+        engine.start_trust_writer();
         engine.start_discovery();
+        engine.start_beacon();
         engine.start_reconnect();
+        engine.start_housekeeping();
         Ok(engine)
     }
+    /// Port 0 binds any free port. Otherwise prefer the saved port inside the
+    /// configured range, then each port of the range in order.
+    async fn bind_listener(config: &EngineConfig) -> Result<TcpListener> {
+        if config.port == 0 {
+            return Ok(TcpListener::bind(format!("{}:0", config.bind_address)).await?);
+        }
+        let attempts = config.port_attempts.max(1);
+        let range: Vec<u16> = (0..attempts)
+            .filter_map(|offset| config.port.checked_add(offset))
+            .collect();
+        let saved = std::fs::read_to_string(config.storage_dir.join("port.txt"))
+            .ok()
+            .and_then(|v| v.trim().parse::<u16>().ok())
+            .filter(|port| range.contains(port));
+        let mut last_error = None;
+        for port in saved.into_iter().chain(range.iter().copied()) {
+            match TcpListener::bind(format!("{}:{port}", config.bind_address)).await {
+                Ok(listener) => return Ok(listener),
+                Err(error) => last_error = Some(error),
+            }
+        }
+        Err(last_error
+            .map(anyhow::Error::from)
+            .unwrap_or_else(|| anyhow::anyhow!("No listening port is available"))
+            .context(format!(
+                "Ports {}–{} are in use by other software",
+                config.port,
+                range.last().copied().unwrap_or(config.port)
+            )))
+    }
+    /// Profile and presence changes are saved off the hot path: debounced,
+    /// written atomically, and flushed when the engine stops.
+    fn mark_trust_dirty(&self) {
+        self.trust_dirty.store(true, Ordering::SeqCst);
+        self.trust_changed.notify_one();
+    }
+    fn flush_trust(&self) {
+        if self.trust_dirty.swap(false, Ordering::SeqCst) {
+            let state = lock(&self.state);
+            if self.save_trust(&state).is_err() {
+                self.trust_dirty.store(true, Ordering::SeqCst);
+            }
+        }
+    }
+    fn start_trust_writer(self: &Arc<Self>) {
+        let weak = Arc::downgrade(self);
+        let changed = self.trust_changed.clone();
+        let task = self.runtime.spawn(async move {
+            loop {
+                changed.notified().await;
+                tokio::time::sleep(TRUST_SAVE_DELAY).await;
+                let Some(engine) = weak.upgrade() else { break };
+                engine.flush_trust();
+            }
+        });
+        self.track_task(task.abort_handle());
+    }
+    fn local_profile(&self) -> Control {
+        let state = lock(&self.state);
+        Control::Profile {
+            name: state.snapshot.local_device.name.clone(),
+            device_type: state.snapshot.local_device.device_type.clone(),
+            revision: state.profile_revision,
+        }
+    }
+    fn announce(&self) -> Result<()> {
+        if let Some(daemon) = lock(&self.mdns).as_ref() {
+            daemon.register(self.service_info()?.enable_addr_auto())?;
+        }
+        Ok(())
+    }
+    fn service_info(&self) -> Result<mdns_sd::ServiceInfo> {
+        let local = lock(&self.state).snapshot.local_device.clone();
+        let properties = [
+            ("id", local.id.as_str()),
+            ("name", local.name.as_str()),
+            ("platform", local.platform.as_str()),
+            ("type", local.device_type.as_str()),
+            ("version", "2"),
+        ];
+        Ok(mdns_sd::ServiceInfo::new(
+            SERVICE_TYPE,
+            &format!("OneConnect-{}", &local.id[..12]),
+            &format!("oneconnect-{}.local.", &local.id[..12]),
+            "",
+            local.port,
+            &properties[..],
+        )?)
+    }
     pub fn snapshot(&self) -> Snapshot {
+        self.snapshot_with_revision().1
+    }
+    /// The snapshot and the revision it reflects, read under one lock.
+    pub fn snapshot_with_revision(&self) -> (u64, Snapshot) {
         let mut state = lock(&self.state);
-        Self::expire_batteries(&mut state, Instant::now());
-        state
+        Self::expire(&mut state);
+        (state.revision, state.snapshot.clone())
+    }
+    /// Drop readings that are too old to show, notifying only on a change.
+    fn expire(state: &mut StateGuard<'_>) {
+        let quiet = state.quiet();
+        let mut changed = Self::expire_batteries(quiet, Instant::now());
+        let before = quiet.snapshot.media.len();
+        quiet
             .snapshot
             .media
             .retain(|m| now().saturating_sub(m.updated_at) <= 10);
-        state.snapshot.clone()
+        changed |= quiet.snapshot.media.len() != before;
+        if changed {
+            state.touch();
+            state.commit();
+        }
     }
     /// Update this device's battery reading. Publishing is opt-in for each
     /// paired recipient; changes are coalesced and absent readings withdraw it.
@@ -401,10 +748,17 @@ impl Engine {
             !self.stopped.load(Ordering::SeqCst),
             "OneConnect is stopped"
         );
-        Self::record_local_battery(&mut state, status, Instant::now());
+        if Self::record_local_battery(state.quiet(), status, Instant::now()) {
+            state.touch();
+        }
         Ok(())
     }
-    fn record_local_battery(state: &mut State, status: Option<BatteryStatus>, instant: Instant) {
+    /// Returns whether the visible reading changed.
+    fn record_local_battery(
+        state: &mut State,
+        status: Option<BatteryStatus>,
+        instant: Instant,
+    ) -> bool {
         // A valid unchanged provider read is still evidence of freshness. Only
         // status changes wake writers; their heartbeat refreshes stable values.
         state.local_battery_received = status.map(|_| instant);
@@ -413,25 +767,30 @@ impl Engine {
             for session in state.sessions.values() {
                 session.battery_changed.notify_one();
             }
+            return true;
         }
+        false
     }
-    fn expire_batteries(state: &mut State, instant: Instant) {
+    /// Returns whether any visible reading expired.
+    fn expire_batteries(state: &mut State, instant: Instant) -> bool {
+        let mut changed = false;
         if state.snapshot.local_battery.is_none() {
             state.local_battery_received = None;
         } else if !state.local_battery_received.is_some_and(|received| {
             instant.saturating_duration_since(received) < LOCAL_BATTERY_FRESHNESS
         }) {
-            Self::record_local_battery(state, None, instant);
+            changed |= Self::record_local_battery(state, None, instant);
         }
         state.battery_received.retain(|peer, received| {
             let fresh = instant.saturating_duration_since(*received) < BATTERY_FRESHNESS;
             if !fresh {
                 if let Some(p) = state.snapshot.peers.iter_mut().find(|p| p.id == *peer) {
-                    p.battery = None;
+                    changed |= p.battery.take().is_some();
                 }
             }
             fresh
         });
+        changed
     }
     fn record_battery(
         state: &mut State,
@@ -780,6 +1139,16 @@ impl Engine {
             }
             (state.sessions.get(peer).cloned(), cancelled)
         };
+        if allowed {
+            let feature = permission.to_owned();
+            lock(&self.state)
+                .snapshot
+                .grant_requests
+                .retain(|r| !(r.peer_id == peer && r.feature == feature));
+        }
+        if let Some(session) = &session {
+            self.send_grants(peer, session);
+        }
         if let Some(session) = session {
             if permission == "media" && !allowed {
                 let _ = session
@@ -808,32 +1177,48 @@ impl Engine {
         }
         Ok(())
     }
+    /// Save the new name, then announce it on every open connection at once.
+    /// Receivers persist it, so it also survives their restarts.
     pub fn rename_local(&self, name: &str) -> Result<()> {
         ensure!(
-            valid_label(name),
-            "Use a device name between 1 and 80 characters"
+            !self.stopped.load(Ordering::SeqCst),
+            "OneConnect is stopped"
         );
+        let name = validate_device_name(name)?;
         security::atomic_write(&self.config.storage_dir.join("name.txt"), name.as_bytes())?;
-        lock(&self.state).snapshot.local_device.name = name.into();
-        if let Some(daemon) = lock(&self.mdns).as_ref() {
-            let local = self.snapshot().local_device;
-            let properties = [
-                ("id", local.id.as_str()),
-                ("name", local.name.as_str()),
-                ("platform", local.platform.as_str()),
-                ("version", "2"),
-            ];
-            let service = mdns_sd::ServiceInfo::new(
-                SERVICE_TYPE,
-                &format!("OneConnect-{}", &local.id[..12]),
-                &format!("oneconnect-{}.local.", &local.id[..12]),
-                "",
-                local.port,
-                &properties[..],
-            )?;
-            daemon.register(service.enable_addr_auto())?;
+        let (profile, senders) = {
+            let mut state = lock(&self.state);
+            if state.snapshot.local_device.name == name {
+                return Ok(());
+            }
+            state.snapshot.local_device.name = name;
+            state.profile_revision = (state.profile_revision + 1).max(now_millis());
+            let senders: Vec<_> = state.sessions.values().map(|s| s.tx.clone()).collect();
+            let local = &state.snapshot.local_device;
+            (
+                (
+                    local.name.clone(),
+                    local.device_type.clone(),
+                    state.profile_revision,
+                ),
+                senders,
+            )
+        };
+        for sender in senders {
+            let (name, device_type, revision) = profile.clone();
+            let frame = Frame::Control(Control::Profile {
+                name,
+                device_type,
+                revision,
+            });
+            // Waiting for queue space keeps a busy transfer from losing the
+            // update; the revision makes any reordering harmless.
+            let task = self.runtime.spawn(async move {
+                let _ = sender.send(frame).await;
+            });
+            self.track_task(task.abort_handle());
         }
-        Ok(())
+        self.announce()
     }
     pub fn send_text(&self, peer: &str, text: &str, kind: &str) -> Result<String> {
         ensure!(
@@ -866,7 +1251,37 @@ impl Engine {
         );
         s.tx.try_send(Frame::Control(control))
             .context("Device is busy or disconnected")?;
+        if kind != "clipboardSync" {
+            Self::record_message(
+                &mut lock(&self.state),
+                Message {
+                    id: id.clone(),
+                    peer_id: peer.into(),
+                    text: text.into(),
+                    kind: kind.into(),
+                    received_at: now(),
+                    direction: "send".into(),
+                    delivery: Some("sent".into()),
+                },
+            );
+        }
         Ok(id)
+    }
+    /// History is bounded by count and by total text size.
+    fn record_message(s: &mut State, message: Message) {
+        while !s.snapshot.messages.is_empty()
+            && (s.snapshot.messages.len() >= HISTORY_LIMIT
+                || s.snapshot
+                    .messages
+                    .iter()
+                    .map(|m| m.text.len())
+                    .sum::<usize>()
+                    + message.text.len()
+                    > 256 * 1024)
+        {
+            s.snapshot.messages.remove(0);
+        }
+        s.snapshot.messages.push(message);
     }
     pub fn send_file(self: &Arc<Self>, peer: &str, path: &Path) -> Result<String> {
         self.send_file_kind(peer, path, false, None)
@@ -945,9 +1360,15 @@ impl Engine {
         Ok(())
     }
     pub fn stop(&self) {
+        self.stop_with_reason("quit");
+    }
+    /// Stop, first telling connected devices why ("quit", "paused", "sleep"
+    /// or "network"), so they show it at once instead of after a timeout.
+    pub fn stop_with_reason(&self, reason: &str) {
         if self.stopped.swap(true, Ordering::SeqCst) {
             return;
         }
+        self.say_goodbye(reason);
         if let Some(m) = lock(&self.mdns).take() {
             let _ = m.shutdown();
         }
@@ -982,6 +1403,22 @@ impl Engine {
                 t.error = Some("OneConnect stopped".into());
             }
         }
+        let seen: Vec<_> = state
+            .snapshot
+            .peers
+            .iter()
+            .map(|p| (p.id.clone(), p.last_seen))
+            .collect();
+        for (id, last_seen) in seen {
+            if let Some(trusted) = state.trusted.get_mut(&id) {
+                if trusted.last_seen < last_seen {
+                    trusted.last_seen = last_seen;
+                    self.trust_dirty.store(true, Ordering::SeqCst);
+                }
+            }
+        }
+        drop(state);
+        self.flush_trust();
     }
     fn authorized_session(&self, peer: &str) -> Result<Arc<Session>> {
         let state = lock(&self.state);
@@ -1080,6 +1517,8 @@ impl Engine {
             .retain(|r| r.id != session.id);
         session.authorized.store(true, Ordering::SeqCst);
         session.battery_changed.notify_one();
+        drop(state);
+        self.announce_to(peer, session);
         Ok(())
     }
     fn invalidate_pairing(state: &mut State, peer: &str, session: &Session) {
@@ -1180,23 +1619,45 @@ impl Engine {
                     matched.active = false;
                 }
             }
+            let reason = s
+                .sessions
+                .get(&peer)
+                .and_then(|session| lock(&session.bye_reason).clone());
             s.sessions.remove(&peer);
             s.snapshot.pairing_requests.retain(|r| r.peer_id != peer);
+            let mut last_seen = None;
             if let Some(p) = s.snapshot.peers.iter_mut().find(|p| p.id == peer) {
                 p.online = false;
                 p.battery = None;
+                p.rtt_ms = None;
+                p.via = None;
+                p.presence = match reason.as_deref() {
+                    Some("paused") => Presence::Paused,
+                    Some("sleep") => Presence::Asleep,
+                    _ => Presence::Offline,
+                };
+                last_seen = Some(p.last_seen);
             }
-            s.media_commands.retain(|c| c.peer_id != peer);
-            s.snapshot.media.retain(|m| m.peer_id != peer);
-            s.snapshot.libraries.retain(|m| m.peer_id != peer);
-            s.battery_received.remove(&peer);
-            for t in &mut s.snapshot.transfers {
-                if t.peer_id == peer
-                    && !["complete", "failed", "cancelled"].contains(&t.status.as_str())
-                {
-                    t.status = "failed".into();
-                    t.error = Some("Device disconnected".into());
-                }
+            // Offline devices show when they were last seen, across restarts.
+            if let (Some(trusted), Some(last_seen)) = (s.trusted.get_mut(&peer), last_seen) {
+                trusted.last_seen = last_seen;
+                self.mark_trust_dirty();
+            }
+            Self::close_replaced(&mut s, &peer);
+        }
+    }
+    /// Per-session state that does not survive the session.
+    fn close_replaced(s: &mut State, peer: &str) {
+        s.media_commands.retain(|c| c.peer_id != peer);
+        s.snapshot.media.retain(|m| m.peer_id != peer);
+        s.snapshot.libraries.retain(|m| m.peer_id != peer);
+        s.battery_received.remove(peer);
+        for t in &mut s.snapshot.transfers {
+            if t.peer_id == peer
+                && !["complete", "failed", "cancelled"].contains(&t.status.as_str())
+            {
+                t.status = "failed".into();
+                t.error = Some("Device disconnected".into());
             }
         }
     }
@@ -1286,8 +1747,9 @@ impl Engine {
             Frame::Control(Control::Hello {
                 version: protocol::VERSION,
                 id: local.id.clone(),
-                name: local.name,
+                name: local.name.clone(),
                 platform: local.platform,
+                device_type: local.device_type.clone(),
                 port: local.port,
                 paired: trusted,
                 invitation,
@@ -1302,6 +1764,7 @@ impl Engine {
             id,
             name,
             platform,
+            device_type,
             port,
             paired,
             invitation,
@@ -1319,7 +1782,10 @@ impl Engine {
             "Device identity does not match its certificate"
         );
         ensure!(
-            valid_label(&name) && valid_label(&platform) && port != 0,
+            valid_name(&name)
+                && valid_label(&platform)
+                && valid_device_type(&device_type)
+                && port != 0,
             "Invalid device identity"
         );
         let session_id = hex::encode(exporter);
@@ -1335,18 +1801,16 @@ impl Engine {
         let code = u64::from_be_bytes(hash[..8].try_into()?) % 10_000_000_000;
         let code = format!("{:05} {:05}", code / 100_000, code % 100_000);
         let (tx, mut rx) = mpsc::channel(32);
-        let session = Arc::new(Session {
-            id: session_id.clone(),
-            pairing_deadline: Instant::now() + PAIRING_TIMEOUT,
+        let session = Arc::new(Session::new(
+            session_id.clone(),
+            Instant::now() + PAIRING_TIMEOUT,
             tx,
-            authorized: AtomicBool::new(false),
-            local_approved: AtomicBool::new(false),
-            remote_approved: AtomicBool::new(false),
-            abort: Mutex::new(vec![]),
-            incoming_changed: tokio::sync::Notify::new(),
-            battery_changed: tokio::sync::Notify::new(),
-        });
+            !accepts_invitation,
+            liveness_interval(&local.device_type, &device_type),
+        ));
         let mut accepted_invitation = None;
+        let mut replaced: Option<Arc<Session>> = None;
+        let mut duplicate = false;
         {
             let mut state = lock(&self.state);
             ensure!(
@@ -1358,84 +1822,157 @@ impl Engine {
                 .map(|claim| Self::consume_invitation(&mut state, claim))
                 .transpose()?;
             accepted_invitation.clone_from(&invitation_id);
-            ensure!(state.sessions.len() < 16, "Too many device sessions");
             ensure!(
-                !state.sessions.contains_key(&peer_id),
-                "Device already connected"
+                state.sessions.len() < 16 || state.sessions.contains_key(&peer_id),
+                "Too many device sessions"
             );
-            ensure!(
-                state.snapshot.peers.iter().any(|p| p.id == peer_id)
-                    || state.snapshot.peers.len() < 256,
-                "Too many discovered devices"
-            );
-            // Trust may change while Hello is in flight. Registration uses the
-            // current persisted decision, never the earlier advertised flag.
-            let trusted = state.trusted.get(&peer_id).is_some_and(|p| p.paired);
-            session
-                .authorized
-                .store(trusted && paired, Ordering::SeqCst);
-            if trusted && !paired {
-                state.trusted.remove(&peer_id);
-                self.save_trust(&state)?;
+            if let Some(existing) = state.sessions.get(&peer_id).cloned() {
+                // Both devices may dial. Each side keeps the connection dialed by
+                // the lower identity; a newer dial from the same side replaces a
+                // stale one. Both sides decide alike, so exactly one survives.
+                let lower_dials = |dialed_locally: bool| dialed_locally == (local.id < peer_id);
+                // A pairing being checked is never replaced by a repeat dial.
+                let keep_existing = (lower_dials(existing.dialed_locally)
+                    && !lower_dials(session.dialed_locally))
+                    || (!existing.authorized.load(Ordering::SeqCst)
+                        && existing.dialed_locally == session.dialed_locally);
+                if keep_existing {
+                    duplicate = true;
+                } else {
+                    replaced = Some(existing);
+                    Self::close_replaced(&mut state, &peer_id);
+                }
             }
-            let mut permissions = state
-                .snapshot
-                .peers
-                .iter()
-                .find(|p| p.id == peer_id)
-                .map(|p| p.permissions.clone())
-                .unwrap_or_default();
-            // A new pairing requires a new disclosure decision. Retaining an
-            // old battery opt-in after either side forgets trust is unsafe.
-            if !(trusted && paired) {
-                permissions.share_battery = false;
-                permissions.sync_clipboard = false;
-                permissions.share_library = false;
-                permissions.share_media = false;
-            }
-            let peer = Peer {
-                id: peer_id.clone(),
-                name: name.clone(),
-                platform,
-                address: SocketAddr::new(address.ip(), port).to_string(),
-                paired: trusted && paired,
-                online: true,
-                last_seen: now(),
-                battery: None,
-                permissions,
-            };
-            if let Some(p) = state.snapshot.peers.iter_mut().find(|p| p.id == peer_id) {
-                *p = peer;
-            } else {
+            if !duplicate {
                 ensure!(
-                    state.snapshot.peers.len() < 256,
+                    state.snapshot.peers.iter().any(|p| p.id == peer_id)
+                        || state.snapshot.peers.len() < 256,
                     "Too many discovered devices"
                 );
-                state.snapshot.peers.push(peer);
+                // Trust may change while Hello is in flight. Registration uses the
+                // current persisted decision, never the earlier advertised flag.
+                let trusted = state.trusted.get(&peer_id).is_some_and(|p| p.paired);
+                session
+                    .authorized
+                    .store(trusted && paired, Ordering::SeqCst);
+                if trusted && !paired {
+                    state.trusted.remove(&peer_id);
+                    self.save_trust(&state)?;
+                }
+                let mut permissions = state
+                    .snapshot
+                    .peers
+                    .iter()
+                    .find(|p| p.id == peer_id)
+                    .map(|p| p.permissions.clone())
+                    .unwrap_or_default();
+                // A new pairing requires a new disclosure decision. Retaining an
+                // old battery opt-in after either side forgets trust is unsafe.
+                if !(trusted && paired) {
+                    permissions.share_battery = false;
+                    permissions.sync_clipboard = false;
+                    permissions.share_library = false;
+                    permissions.share_media = false;
+                }
+                let endpoint = SocketAddr::new(address.ip(), port).to_string();
+                let mut peer = Peer::unpaired(&peer_id, &name, &platform, &device_type, &endpoint);
+                peer.addresses = state
+                    .trusted
+                    .get(&peer_id)
+                    .map(|p| p.addresses.clone())
+                    .unwrap_or_default();
+                peer.remember_address(&endpoint);
+                peer.paired = trusted && paired;
+                peer.online = true;
+                peer.presence = Presence::Connected;
+                peer.last_seen = now();
+                peer.permissions = permissions;
+                peer.via = Some(path_name(address.ip()).into());
+                // The identity exchange is authenticated by the pinned certificate.
+                // Keep the saved record current so a restart shows the new name
+                // and dials the address the device is listening on now.
+                if let Some(record) = state
+                    .trusted
+                    .get_mut(&peer_id)
+                    .filter(|_| trusted && paired)
+                {
+                    if record.name != peer.name
+                        || record.device_type != peer.device_type
+                        || record.platform != peer.platform
+                        || record.addresses != peer.addresses
+                    {
+                        record.name.clone_from(&peer.name);
+                        record.device_type.clone_from(&peer.device_type);
+                        record.platform.clone_from(&peer.platform);
+                        record.address.clone_from(&peer.address);
+                        record.addresses.clone_from(&peer.addresses);
+                        self.mark_trust_dirty();
+                    }
+                }
+                if let Some(p) = state.snapshot.peers.iter_mut().find(|p| p.id == peer_id) {
+                    *p = peer;
+                } else {
+                    ensure!(
+                        state.snapshot.peers.len() < 256,
+                        "Too many discovered devices"
+                    );
+                    state.snapshot.peers.push(peer);
+                }
+                if !session.authorized.load(Ordering::SeqCst) {
+                    state.snapshot.pairing_requests.push(PairingRequest {
+                        id: session_id.clone(),
+                        peer_id: peer_id.clone(),
+                        peer_name: name,
+                        verification_code: code,
+                        approved_locally: false,
+                    });
+                }
+                state.sessions.insert(peer_id.clone(), session.clone());
+                if let Some(invitation_id) = invitation_id {
+                    state.snapshot.invitation_match = Some(InvitationMatch {
+                        invitation_id,
+                        peer_id: peer_id.clone(),
+                        session_id: session_id.clone(),
+                        active: true,
+                    });
+                }
             }
-            if !session.authorized.load(Ordering::SeqCst) {
-                state.snapshot.pairing_requests.push(PairingRequest {
-                    id: session_id.clone(),
-                    peer_id: peer_id.clone(),
-                    peer_name: name,
-                    verification_code: code,
-                    approved_locally: false,
-                });
-            }
-            state.sessions.insert(peer_id.clone(), session.clone());
-            if let Some(invitation_id) = invitation_id {
-                state.snapshot.invitation_match = Some(InvitationMatch {
-                    invitation_id,
-                    peer_id: peer_id.clone(),
-                    session_id: session_id.clone(),
-                    active: true,
-                });
-            }
+        }
+        if duplicate {
+            let _ = protocol::write_frame(
+                &mut stream,
+                Frame::Control(Control::Bye {
+                    reason: "duplicate".into(),
+                }),
+            )
+            .await;
+            bail!("Device already connected");
         }
         let _cleanup = SessionCleanup {
             engine: self.clone(),
             session: session.clone(),
         };
+        if let Some(old) = replaced {
+            let _ = old.tx.try_send(Frame::Control(Control::Bye {
+                reason: "duplicate".into(),
+            }));
+            for handle in lock(&old.abort).drain(..) {
+                handle.abort();
+            }
+        }
+        if session.authorized.load(Ordering::SeqCst) {
+            self.announce_to(&peer_id, &session);
+        }
+        // A rename after our identity message, but before this session was
+        // registered, was not broadcast to it. Send the current profile now.
+        if let Control::Profile {
+            name, device_type, ..
+        } = self.local_profile()
+        {
+            if name != local.name || device_type != local.device_type {
+                let _ = session.tx.try_send(Frame::Control(self.local_profile()));
+            }
+        }
         if let Some(id) = accepted_invitation {
             protocol::write_frame(
                 &mut stream,
@@ -1476,9 +2013,12 @@ impl Engine {
                         let Some(engine) = writer_engine.upgrade() else { break };
                         if engine.stopped.load(Ordering::SeqCst) { break; }
                         let instant = Instant::now();
-                        let (frame, next) = battery.prepare(
-                            &mut lock(&engine.state), &writer_peer, &writer_session, instant
+                        let mut guard = lock(&engine.state);
+                        let (frame, next, expired) = battery.prepare(
+                            guard.quiet(), &writer_peer, &writer_session, instant
                         );
+                        if expired { guard.touch(); }
+                        drop(guard);
                         battery_due = instant + next;
                         frame
                     }
@@ -1503,16 +2043,38 @@ impl Engine {
                         continue;
                     }
                 }
+                let goodbye = matches!(&frame, Frame::Control(Control::Bye { .. }));
                 if protocol::write_frame(&mut write, frame).await.is_err() {
                     break;
                 }
+                if goodbye {
+                    writer_session.bye_written.store(true, Ordering::SeqCst);
+                }
             }
         });
-        let ping_tx = session.tx.clone();
+        let ping_session = session.clone();
         let heartbeat = tokio::spawn(async move {
             loop {
-                tokio::time::sleep(Duration::from_secs(25)).await;
-                if ping_tx.send(Frame::Control(Control::Ping)).await.is_err() {
+                tokio::select! {
+                    _ = tokio::time::sleep(ping_session.interval) => {}
+                    _ = ping_session.ping_now.notified() => {}
+                }
+                let nonce = u64::from_le_bytes(
+                    uuid::Uuid::new_v4().as_bytes()[..8]
+                        .try_into()
+                        .unwrap_or_default(),
+                );
+                {
+                    let mut pings = lock(&ping_session.pings);
+                    pings.retain(|_, sent| sent.elapsed() < ping_session.interval * 4);
+                    pings.insert(nonce, Instant::now());
+                }
+                if ping_session
+                    .tx
+                    .send(Frame::Control(Control::Ping { nonce }))
+                    .await
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -1553,6 +2115,9 @@ impl Engine {
         let mut incoming: HashMap<String, Incoming> = HashMap::new();
         let mut seen = HashSet::new();
         let mut last_library_request: Option<Instant> = None;
+        let mut profile_revision = 0;
+        let mut profile_times = std::collections::VecDeque::<Instant>::new();
+        let mut deferred_profile: Option<(String, String)> = None;
         loop {
             ensure!(!self.stopped.load(Ordering::SeqCst), "OneConnect stopped");
             ensure!(
@@ -1561,8 +2126,11 @@ impl Engine {
                 "Pairing expired"
             );
             // Preserve a partially read frame while reacting to local revocation.
-            let pending =
-                tokio::time::timeout(Duration::from_secs(75), protocol::read_frame(&mut read));
+            // Three silent ping intervals, plus slack for a busy link.
+            let pending = tokio::time::timeout(
+                session.interval * 3 + Duration::from_secs(2),
+                protocol::read_frame(&mut read),
+            );
             tokio::pin!(pending);
             let pairing_expiry =
                 tokio::time::sleep_until(tokio::time::Instant::from_std(session.pairing_deadline));
@@ -1584,7 +2152,9 @@ impl Engine {
                     || Instant::now() < session.pairing_deadline,
                 "Pairing expired"
             );
+            // Last-seen is persisted on disconnect; ticking it is not news.
             if let Some(p) = lock(&self.state)
+                .quiet()
                 .snapshot
                 .peers
                 .iter_mut()
@@ -1592,11 +2162,30 @@ impl Engine {
             {
                 p.last_seen = now();
             }
+            // A profile held back by the rate limit is applied once it allows.
+            self.apply_deferred_profile(peer, &session, &mut deferred_profile, &mut profile_times)?;
             match frame {
-                Frame::Control(Control::Ping) => {
-                    session.tx.send(Frame::Control(Control::Pong)).await?;
+                Frame::Control(Control::Ping { nonce }) => {
+                    session
+                        .tx
+                        .send(Frame::Control(Control::Pong { nonce }))
+                        .await?;
                 }
-                Frame::Control(Control::Pong) => {}
+                Frame::Control(Control::Pong { nonce }) => {
+                    let sent = lock(&session.pings).remove(&nonce);
+                    if let Some(sent) = sent {
+                        self.record_rtt(peer, &session, sent.elapsed());
+                    }
+                }
+                Frame::Control(Control::Bye { reason }) => {
+                    ensure!(
+                        ["quit", "paused", "sleep", "network", "duplicate"]
+                            .contains(&reason.as_str()),
+                        "Invalid goodbye"
+                    );
+                    *lock(&session.bye_reason) = Some(reason);
+                    bail!("Device said goodbye");
+                }
                 Frame::Control(Control::PairApprove { session: id }) => {
                     ensure!(id == session.id, "Stale pairing approval");
                     ensure!(
@@ -1644,6 +2233,28 @@ impl Engine {
                 Frame::Control(Control::Hello { .. } | Control::InvitationAccepted { .. }) => {
                     bail!("Unexpected identity message")
                 }
+                Frame::Control(Control::Profile {
+                    name,
+                    device_type,
+                    revision,
+                }) => {
+                    ensure!(
+                        valid_name(&name) && valid_device_type(&device_type),
+                        "Invalid device profile"
+                    );
+                    // An older profile is ignored, not fatal.
+                    if revision <= profile_revision {
+                        continue;
+                    }
+                    profile_revision = revision;
+                    deferred_profile = Some((name, device_type));
+                    self.apply_deferred_profile(
+                        peer,
+                        &session,
+                        &mut deferred_profile,
+                        &mut profile_times,
+                    )?;
+                }
                 frame => {
                     ensure!(
                         session.authorized.load(Ordering::SeqCst)
@@ -1651,6 +2262,21 @@ impl Engine {
                         "Unpaired device attempted a protected action"
                     );
                     match frame {
+                        Frame::Control(Control::Grants { allowed, revision }) => {
+                            self.receive_grants(peer, &session, allowed, revision)?;
+                        }
+                        Frame::Control(Control::GrantRequest { feature }) => {
+                            self.receive_grant_request(peer, &session, &feature)?;
+                        }
+                        Frame::Control(Control::Capabilities { features }) => {
+                            self.receive_capabilities(peer, &session, features)?;
+                        }
+                        Frame::Control(Control::Delivered { id }) => {
+                            self.receive_receipt(peer, &id, "delivered")?;
+                        }
+                        Frame::Control(Control::Opened { id }) => {
+                            self.receive_receipt(peer, &id, "opened")?;
+                        }
                         Frame::Control(Control::Media { status }) => {
                             if let Some(status) = &status {
                                 media::validate(status)?;
@@ -1679,8 +2305,10 @@ impl Engine {
                             };
                             if self.media_command_allowed(&command) {
                                 let mut state = lock(&self.state);
-                                if state.media_commands.len() < 32 {
-                                    state.media_commands.push(command);
+                                if state.quiet().media_commands.len() < 32 {
+                                    state.quiet().media_commands.push(command);
+                                    // The player provider acts at once, not on a tick.
+                                    self.media_commands_ready.notify_one();
                                 }
                             } else {
                                 let _ = session.tx.try_send(Frame::Control(Control::MediaResult {
@@ -1830,25 +2458,22 @@ impl Engine {
                             {
                                 continue;
                             }
-                            while !s.snapshot.messages.is_empty()
-                                && (s.snapshot.messages.len() >= HISTORY_LIMIT
-                                    || s.snapshot
-                                        .messages
-                                        .iter()
-                                        .map(|m| m.text.len())
-                                        .sum::<usize>()
-                                        + text.len()
-                                        > 256 * 1024)
-                            {
-                                s.snapshot.messages.remove(0);
-                            }
-                            s.snapshot.messages.push(Message {
-                                id,
-                                peer_id: peer.into(),
-                                text,
-                                kind,
-                                received_at: now(),
-                            });
+                            Self::record_message(
+                                &mut s,
+                                Message {
+                                    id: id.clone(),
+                                    peer_id: peer.into(),
+                                    text,
+                                    kind,
+                                    received_at: now(),
+                                    direction: "receive".into(),
+                                    delivery: None,
+                                },
+                            );
+                            drop(s);
+                            let _ = session
+                                .tx
+                                .try_send(Frame::Control(Control::Delivered { id }));
                         }
                         Frame::Control(Control::FileOffer {
                             id,
@@ -2067,6 +2692,65 @@ impl Engine {
             }
         }
     }
+    /// Apply the latest received profile unless this session already used its
+    /// burst. Only an authenticated session can rename a device; discovery
+    /// announcements never change the name of a paired device.
+    fn apply_deferred_profile(
+        &self,
+        peer: &str,
+        session: &Session,
+        deferred: &mut Option<(String, String)>,
+        times: &mut std::collections::VecDeque<Instant>,
+    ) -> Result<()> {
+        if deferred.is_none() {
+            return Ok(());
+        }
+        let instant = Instant::now();
+        while times
+            .front()
+            .is_some_and(|t| instant.duration_since(*t) >= PROFILE_WINDOW)
+        {
+            times.pop_front();
+        }
+        if times.len() >= PROFILE_BURST {
+            return Ok(());
+        }
+        let Some((name, device_type)) = deferred.take() else {
+            return Ok(());
+        };
+        times.push_back(instant);
+        let mut state = lock(&self.state);
+        ensure!(
+            state
+                .sessions
+                .get(peer)
+                .is_some_and(|current| current.id == session.id),
+            "Stale device session"
+        );
+        if let Some(p) = state.snapshot.peers.iter_mut().find(|p| p.id == peer) {
+            p.name.clone_from(&name);
+            p.device_type.clone_from(&device_type);
+        }
+        // Before approval the new name only relabels this pairing request.
+        for request in state
+            .snapshot
+            .pairing_requests
+            .iter_mut()
+            .filter(|r| r.peer_id == peer && r.id == session.id)
+        {
+            request.peer_name.clone_from(&name);
+        }
+        if session.authorized.load(Ordering::SeqCst) {
+            if let Some(record) = state.trusted.get_mut(peer).filter(|p| p.paired) {
+                if record.name != name || record.device_type != device_type {
+                    record.name = name;
+                    record.device_type = device_type;
+                    self.mark_trust_dirty();
+                }
+            }
+        }
+        Ok(())
+    }
     fn publish_incoming(&self, peer: &str, id: &str, file: &Incoming) -> Result<bool> {
         let mut state = lock(&self.state);
         let allowed = state
@@ -2230,21 +2914,7 @@ impl Engine {
         let Ok(daemon) = mdns_sd::ServiceDaemon::new() else {
             return;
         };
-        let local = self.snapshot().local_device;
-        let properties = [
-            ("id", local.id.as_str()),
-            ("name", local.name.as_str()),
-            ("platform", local.platform.as_str()),
-            ("version", "2"),
-        ];
-        let Ok(service) = mdns_sd::ServiceInfo::new(
-            SERVICE_TYPE,
-            &format!("OneConnect-{}", &local.id[..12]),
-            &format!("oneconnect-{}.local.", &local.id[..12]),
-            "",
-            local.port,
-            &properties[..],
-        ) else {
+        let Ok(service) = self.service_info() else {
             let _ = daemon.shutdown();
             return;
         };
@@ -2270,105 +2940,112 @@ impl Engine {
                 if e.stopped.load(Ordering::SeqCst) {
                     break;
                 }
-                if let mdns_sd::ServiceEvent::ServiceResolved(info) = event {
-                    let Some(id) = info.get_property_val_str("id") else {
-                        continue;
-                    };
-                    if id == e.identity.id || id.len() != 64 || hex::decode(id).is_err() {
-                        continue;
-                    }
-                    let name = info.get_property_val_str("name").unwrap_or("Nearby device");
-                    let platform = info.get_property_val_str("platform").unwrap_or("unknown");
-                    if !valid_label(name) || !valid_label(platform) {
-                        continue;
-                    }
-                    let Some(ip) = info
-                        .get_addresses()
-                        .iter()
-                        .find(|ip| ip.is_ipv4())
-                        .or_else(|| info.get_addresses().iter().next())
-                    else {
-                        continue;
-                    };
-                    let address = SocketAddr::new(ip.to_ip_addr(), info.get_port()).to_string();
-                    let mut state = lock(&e.state);
-                    if let Some(p) = state.snapshot.peers.iter_mut().find(|p| p.id == id) {
-                        if !p.online {
-                            p.address = address;
-                            p.last_seen = now();
-                        }
-                    } else if state.snapshot.peers.len() < 256 {
-                        state.snapshot.peers.push(Peer {
-                            id: id.into(),
-                            name: name.into(),
-                            platform: platform.into(),
-                            address,
-                            paired: false,
-                            online: false,
-                            last_seen: now(),
-                            permissions: PeerPermissions::default(),
-                            battery: None,
-                        });
-                    }
+                match event {
+                    mdns_sd::ServiceEvent::ServiceResolved(info) => e.discovered(&info),
+                    mdns_sd::ServiceEvent::ServiceRemoved(_, fullname) => e.undiscovered(&fullname),
+                    _ => {}
                 }
             }
         });
         self.track_task(task.abort_handle());
     }
-    fn start_reconnect(self: &Arc<Self>) {
-        let weak = Arc::downgrade(self);
-        let in_flight = Arc::new(Mutex::new(HashSet::<String>::new()));
-        let task = self.runtime.spawn(async move {
-            let mut interval = tokio::time::interval(Duration::from_secs(5));
-            interval.tick().await;
-            loop {
-                interval.tick().await;
-                let Some(engine) = weak.upgrade() else {
-                    break;
-                };
-                if engine.stopped.load(Ordering::SeqCst) {
-                    break;
-                }
-                let candidates = {
-                    let state = lock(&engine.state);
-                    state
-                        .snapshot
-                        .peers
-                        .iter()
-                        .filter(|p| {
-                            !p.online
-                                && state.trusted.contains_key(&p.id)
-                                && engine.identity.id < p.id
-                        })
-                        .filter_map(|p| {
-                            p.address
-                                .parse::<SocketAddr>()
-                                .ok()
-                                .map(|address| (p.id.clone(), address))
-                        })
-                        .collect::<Vec<_>>()
-                };
-                for (peer, address) in candidates {
-                    {
-                        let mut pending = lock(&in_flight);
-                        if pending.len() >= 4 {
-                            break;
-                        }
-                        if !pending.insert(peer.clone()) {
-                            continue;
-                        }
-                    }
-                    let e = engine.clone();
-                    let pending = in_flight.clone();
-                    let runtime = engine.runtime.clone();
-                    let task = runtime.spawn(async move {
-                        let _ = e.connect_async(address, Some(peer.clone())).await;
-                        lock(&pending).remove(&peer);
-                    });
-                    engine.track_task(task.abort_handle());
-                }
+    /// TXT records are unauthenticated. They label Nearby devices only; a
+    /// paired device is renamed only by its own authenticated profile message.
+    fn discovered(&self, info: &mdns_sd::ResolvedService) {
+        let Some(id) = info.get_property_val_str("id") else {
+            return;
+        };
+        if id == self.identity.id || id.len() != 64 || hex::decode(id).is_err() {
+            return;
+        }
+        let Some(ip) = info
+            .get_addresses()
+            .iter()
+            .find(|ip| ip.is_ipv4())
+            .or_else(|| info.get_addresses().iter().next())
+        else {
+            return;
+        };
+        self.observe(
+            id,
+            info.get_property_val_str("name").unwrap_or("Nearby device"),
+            info.get_property_val_str("platform").unwrap_or("unknown"),
+            info.get_property_val_str("type").unwrap_or("unknown"),
+            SocketAddr::new(ip.to_ip_addr(), info.get_port()),
+        );
+    }
+    /// One sighting from discovery or the beacon: an unauthenticated label.
+    pub(crate) fn observe(
+        &self,
+        id: &str,
+        name: &str,
+        platform: &str,
+        device_type: &str,
+        address: SocketAddr,
+    ) {
+        if id == self.identity.id || id.len() != 64 || hex::decode(id).is_err() {
+            return;
+        }
+        let name = name.trim();
+        let device_type = if valid_device_type(device_type) {
+            device_type
+        } else {
+            "unknown"
+        };
+        if !valid_name(name) || !valid_label(platform) || address.port() == 0 {
+            return;
+        }
+        let address = address.to_string();
+        let mut state = lock(&self.state);
+        let trusted = state.trusted.contains_key(id);
+        if let Some(index) = state.snapshot.peers.iter().position(|p| p.id == id) {
+            let p = &state.snapshot.peers[index];
+            if p.online {
+                return;
             }
+            let unchanged = p.address == address
+                && (trusted
+                    || (p.name == name && p.platform == platform && p.device_type == device_type));
+            let p = if unchanged {
+                &mut state.quiet().snapshot.peers[index]
+            } else {
+                &mut state.snapshot.peers[index]
+            };
+            p.last_seen = now();
+            if trusted {
+                p.remember_address(&address);
+                // Dial now rather than at the next reconnect tick.
+                self.reconnect_now.notify_one();
+            } else {
+                p.address = address;
+                p.name = name.into();
+                p.platform = platform.into();
+                p.device_type = device_type.into();
+            }
+        } else if state.snapshot.peers.len() < 256 {
+            let mut peer = Peer::unpaired(id, name, platform, device_type, &address);
+            peer.last_seen = now();
+            state.snapshot.peers.push(peer);
+        }
+    }
+    /// A Nearby device that stops announcing leaves the list. Paired devices
+    /// stay, shown as offline.
+    fn undiscovered(&self, fullname: &str) {
+        let Some(prefix) = fullname
+            .strip_prefix("OneConnect-")
+            .and_then(|rest| rest.split('.').next())
+            .filter(|prefix| prefix.len() == 12)
+        else {
+            return;
+        };
+        let mut guard = lock(&self.state);
+        let state = &mut *guard;
+        state.snapshot.peers.retain(|p| {
+            !p.id.starts_with(prefix)
+                || p.paired
+                || p.online
+                || state.trusted.contains_key(&p.id)
+                || state.sessions.contains_key(&p.id)
         });
-        self.track_task(task.abort_handle());
     }
 }

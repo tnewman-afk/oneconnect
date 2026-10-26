@@ -147,8 +147,15 @@ class ActivityNotifications(private val context: Context, private val send: (Rem
 
 /** Documented client-side HyperOS payload. Xiaomi decides eligibility for the signed app. */
 object XiaomiIsland {
+    /** HyperOS sets this system property; other Xiaomi firmware and other brands do not. */
+    val supported: Boolean by lazy {
+        runCatching {
+            Class.forName("android.os.SystemProperties").getMethod("get", String::class.java)
+                .invoke(null, "ro.mi.os.version.name") as? String
+        }.getOrNull().orEmpty().isNotBlank()
+    }
     fun attach(context: Context, notification: Notification, options: NotificationOptions, title: String, detail: String, progress: Int?) {
-        if (!options.xiaomiIsland || !Build.MANUFACTURER.equals("Xiaomi", true)) return
+        if (!options.xiaomiIsland || !supported) return
         val text = if (options.showDetails) detail.take(80) else "OneConnect"
         val iconKey = "miui.focus.pic_oneconnect"
         val picture = JSONObject().put("type", 1).put("pic", iconKey)

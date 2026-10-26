@@ -5,20 +5,22 @@ mod batch;
 #[cfg(windows)]
 mod memory;
 
-use oneconnect_daemon::Client;
+use oneconnect_daemon::{Client, Pool};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
     path::PathBuf,
     process::{Command, Stdio},
+    sync::Arc,
     sync::Mutex,
     time::{Duration, Instant},
 };
-use tauri::{Manager, State};
+use tauri::{ipc::Channel, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
 struct ServiceState {
     storage: PathBuf,
+    pool: Arc<Pool>,
     receive: PathBuf,
     binary: PathBuf,
     last_launch: Mutex<Option<Instant>>,
@@ -27,11 +29,13 @@ struct ServiceState {
 struct ClipboardState(Mutex<Option<arboard::Clipboard>>);
 struct BatchState(std::sync::Arc<batch::Queue>);
 struct BatchBackend {
-    storage: PathBuf,
+    pool: Arc<Pool>,
 }
 impl BatchBackend {
     fn request(&self, request: Value) -> Result<Value, String> {
-        let response = Client::request(&self.storage, request)
+        let response = self
+            .pool
+            .request(request)
             .map_err(|_| "Couldn’t reach the connection service.".to_owned())?;
         if response["ok"] != true {
             return Err(response["error"]
@@ -47,16 +51,15 @@ impl batch::Backend for BatchBackend {
         self.request(json!({"action":"snapshot"}))
     }
     fn send(&self, peer: &str, path: &std::path::Path) -> Result<String, batch::SendError> {
-        let response = Client::request(
-            &self.storage,
-            json!({"action":"send_file","peerId":peer,"path":path}),
-        )
-        .map_err(|_| {
-            batch::SendError::Uncertain(
+        let response = self
+            .pool
+            .request(json!({"action":"send_file","peerId":peer,"path":path}))
+            .map_err(|_| {
+                batch::SendError::Uncertain(
                 "Couldn’t confirm this file’s result. Check the receiving device before retrying."
                     .into(),
             )
-        })?;
+            })?;
         if response["ok"] != true {
             return Err(batch::SendError::Rejected(
                 response["error"]
@@ -154,6 +157,24 @@ enum ServiceAction {
     RenameLocal {
         name: String,
     },
+    Revision,
+    RequestGrant {
+        #[serde(rename = "peerId")]
+        peer_id: String,
+        feature: FeaturePermission,
+    },
+    DismissGrantRequest {
+        #[serde(rename = "requestId")]
+        request_id: String,
+    },
+    MarkOpened {
+        #[serde(rename = "messageId")]
+        message_id: String,
+    },
+    TestConnection {
+        #[serde(rename = "peerId")]
+        peer_id: String,
+    },
 }
 
 fn launch_service(state: &ServiceState) -> Result<(), String> {
@@ -173,8 +194,6 @@ fn launch_service(state: &ServiceState) -> Result<(), String> {
         .arg(&state.storage)
         .arg("--receive-dir")
         .arg(&state.receive)
-        .arg("--name")
-        .arg("My computer")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -204,13 +223,13 @@ async fn connection_addresses() -> Result<Vec<String>, String> {
 #[tauri::command]
 async fn create_pairing_code(app: tauri::AppHandle) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let storage = &app.state::<ServiceState>().storage;
-        let current = Client::request(storage, json!({"action":"snapshot"})).map_err(|_| "Couldn’t reach the connection service.")?;
+        let pool = &app.state::<ServiceState>().pool;
+        let current = pool.request(json!({"action":"snapshot"})).map_err(|_| "Couldn’t reach the connection service.")?;
         let port = current["snapshot"]["localDevice"]["port"].as_u64()
             .filter(|port| (1..=65535).contains(port)).ok_or("The connection service is not ready.")?;
         let endpoints: Vec<_> = addresses::read()?.into_iter().take(4).map(|host| format!("{host}:{port}")).collect();
         if endpoints.is_empty() { return Err("Connect this computer to a network, then try again.".into()); }
-        let response = Client::request(storage, json!({"action":"create_invitation","endpoints":endpoints})).map_err(|_| "Couldn’t create a pairing code.")?;
+        let response = pool.request(json!({"action":"create_invitation","endpoints":endpoints})).map_err(|_| "Couldn’t create a pairing code.")?;
         if response["ok"] != true { return Err(response["error"].as_str().unwrap_or("Couldn’t create a pairing code.").to_owned()); }
         let code = &response["invitation"];
         // The raw URL/token stays native; the webview receives only drawing
@@ -222,11 +241,11 @@ async fn create_pairing_code(app: tauri::AppHandle) -> Result<Value, String> {
 #[tauri::command]
 async fn revoke_pairing_code(app: tauri::AppHandle, invitation_id: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let response = Client::request(
-            &app.state::<ServiceState>().storage,
-            json!({"action":"revoke_invitation","invitationId":invitation_id}),
-        )
-        .map_err(|_| "Couldn’t close this pairing code.".to_owned())?;
+        let response = app
+            .state::<ServiceState>()
+            .pool
+            .request(json!({"action":"revoke_invitation","invitationId":invitation_id}))
+            .map_err(|_| "Couldn’t close this pairing code.".to_owned())?;
         if response["ok"] != true {
             return Err("Couldn’t close this pairing code.".into());
         }
@@ -240,13 +259,13 @@ async fn revoke_pairing_code(app: tauri::AppHandle, invitation_id: String) -> Re
 async fn service_snapshot(app: tauri::AppHandle) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<ServiceState>();
-        if let Ok(response) = Client::request(&state.storage, json!({ "action": "snapshot" })) {
+        if let Ok(response) = state.pool.request(json!({ "action": "snapshot" })) {
             return Ok(response);
         }
         launch_service(&state)?;
         for _ in 0..40 {
             std::thread::sleep(Duration::from_millis(125));
-            if let Ok(response) = Client::request(&state.storage, json!({ "action": "snapshot" })) {
+            if let Ok(response) = state.pool.request(json!({ "action": "snapshot" })) {
                 return Ok(response);
             }
         }
@@ -256,16 +275,54 @@ async fn service_snapshot(app: tauri::AppHandle) -> Result<Value, String> {
     .map_err(|_| "Couldn’t reach the connection service.".to_owned())?
 }
 
+/// Stream engine state to the webview: a snapshot, then event batches. If the
+/// service is missing it is started; if it stops, the stream resumes with a
+/// fresh snapshot. Ends when the webview's channel goes away.
+#[tauri::command]
+fn subscribe_service(app: tauri::AppHandle, channel: Channel<Value>) {
+    std::thread::spawn(move || {
+        let storage = app.state::<ServiceState>().storage.clone();
+        let mut open = true;
+        let mut delay = Duration::from_millis(250);
+        while open {
+            let mut delivered = false;
+            let result = Client::subscribe(&storage, |frame| {
+                delivered = true;
+                open = channel.send(frame).is_ok();
+                open
+            });
+            if !open {
+                break;
+            }
+            if delivered {
+                delay = Duration::from_millis(250);
+            }
+            let error = match result {
+                Ok(()) => "The connection service stopped.".to_owned(),
+                Err(_) => {
+                    let _ = launch_service(&app.state::<ServiceState>());
+                    "The connection service hasn’t responded yet.".to_owned()
+                }
+            };
+            open = channel
+                .send(json!({"type":"unavailable","error":error}))
+                .is_ok();
+            std::thread::sleep(delay);
+            delay = (delay * 2).min(Duration::from_secs(5));
+        }
+    });
+}
+
 #[tauri::command]
 async fn service_action(
     state: State<'_, ServiceState>,
     request: ServiceAction,
 ) -> Result<Value, String> {
-    let storage = state.storage.clone();
+    let pool = state.pool.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let value =
             serde_json::to_value(request).map_err(|_| "Couldn’t read that request.".to_owned())?;
-        Client::request(&storage, value).map_err(|_| {
+        pool.request(value).map_err(|_| {
             "Couldn’t reach the connection service. Check your connection and try again.".to_owned()
         })
     })
@@ -277,7 +334,9 @@ async fn service_action(
 async fn select_files(app: tauri::AppHandle, peer_id: String) -> Result<batch::Envelope, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<ServiceState>();
-        let snapshot = Client::request(&state.storage, json!({ "action": "snapshot" }))
+        let snapshot = state
+            .pool
+            .request(json!({ "action": "snapshot" }))
             .map_err(|_| "The connection service is unavailable.".to_owned())?;
         let allowed = snapshot
             .pointer("/snapshot/peers")
@@ -362,11 +421,11 @@ async fn publish_library_files(app: tauri::AppHandle, photos: bool) -> Result<Va
             );
         }
         let Some(files) = dialog.blocking_pick_files() else {
-            return Client::request(
-                &app.state::<ServiceState>().storage,
-                json!({"action":"snapshot"}),
-            )
-            .map_err(|e| e.to_string());
+            return app
+                .state::<ServiceState>()
+                .pool
+                .request(json!({"action":"snapshot"}))
+                .map_err(|e| e.to_string());
         };
         if files.len() > 32 {
             return Err("Choose up to 32 files at a time".into());
@@ -375,20 +434,19 @@ async fn publish_library_files(app: tauri::AppHandle, photos: bool) -> Result<Va
             let path = file
                 .into_path()
                 .map_err(|_| "Choose a file on this computer")?;
-            let response = Client::request(
-                &app.state::<ServiceState>().storage,
-                json!({"action":"publish_file","path":path}),
-            )
-            .map_err(|e| e.to_string())?;
+            let response = app
+                .state::<ServiceState>()
+                .pool
+                .request(json!({"action":"publish_file","path":path}))
+                .map_err(|e| e.to_string())?;
             if response["ok"] != true {
                 return Ok(response);
             }
         }
-        Client::request(
-            &app.state::<ServiceState>().storage,
-            json!({"action":"snapshot"}),
-        )
-        .map_err(|e| e.to_string())
+        app.state::<ServiceState>()
+            .pool
+            .request(json!({"action":"snapshot"}))
+            .map_err(|e| e.to_string())
     })
     .await
     .map_err(|_| "Could not add shared files".to_owned())?
@@ -403,7 +461,9 @@ async fn library_preview(
     use base64::Engine as _;
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<ServiceState>();
-        let snapshot = Client::request(&state.storage, json!({"action":"snapshot"}))
+        let snapshot = state
+            .pool
+            .request(json!({"action":"snapshot"}))
             .map_err(|_| "Service unavailable")?;
         let (root, path) = if let Some(id) = item_id {
             let id = uuid::Uuid::parse_str(&id)
@@ -576,13 +636,13 @@ fn main() {
             } else {
                 resource_binary
             };
+            let pool = Arc::new(Pool::new(&storage)?);
             app.manage(BatchState(batch::Queue::new(std::sync::Arc::new(
-                BatchBackend {
-                    storage: storage.clone(),
-                },
+                BatchBackend { pool: pool.clone() },
             ))));
             app.manage(ServiceState {
                 storage,
+                pool,
                 receive,
                 binary,
                 last_launch: Mutex::new(None),
@@ -598,6 +658,7 @@ fn main() {
             create_pairing_code,
             revoke_pairing_code,
             service_snapshot,
+            subscribe_service,
             service_action,
             select_files,
             batch_snapshot,
@@ -628,6 +689,23 @@ mod tests {
             json!({"action":"send_text","peerId":"peer","text":"hello","kind":"text"})
         )
         .is_ok());
+        for request in [
+            json!({"action":"revision"}),
+            json!({"action":"request_grant","peerId":"peer","feature":"library"}),
+            json!({"action":"dismiss_grant_request","requestId":"request"}),
+            json!({"action":"mark_opened","messageId":"message"}),
+            json!({"action":"test_connection","peerId":"peer"}),
+        ] {
+            let parsed = serde_json::from_value::<ServiceAction>(request.clone()).unwrap();
+            assert_eq!(serde_json::to_value(parsed).unwrap(), request);
+        }
+        assert!(serde_json::from_value::<ServiceAction>(
+            json!({"action":"request_grant","peerId":"peer","feature":"shell"})
+        )
+        .is_err());
+        assert!(
+            serde_json::from_value::<ServiceAction>(json!({"action":"network_changed"})).is_err()
+        );
     }
 
     #[test]

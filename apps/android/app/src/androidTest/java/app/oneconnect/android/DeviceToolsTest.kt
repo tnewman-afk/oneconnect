@@ -14,7 +14,7 @@ class DeviceToolsTest {
     @Test fun deviceNavigationKeepsItsContextAndClipboardUsesItsOwnAction() {
         val sent = mutableListOf<Pair<String, String>>()
         compose.setContent {
-            OneConnectTheme { OneConnectScreen(AppState(Snapshot(peers = listOf(peer)), running = true), dark = true, motion = false,
+            OneConnectTheme { OneConnectScreen(AppState(Snapshot(peers = listOf(peer)), running = true), theme = ThemeChoice.DARK, motion = false,
                 onCommand = { _, _ -> }, onSendText = { _, _ -> fail("Clipboard was sent as text") }, onPickFile = {},
                 onClipboard = { "Test clipboard" }, onCopy = {}, onReceivedFile = {}, onSaveReceivedFile = {}, onRename = {},
                 onRunningChange = {}, onNotifications = {}, onThemeChange = {}, onMotionChange = {}, onShareTo = {},
@@ -24,7 +24,7 @@ class DeviceToolsTest {
         compose.onNodeWithText(peer.name).performClick()
         compose.onNodeWithContentDescription("All devices").assertIsDisplayed()
         compose.onNodeWithText("Send clipboard").performScrollTo().performClick()
-        compose.onNodeWithText("Set Test PC clipboard").assertIsDisplayed()
+        compose.onNodeWithText("Send clipboard to Test PC").assertIsDisplayed()
         compose.onNodeWithText("Send", useUnmergedTree = true).performClick()
         assertEquals(listOf("pc" to "Test clipboard"), sent)
         compose.onNodeWithText("Media", useUnmergedTree = true).performClick()

@@ -1,76 +1,74 @@
-import { useEffect, useRef, useState } from 'react';
-import { Activity, ArrowDownLeft, ArrowRight, ArrowUpRight, Check, ChevronRight, Clipboard, Copy, FileUp, Folder, Globe2, HelpCircle, Image, Inbox, Laptop, Link2, LoaderCircle, Monitor, Moon, Plus, Radio, Search, Send, Settings2, ShieldCheck, Smartphone, Sun, Wifi, X } from 'lucide-react';
-import { Brand, DeviceScene, EmptyState, Modal, PlatformIcon, TransferRow } from './components';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowDownLeft, ArrowRight, Check, Clipboard, Copy, Folder, Globe2, HelpCircle, History, Image, Link2, LoaderCircle, Monitor, Plus, Radio, Search, Send, Settings2, ShieldCheck, Wifi, X } from 'lucide-react';
+import { Brand, DeviceIcon, EmptyState, Modal, TransferRow, deviceTypeLabel } from './components';
 import DeviceDetail from './DeviceDetail';
 import Library from './Library';
 import BatteryStatus from './BatteryStatus';
 import BatchPanel from './BatchPanel';
 import PairingDialog from './PairingDialog';
 import ConnectionAddresses from './ConnectionAddresses';
-import { canSend, friendlyError, isActive, isComplete, readableBytes, shareableText } from './model';
+import { deviceStatus, friendlyError, isActive, isLink, nameProblem, shareableText } from './model';
 import type { Peer } from './model';
 import * as service from './service';
-import { useService } from './use-service';
+import { actionKey, useService } from './use-service';
 import { useFileQueue } from './use-file-queue';
 import { useWindowMotion } from './use-window-motion';
 
-type Page = 'devices' | 'transfers' | 'clipboard' | 'inbox' | 'photos' | 'files' | 'settings';
-type Theme = 'dark' | 'light';
+type Page = 'devices' | 'activity' | 'photos' | 'files' | 'settings';
+type ThemeChoice = 'system' | 'light' | 'dark';
 const pages = [
   { id: 'devices' as const, title: 'Devices', icon: Monitor },
-  { id: 'transfers' as const, title: 'Transfers', icon: ArrowUpRight },
-  { id: 'clipboard' as const, title: 'Clipboard', icon: Clipboard },
-  { id: 'inbox' as const, title: 'Inbox', icon: Inbox },
-  { id: 'files' as const, title: 'Files', icon: Folder },
+  { id: 'activity' as const, title: 'Activity', icon: History },
+  { id: 'files' as const, title: 'Shared files', icon: Folder },
   { id: 'photos' as const, title: 'Photos', icon: Image },
 ];
-const titles: Record<Page, { eyebrow: string; title: string; description: string }> = {
-  devices: { eyebrow: 'DEVICES', title: 'Your devices', description: 'Select a device to send files, share a clipboard or change its permissions.' },
-  transfers: { eyebrow: 'TRANSFERS', title: 'Transfers', description: 'Track sent and received files.' },
-  clipboard: { eyebrow: 'CLIPBOARD', title: 'Send clipboard', description: 'Replace the clipboard on another device.' },
-  inbox: { eyebrow: 'INBOX', title: 'Received messages', description: 'Text and links from your paired devices.' },
-  photos: { eyebrow: 'PHOTOS', title: 'Photos', description: 'Browse and download shared photos.' },
-  files: { eyebrow: 'FILES', title: 'Files', description: 'Browse shared files on your devices.' },
-  settings: { eyebrow: 'SETTINGS', title: 'Settings', description: 'Device name, appearance and connection settings.' },
-};
-function getTheme(): Theme {
-  try { return localStorage.getItem('oneconnect.ui.v1.theme') === 'light' ? 'light' : 'dark'; } catch { return 'dark'; }
+const titles: Record<Page, string> = { devices: 'Devices', activity: 'Activity', photos: 'Photos', files: 'Shared files', settings: 'Settings' };
+const THEME_KEY = 'oneconnect.ui.v2.theme';
+function getTheme(): ThemeChoice {
+  try { const stored = localStorage.getItem(THEME_KEY); return stored === 'light' || stored === 'dark' ? stored : 'system'; } catch { return 'system'; }
 }
+function systemTheme(): 'light' | 'dark' {
+  return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+}
+const PAIRING = 'add-device';
+const RENAME = 'rename_local';
 
 export default function App() {
   useWindowMotion();
   const state = useService();
   const fileQueue = useFileQueue();
-  const { data, available, loading, busy, error, setError, run, refresh } = state;
+  const { data, available, loading, connectionError, run, refresh, pending, errorFor, clearError, setError } = state;
   const [page, setPage] = useState<Page>('devices');
-  const [theme, setTheme] = useState<Theme>(getTheme);
+  const [theme, setTheme] = useState<ThemeChoice>(getTheme);
   const [search, setSearch] = useState('');
   const [pairing, setPairing] = useState(false);
   const [pairingId, setPairingId] = useState<string>();
   const [selectedId, setSelectedId] = useState<string>();
-  const [destinationId, setDestinationId] = useState('');
-  const [clipboard, setClipboard] = useState<string>();
-  const [clipboardLoading, setClipboardLoading] = useState(false);
   const [toast, setToast] = useState('');
   const [help, setHelp] = useState(false);
-  const [deviceName, setDeviceName] = useState('');
+  const [deviceName, setDeviceName] = useState<string>();
   const searchRef = useRef<HTMLInputElement>(null);
-  const peers = data?.peers.filter((peer) => peer.paired) ?? [];
-  const onlinePeers = peers.filter((peer) => peer.online);
+  const allPeers = data?.peers ?? [];
+  const peers = allPeers.filter((peer) => peer.paired);
+  const nearby = allPeers.filter((peer) => !peer.paired && !data?.pairingRequests.some((request) => request.peerId === peer.id));
   const selectedPeer = peers.find((peer) => peer.id === selectedId);
-  const destination = onlinePeers.find((peer) => peer.id === destinationId) ?? onlinePeers[0];
   const filteredPeers = peers.filter((peer) => `${peer.name} ${peer.platform}`.toLowerCase().includes(search.toLowerCase()));
   const transfers = data?.transfers ?? [];
   const messages = data?.messages ?? [];
-  const subtitle = titles[page];
-  const sendAllowed = canSend(available, destination) && !busy;
-  const completed = transfers.filter(isComplete);
   const activeCount = transfers.filter(isActive).length;
-  const receivedCount = messages.length;
+  const localName = data?.localDevice.name ?? '';
+  const nameDraft = deviceName ?? localName;
+  const nameError = deviceName !== undefined ? nameProblem(deviceName) : '';
+  const peerName = (id: string) => allPeers.find((peer) => peer.id === id)?.name ?? 'Device';
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    try { localStorage.setItem('oneconnect.ui.v1.theme', theme); } catch { /* UI preferences are optional. */ }
+    const apply = () => { document.documentElement.dataset.theme = theme === 'system' ? systemTheme() : theme; };
+    apply();
+    try { if (theme === 'system') localStorage.removeItem(THEME_KEY); else localStorage.setItem(THEME_KEY, theme); } catch { /* UI preferences are optional. */ }
+    if (theme !== 'system' || typeof window.matchMedia !== 'function') return;
+    const query = window.matchMedia('(prefers-color-scheme: light)');
+    query.addEventListener?.('change', apply);
+    return () => query.removeEventListener?.('change', apply);
   }, [theme]);
   useEffect(() => { window.scrollTo(0, 0); }, [page]);
   useEffect(() => {
@@ -80,67 +78,78 @@ export default function App() {
   }, [toast]);
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); setPage('devices'); searchRef.current?.focus(); }
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'n') { event.preventDefault(); setPairingId(undefined); setPairing(true); }
+      const command = event.ctrlKey || event.metaKey;
+      if (command && event.key.toLowerCase() === 'k') { event.preventDefault(); setPage('devices'); window.setTimeout(() => searchRef.current?.focus()); }
+      if (command && event.key.toLowerCase() === 'n') { event.preventDefault(); setPairingId(undefined); setPairing(true); }
+      if (command && event.key === ',') { event.preventDefault(); setPage('settings'); }
+      if (event.key === 'F1') { event.preventDefault(); setHelp(true); }
     };
     document.addEventListener('keydown', keydown);
     return () => document.removeEventListener('keydown', keydown);
   }, []);
-  async function loadClipboard() {
-    setClipboardLoading(true);
-    try { setClipboard(await service.readClipboard()); setError(''); }
-    catch (failure) { setError(friendlyError(failure)); }
-    finally { setClipboardLoading(false); }
-  }
   async function copy(text: string) {
-    try { await service.writeClipboard(text); setToast('Copied to this device.'); }
-    catch (failure) { setError(friendlyError(failure)); }
+    try { await service.writeClipboard(text); setToast('Copied.'); }
+    catch (failure) { setToast(friendlyError(failure)); }
   }
-  async function sendFiles(peer = destination) {
-    if (!canSend(available, peer) || busy || fileQueue.busy || !peer) return;
-    if (await fileQueue.choose(peer.id)) { setSelectedId(undefined); setPage('transfers'); }
+  async function sendFiles(peer: Peer) {
+    if (!available || !peer.online || fileQueue.busy) return;
+    if (await fileQueue.choose(peer.id)) { setSelectedId(undefined); setPage('activity'); }
   }
-  function showPeerClipboard(peer: Peer) { setDestinationId(peer.id); setSelectedId(undefined); setPage('clipboard'); }
-  function openPairing(id?: string) { setPairingId(id); setPairing(true); }
+  /** One click: read this PC's clipboard and send it, with no page change. */
+  const sendClipboard = useCallback(async (peer: Peer) => {
+    const key = `clipboard:${peer.id}`;
+    const response = await run(async () => {
+      const text = await service.readClipboard();
+      if (!text.trim()) throw new Error('Your clipboard is empty. Copy some text first.');
+      if (!shareableText(text)) throw new Error('That clipboard is too large to send. Send it as a file instead.');
+      return service.perform({ action: 'send_text', peerId: peer.id, text, kind: 'clipboard' });
+    }, key);
+    if (response) setToast(`Clipboard sent to ${peer.name}.`);
+  }, [run]);
+  function openPairing(id?: string) { clearError(PAIRING); setPairingId(id); setPairing(true); }
+  function saveName() {
+    if (deviceName === undefined || nameError || deviceName.trim() === localName) { setDeviceName(undefined); return; }
+    void run({ action: 'rename_local', name: deviceName.trim() }).then((response) => { if (response) { setDeviceName(undefined); setToast('Name saved. Your other devices see it now.'); } });
+  }
 
-  const destinationSelect = <div className="destination-field"><span>Send to</span><select aria-label="Destination device" value={destination?.id ?? ''} onChange={(event) => setDestinationId(event.target.value)} disabled={!available || !onlinePeers.length}>{onlinePeers.length ? onlinePeers.map((peer) => <option key={peer.id} value={peer.id}>{peer.name}</option>) : <option value="">Pair a device first</option>}</select><ChevronRight size={15} /></div>;
-  const fileCard = <section className="panel send-panel"><div className="panel-heading"><span className="eyebrow">QUICK SEND</span><span className="keyboard-hint">FILES & PHOTOS</span></div><div className="send-art"><FileUp size={31} /><span className="send-art-spark spark-one" /><span className="send-art-spark spark-two" /></div><h3>Send files</h3><p>Choose up to 32 files. Send them to a trusted device, one at a time.</p>{destinationSelect}<button className="button primary full" onClick={() => void sendFiles()} disabled={!sendAllowed || fileQueue.busy}>{fileQueue.selecting ? <LoaderCircle size={17} className="spin" /> : <Plus size={18} />}{fileQueue.selecting ? 'Choosing files…' : 'Choose files'}</button>{fileQueue.busy && !fileQueue.selecting ? <button className="text-button queue-link" onClick={() => setPage('transfers')}>View your file queue <ArrowRight size={15} /></button> : <span className="under-button">{sendAllowed ? 'Encrypted all the way.' : 'Connect an online device to send.'}</span>}</section>;
-
+  const serviceProblem = !available || connectionError;
   return <div className="app-shell">
     <a href="#main-content" className="skip-link">Skip to content</a>
-    <aside className="sidebar"><div className="sidebar-brand"><Brand /></div><div className="workspace-label">YOUR SPACE</div><nav aria-label="Main navigation">{pages.map(({ id, title, icon: Icon }) => <button key={id} className={`nav-item ${page === id ? 'active' : ''}`} onClick={() => setPage(id)} aria-current={page === id ? 'page' : undefined}><Icon size={19} /><span>{title}</span>{id === 'transfers' && activeCount > 0 && <span className="nav-count">{activeCount}</span>}{id === 'inbox' && receivedCount > 0 && <span className="nav-count muted">{receivedCount}</span>}</button>)}</nav>
-      <div className="sidebar-bottom"><div className="local-device-mini"><span className="mini-device-icon"><PlatformIcon platform={data?.localDevice.platform ?? 'windows'} size={19} /></span><div><strong>{data?.localDevice.name ?? 'This computer'}</strong><span><span className={`status-dot ${available ? 'online' : ''}`} />{available ? 'Ready to connect' : 'Not connected'}</span></div></div><button className={`nav-item ${page === 'settings' ? 'active' : ''}`} onClick={() => setPage('settings')} aria-current={page === 'settings' ? 'page' : undefined}><Settings2 size={19} />Settings</button><button className="nav-item" onClick={() => setHelp(true)}><HelpCircle size={19} />Help</button><div className="build-label"><span>ONECONNECT</span><span>0.1 / EARLY ACCESS</span></div></div>
+    <aside className="sidebar"><div className="sidebar-brand"><Brand /></div><nav aria-label="Main navigation">{pages.map(({ id, title, icon: Icon }) => <button key={id} className={`nav-item ${page === id ? 'active' : ''}`} onClick={() => setPage(id)} aria-current={page === id ? 'page' : undefined}><Icon size={19} /><span>{title}</span>{id === 'activity' && activeCount > 0 && <span className="nav-count" aria-label={`${activeCount} in progress`}>{activeCount}</span>}</button>)}</nav>
+      <div className="sidebar-bottom"><div className="local-device-mini"><span className="mini-device-icon"><DeviceIcon type={data?.localDevice.deviceType} platform={data?.localDevice.platform ?? 'windows'} size={19} /></span><div><span className="identity-label">This PC</span><strong title={localName}>{localName || 'Starting…'}</strong></div></div><button className={`nav-item ${page === 'settings' ? 'active' : ''}`} onClick={() => setPage('settings')} aria-current={page === 'settings' ? 'page' : undefined}><Settings2 size={19} />Settings</button><button className="nav-item" onClick={() => setHelp(true)}><HelpCircle size={19} />Help</button></div>
     </aside>
-    <div className="main-shell"><header className="topbar"><div className="breadcrumb">Your space <ChevronRight size={13} /><span>{page === 'settings' ? 'Settings' : pages.find((item) => item.id === page)?.title}</span></div><div className="topbar-actions"><div className="search-field"><Search size={16} /><input ref={searchRef} aria-label="Search devices" placeholder="Find a device" value={search} onChange={(event) => { setSearch(event.target.value); if (page !== 'devices') setPage('devices'); }} /><kbd>Ctrl K</kbd></div><button className="icon-button theme-button" onClick={() => setTheme((current) => current === 'dark' ? 'light' : 'dark')} aria-label={`Use ${theme === 'dark' ? 'light' : 'dark'} theme`}>{theme === 'dark' ? <Sun size={19} /> : <Moon size={19} />}</button><div className="profile-chip" title="Your local device"><span>1</span></div></div></header>
-      <main id="main-content"><div className="page-heading"><div><span className="eyebrow">{subtitle.eyebrow}</span><h1>{subtitle.title}</h1><p>{subtitle.description}</p></div><button className="button primary pair-button" onClick={() => openPairing()}><Plus size={18} />Pair a device</button></div>
-        {(!available || error) && <div className={`service-banner ${error ? 'has-error' : ''}`} role={error ? 'alert' : 'status'}><span className="banner-icon">{loading ? <LoaderCircle size={18} className="spin" /> : <Radio size={18} />}</span><div><strong>{loading ? 'Starting your connection service…' : available ? 'Something needs your attention' : service.nativeAvailable ? 'Connection service needs a moment' : 'You’re looking at the desktop interface'}</strong><span>{error || (service.nativeAvailable ? 'Checking your local connection service.' : 'Open the native OneConnect app to discover devices and start sharing.')}</span></div>{service.nativeAvailable && <button className="text-button" onClick={() => { setError(''); void refresh(); }}>Retry <ArrowRight size={15} /></button>}</div>}
-        {(data?.pairingRequests.length ?? 0) > 0 && <div className="pair-request-banner"><ShieldCheck size={20} /><div><strong>{data?.pairingRequests[0]?.peerName} wants to connect</strong><span>Check the code on both screens to pair.</span></div><button className="button small primary" onClick={() => openPairing(data?.pairingRequests[0]?.id)}>Check code <ArrowRight size={15} /></button></div>}
-
+    <div className="main-shell">
+      <main id="main-content"><div className="page-heading"><h1>{titles[page]}</h1>{page === 'devices' && <div className="page-heading-actions">{peers.length > 0 && <div className="search-field"><Search size={16} /><input ref={searchRef} aria-label="Find a device" placeholder="Find a device" value={search} onChange={(event) => setSearch(event.target.value)} /><kbd>Ctrl K</kbd></div>}<button className="button primary pair-button" onClick={() => openPairing()}><Plus size={18} />Add device</button></div>}</div>
+        {serviceProblem && <div className={`service-banner ${connectionError ? 'has-error' : ''}`} role={connectionError ? 'alert' : 'status'}><span className="banner-icon">{loading ? <LoaderCircle size={18} className="spin" /> : <Radio size={18} />}</span><div><strong>{loading ? 'Starting the connection service…' : service.nativeAvailable ? 'The connection service isn’t responding' : 'This is a preview of the desktop app'}</strong><span>{connectionError || (service.nativeAvailable ? 'Checking the connection service on this PC.' : 'Open the OneConnect app to find and add devices.')}</span></div>{service.nativeAvailable && <button className="text-button" onClick={() => void refresh()}>Retry <ArrowRight size={15} /></button>}</div>}
+        {(data?.pairingRequests.length ?? 0) > 0 && !pairing && <div className="pair-request-banner"><ShieldCheck size={20} /><div><strong>{data?.pairingRequests[0]?.peerName} wants to connect</strong><span>Check the code on both screens before adding it.</span></div><button className="button small primary" onClick={() => openPairing(data?.pairingRequests[0]?.id)}>Review <ArrowRight size={15} /></button></div>}
         {fileQueue.error && <p className="queue-error" role="alert">{fileQueue.error}</p>}
 
-        {page === 'devices' && <div className="page-content dashboard-grid"><div className="primary-column"><section className="hero-panel"><div className="hero-copy"><span className="pill"><span className={`status-dot ${available ? 'online' : ''}`} />{available ? 'LOCAL CONNECTIONS' : 'CONNECT YOUR DEVICES'}</span><h2>Connect your<br /><span>devices.</span></h2><p>Send files, sync clipboards<br />and control media.</p><button className="text-button" onClick={() => openPairing()}>{peers.length ? 'Connect another device' : 'Make your first connection'} <ArrowRight size={17} /></button></div><DeviceScene searching={available && data?.discoveryRunning === true} /></section>
-          <section className="device-section"><div className="section-heading"><h2>Your devices <span>{peers.length.toString().padStart(2, '0')}</span></h2><span className="scanning-label"><span className={`status-dot ${available && data?.discoveryRunning ? 'online' : ''}`} />{available && data?.discoveryRunning ? 'Looking nearby' : 'Local connections'}</span></div>{filteredPeers.length ? <div className="device-grid">{filteredPeers.map((peer, index) => <button className="device-card" key={peer.id} style={{ animationDelay: `${index * 45}ms` }} onClick={() => setSelectedId(peer.id)}><div className="device-card-top"><span className={`device-icon ${peer.online ? 'connected' : ''}`}><PlatformIcon platform={peer.platform} size={27} /></span><span className={`device-state ${peer.online && available ? 'online' : ''}`}><span className="status-dot" />{peer.online && available ? 'Online' : 'Offline'}</span></div><strong>{peer.name}</strong><span className="device-platform">{peer.platform} <i>·</i> Paired</span><BatteryStatus peer={peer} available={available} /><span className="device-card-footer"><ShieldCheck size={14} />Trusted connection <ArrowUpRight size={16} /></span></button>)}</div> : <div className="empty-device-card"><div className="empty-device-pair"><Monitor size={29} /><span /><Smartphone size={23} /></div><div><h3>{search ? 'No devices match that search.' : 'Meet your next connection.'}</h3><p>{search ? 'Try a different name or clear the search.' : 'Add a phone or computer. Keep the things you need close.'}</p></div><button className="icon-button round" aria-label={search ? 'Clear search' : 'Pair your first device'} onClick={() => search ? setSearch('') : openPairing()}>{search ? <X size={18} /> : <Plus size={20} />}</button></div>}</section>
-          <section className="panel recent-panel"><div className="section-heading"><h2>Recently moved</h2><button className="text-button subtle" onClick={() => setPage('transfers')}>View all <ArrowRight size={15} /></button></div>{transfers.length ? [...transfers].reverse().slice(0, 3).map((transfer) => <TransferRow key={transfer.id} transfer={transfer} peerName={peers.find((peer) => peer.id === transfer.peerId)?.name ?? 'Device'} busy={busy} onCancel={() => void run({ action: 'cancel_transfer', transferId: transfer.id })} />) : <div className="quiet-empty"><Activity size={20} /><span>Recent transfers will appear here.</span></div>}</section>
-        </div><aside className="secondary-column">{fileCard}<section className="panel connection-guide"><span className="eyebrow">GET CONNECTED</span><h3>Pair your devices</h3><ol><li><span>01</span><div><strong>Open on both devices</strong><p>OneConnect for Windows, Linux or Android.</p></div></li><li><span>02</span><div><strong>Choose a device</strong><p>Use the same network or connect by address.</p></div></li><li><span>03</span><div><strong>Compare the codes</strong><p>Verify the code on both screens.</p></div></li></ol><button className="text-button" onClick={() => setHelp(true)}>Connection help <ArrowRight size={15} /></button></section><div className="private-note"><ShieldCheck size={18} /><span>Direct device connections.<br />No account required.</span></div></aside></div>}
-
-        {page === 'transfers' && <div className="page-content dashboard-grid"><div className="primary-column">{fileQueue.batch && <BatchPanel batch={fileQueue.batch} cancelling={fileQueue.cancelling} onCancel={() => void fileQueue.cancel()} />}<div className="stats-row"><div className="stat-panel"><span className="stat-icon"><ArrowUpRight size={20} /></span><div><strong>{completed.length}</strong><span>Files delivered</span></div></div><div className="stat-panel"><span className="stat-icon lime"><Folder size={20} /></span><div><strong>{readableBytes(completed.reduce((sum, item) => sum + item.totalBytes, 0))}</strong><span>Moved between devices</span></div></div></div><section className="panel transfer-list"><div className="section-heading"><h2>Your transfers</h2><span className="small-muted">{activeCount ? `${activeCount} in progress` : 'All activity'}</span></div>{transfers.length ? [...transfers].reverse().map((transfer) => <TransferRow key={transfer.id} transfer={transfer} peerName={peers.find((peer) => peer.id === transfer.peerId)?.name ?? 'Device'} busy={busy} onCancel={() => void run({ action: 'cancel_transfer', transferId: transfer.id })} />) : <EmptyState icon={<ArrowUpRight size={31} />} title="Ready when you are." description="Send your first file and follow its progress here." />}</section>{data?.receiveDirectory && <div className="receive-location"><Folder size={17} /><span>Received files go to <code>{data.receiveDirectory}</code></span></div>}</div><aside className="secondary-column">{fileCard}<section className="panel info-panel"><ShieldCheck size={23} /><h3>Between you and your device.</h3><p>Files travel through an authenticated, encrypted connection after both devices approve pairing.</p></section></aside></div>}
-
-        {page === 'clipboard' && <div className="page-content dashboard-grid"><section className="panel clipboard-panel"><div className="section-heading"><h2>This device’s clipboard</h2><span className="pill small-pill">TEXT</span></div><p className="muted-text">Read your clipboard, check the text, then choose a device.</p>{clipboard === undefined ? <EmptyState icon={<Clipboard size={32} />} title="Current clipboard" description="Read the text copied on this computer."><button className="button secondary" disabled={!available || clipboardLoading} onClick={() => void loadClipboard()}>{clipboardLoading ? <LoaderCircle size={17} className="spin" /> : <Clipboard size={17} />}Read clipboard</button></EmptyState> : <><label className="field-label" htmlFor="clipboard-content">Text to share</label><textarea id="clipboard-content" className="clipboard-content" value={clipboard} maxLength={32768} onChange={(event) => setClipboard(event.target.value)} placeholder="Your clipboard is empty. Copy some text or type here." /><div className="clipboard-controls"><button className="text-button" disabled={!available || clipboardLoading} onClick={() => void loadClipboard()}>Read again</button><button className="text-button subtle" onClick={() => setClipboard(undefined)}>Clear from view</button></div>{destinationSelect}<button className="button primary" disabled={!sendAllowed || !shareableText(clipboard)} onClick={() => { if (destination) void run({ action: 'send_text', peerId: destination.id, text: clipboard, kind: 'clipboard' }).then((response) => { if (response) setToast(`Sent to ${destination.name}.`); }); }}><Send size={17} />Send clipboard</button></>}</section><aside className="secondary-column"><section className="panel info-panel"><ShieldCheck size={23} /><h3>Clipboard sharing</h3><p>Send clipboard replaces the other device’s clipboard. Enable Synced clipboard in device settings to sync future copies.</p><button className="text-button" onClick={() => setPage('inbox')}>Open inbox <ArrowRight size={15} /></button></section></aside></div>}
-
-        {page === 'inbox' && <div className="page-content"><section className="panel inbox-panel"><div className="section-heading"><h2>From your devices</h2><span className="small-muted">{messages.length} received</span></div>{messages.length ? <div className="message-list">{[...messages].reverse().map((message) => <article className="message-card" key={message.id}><div className="message-heading"><span className="message-icon">{['link', 'url'].includes(message.kind) ? <Link2 size={18} /> : message.kind === 'clipboard' ? <Clipboard size={18} /> : <Send size={18} />}</span><div><strong>{peers.find((peer) => peer.id === message.peerId)?.name ?? 'Trusted device'}</strong><span>{message.kind === 'clipboard' ? 'Clipboard' : ['link', 'url'].includes(message.kind) ? 'Link' : 'Text'} <i>·</i> {new Date(message.receivedAt > 1e12 ? message.receivedAt : message.receivedAt * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span></div><button className="icon-button" disabled={!available} aria-label="Copy received text" onClick={() => void copy(message.text)}><Copy size={17} /></button></div><p>{message.text}</p></article>)}</div> : <EmptyState icon={<ArrowDownLeft size={32} />} title="No messages yet" description="Text, links and clipboard shares arrive here. Pair a device, then send something over."><button className="button secondary" onClick={() => openPairing()}><Plus size={17} />Pair a device</button></EmptyState>}</section></div>}
-
-        {(page === 'photos' || page === 'files') && <div className="page-content"><Library photos={page === 'photos'} data={data} available={available} busy={busy} run={run} /></div>}
-
-        {page === 'settings' && <div className="page-content settings-grid"><section className="panel settings-panel"><div className="section-heading"><h2>This device</h2><Laptop size={21} className="muted-text" /></div><form onSubmit={(event) => { event.preventDefault(); void run({ action: 'rename_local', name: deviceName.trim() }).then((response) => { if (response) { setDeviceName(''); setToast('Your device name is updated.'); } }); }}><label className="field-label" htmlFor="device-name">Device name</label><div className="input-with-button rename-input"><input id="device-name" placeholder={data?.localDevice.name ?? 'This computer'} value={deviceName} onChange={(event) => setDeviceName(event.target.value)} maxLength={64} disabled={!available} /><button type="submit" disabled={!available || busy || !deviceName.trim()} aria-label="Save device name"><Check size={19} /></button></div><p className="field-help">This is how your other devices see this computer.</p></form><div className="setting-row"><div><strong>Receive folder</strong><p>{data?.receiveDirectory ?? 'Available in the desktop app'}</p></div><Folder size={19} className="muted-text" /></div><ConnectionAddresses available={available} port={data?.localDevice.port} onCopy={copy} /><div className="setting-row"><div><strong>Discovery</strong><p>{available && data?.discoveryRunning ? 'Looking for OneConnect on your local network' : 'Starts with the desktop connection service'}</p></div><Radio size={19} className={available ? 'success-text' : 'muted-text'} /></div></section>
-          <section className="panel settings-panel"><div className="section-heading"><h2>Look & feel</h2><Sun size={21} className="muted-text" /></div><p className="muted-text">Choose a dark or light theme.</p><div className="theme-options"><button className={`theme-option dark-option ${theme === 'dark' ? 'selected' : ''}`} aria-pressed={theme === 'dark'} onClick={() => setTheme('dark')}><div className="theme-preview"><span /><div><i /><i /><i /></div></div><span><Moon size={16} />Dark{theme === 'dark' && <Check size={16} />}</span></button><button className={`theme-option light-option ${theme === 'light' ? 'selected' : ''}`} aria-pressed={theme === 'light'} onClick={() => setTheme('light')}><div className="theme-preview"><span /><div><i /><i /><i /></div></div><span><Sun size={16} />Light{theme === 'light' && <Check size={16} />}</span></button></div><div className="setting-row"><div><strong>Reduced motion</strong><p>Animations follow your system’s reduced motion setting.</p></div><Activity size={19} className="muted-text" /></div></section>
-          <section className="panel settings-panel security-settings"><div className="section-heading"><h2>Connections & trust</h2><ShieldCheck size={21} className="success-text" /></div><div className="security-notes"><div><ShieldCheck size={20} /><strong>Verified pairing</strong><p>Compare the code on both screens before approving.</p></div><div><Globe2 size={20} /><strong>Across your networks</strong><p>You can enter a Tailscale address when your devices already use Tailscale. Built-in remote connectivity is in development.</p></div><div><Clipboard size={20} /><strong>Clipboard on request</strong><p>Clipboard reads and sends happen only when you ask.</p></div></div></section>
+        {page === 'devices' && <div className="page-content">
+          {peers.length === 0 && !search ? <section className="panel empty-devices"><h2>No devices yet</h2><p>Add a phone or computer to send files, share your clipboard, control media and more.</p><button className="button primary" onClick={() => openPairing()}><Plus size={18} />Add device</button><small>OneConnect works on your own network. No account needed.</small></section>
+            : <section className="device-section" aria-label="Your devices">{filteredPeers.length ? <div className="device-grid">{filteredPeers.map((peer) => <button className="device-card" key={peer.id} onClick={() => setSelectedId(peer.id)} aria-label={`${peer.name}, ${deviceTypeLabel(peer.deviceType, peer.platform)}, ${deviceStatus(available, peer)}`}><div className="device-card-top"><span className={`device-icon ${peer.online && available ? 'connected' : ''}`}><DeviceIcon type={peer.deviceType} platform={peer.platform} size={27} /></span><span className={`device-state ${peer.online && available ? 'online' : ''}`}><span className="status-dot" />{deviceStatus(available, peer)}</span></div><strong>{peer.name}</strong><span className="device-platform">{deviceTypeLabel(peer.deviceType, peer.platform)}</span><BatteryStatus peer={peer} available={available} /></button>)}</div> : <div className="quiet-empty"><span>No devices match that search.</span><button className="text-button" onClick={() => setSearch('')}>Clear search</button></div>}</section>}
+          {nearby.length > 0 && <section className="device-section nearby-section" aria-label="Nearby"><div className="section-heading"><h2>Nearby</h2><span className="scanning-label"><span className={`status-dot ${data?.discoveryRunning ? 'online' : ''}`} />{data?.discoveryRunning ? 'Looking…' : 'Discovery unavailable'}</span></div><div className="nearby-list">{nearby.map((peer) => <div key={peer.id} className="nearby-device"><span className="device-icon"><DeviceIcon type={peer.deviceType} platform={peer.platform} /></span><span><strong>{peer.name}</strong><small>{deviceTypeLabel(peer.deviceType, peer.platform)}</small></span><button className="button small secondary" onClick={() => openPairing()}>Add</button></div>)}</div></section>}
+          {transfers.length > 0 && <section className="panel recent-panel"><div className="section-heading"><h2>Recent activity</h2><button className="text-button subtle" onClick={() => setPage('activity')}>View all <ArrowRight size={15} /></button></div>{[...transfers].reverse().slice(0, 3).map((transfer) => <TransferRow key={transfer.id} transfer={transfer} peerName={peerName(transfer.peerId)} pending={pending(actionKey({ action: 'cancel_transfer', transferId: transfer.id }))} onCancel={() => void run({ action: 'cancel_transfer', transferId: transfer.id })} />)}</section>}
         </div>}
-        <footer className="page-footer"><span><span className={`status-dot ${available ? 'online' : ''}`} />{available ? `${onlinePeers.length} online · Local service running` : 'Early access · Desktop app required for connections'}</span><button className="text-button subtle" onClick={() => setHelp(true)}>Help <ArrowUpRight size={12} /></button></footer>
+
+        {page === 'activity' && <div className="page-content activity-page">{fileQueue.batch && <BatchPanel batch={fileQueue.batch} cancelling={fileQueue.cancelling} onCancel={() => void fileQueue.cancel()} />}
+          <section className="panel transfer-list" aria-label="Files"><div className="section-heading"><h2>Files</h2><span className="small-muted">{activeCount ? `${activeCount} in progress` : ''}</span></div>{transfers.length ? [...transfers].reverse().map((transfer) => <TransferRow key={transfer.id} transfer={transfer} peerName={peerName(transfer.peerId)} pending={pending(actionKey({ action: 'cancel_transfer', transferId: transfer.id }))} onCancel={() => void run({ action: 'cancel_transfer', transferId: transfer.id })} />) : <EmptyState icon={<ArrowDownLeft size={31} />} title="No files yet" description="Files you send and receive appear here." />}{data?.receiveDirectory && <div className="receive-location"><Folder size={17} /><span>Received files are saved to <code>{data.receiveDirectory}</code></span></div>}</section>
+          <section className="panel inbox-panel" aria-label="Messages"><div className="section-heading"><h2>Messages</h2></div>{messages.length ? <div className="message-list">{[...messages].reverse().map((message) => { const link = message.kind === 'link' || isLink(message.text); const sent = message.direction === 'send'; const kind = message.kind === 'clipboard' ? 'Clipboard' : link ? 'Link' : 'Text'; return <article className="message-card" key={message.id}><div className="message-heading"><span className="message-icon">{link ? <Link2 size={18} /> : message.kind === 'clipboard' ? <Clipboard size={18} /> : <Send size={18} />}</span><div><strong>{sent ? `To ${peerName(message.peerId)}` : peerName(message.peerId)}</strong><span>{kind} <i>·</i> <time dateTime={new Date(message.receivedAt * 1000).toISOString()}>{new Date(message.receivedAt > 1e12 ? message.receivedAt : message.receivedAt * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>{sent && <> <i>·</i> {message.delivery === 'opened' ? 'Opened' : message.delivery === 'delivered' ? 'Delivered' : 'Sent'}</>}</span></div><button className="icon-button" disabled={!available} aria-label={`Copy ${link ? 'link' : 'text'} ${sent ? 'to' : 'from'} ${peerName(message.peerId)}`} onClick={() => { void copy(message.text); if (!sent) void run({ action: 'mark_opened', messageId: message.id }, `opened:${message.id}`); }}><Copy size={17} /></button></div><p>{message.text}</p></article>; })}</div> : <EmptyState icon={<Send size={31} />} title="No messages yet" description="Text, links and clipboard items from your devices appear here." />}</section>
+        </div>}
+
+        {(page === 'photos' || page === 'files') && <div className="page-content"><Library photos={page === 'photos'} data={data} available={available} service={state} /></div>}
+
+        {page === 'settings' && <div className="page-content settings-grid">
+          <section className="panel settings-panel" aria-labelledby="this-pc"><div className="section-heading"><h2 id="this-pc">This PC</h2></div><form onSubmit={(event) => { event.preventDefault(); saveName(); }}><label className="field-label" htmlFor="device-name">Name</label><div className="input-with-button rename-input"><input id="device-name" value={nameDraft} onChange={(event) => { setDeviceName(event.target.value); clearError(RENAME); }} onKeyDown={(event) => { if (event.key === 'Escape') setDeviceName(undefined); }} maxLength={80} disabled={!available} aria-invalid={Boolean(nameError) || undefined} aria-describedby="device-name-help" /><button type="submit" disabled={!available || pending(RENAME) || deviceName === undefined || Boolean(nameError) || deviceName.trim() === localName}>{pending(RENAME) ? <LoaderCircle size={17} className="spin" /> : <Check size={19} />}<span>Save</span></button></div><p className="field-help" id="device-name-help">{nameError || errorFor(RENAME) || (localName ? `Your other devices see this PC as “${nameDraft.trim() || localName}”.` : 'Your other devices see this name.')}</p></form>
+            <ConnectionAddresses available={available} port={data?.localDevice.port} onCopy={copy} />
+            <div className="setting-row"><div><strong>Received files</strong><p>{data?.receiveDirectory ?? 'Available in the desktop app'}</p></div><Folder size={19} className="muted-text" /></div></section>
+          <section className="panel settings-panel" aria-labelledby="appearance"><div className="section-heading"><h2 id="appearance">Appearance</h2></div><fieldset className="choice-field"><legend className="field-label">Theme</legend><div className="segmented">{(['system', 'light', 'dark'] as const).map((choice) => <label key={choice} className={theme === choice ? 'selected' : ''}><input type="radio" name="theme" value={choice} checked={theme === choice} onChange={() => setTheme(choice)} />{choice === 'system' ? 'Match system' : choice === 'light' ? 'Light' : 'Dark'}</label>)}</div></fieldset>
+            <div className="setting-row"><div><strong>About</strong><p>OneConnect 0.1 · Early access</p></div></div></section>
+        </div>}
       </main>
     </div>
-    {pairing && <PairingDialog data={data} available={available} busy={busy} error={error} initialRequestId={pairingId} run={run} onClose={() => setPairing(false)} />}
-    {selectedPeer && <DeviceDetail peer={selectedPeer} localBattery={data?.localBattery} available={available} busy={busy} error={error || fileQueue.error} run={run} filesBusy={fileQueue.busy} onFiles={(peer) => void sendFiles(peer)} onClose={() => setSelectedId(undefined)} onClipboard={() => showPeerClipboard(selectedPeer)} />}
-    {help && <Modal title="Help goes a long way." subtitle="Connections and sharing" onClose={() => setHelp(false)}><div className="help-list"><div><Wifi size={23} /><h3>Start on the same network</h3><p>Open OneConnect on both devices. If they don’t appear nearby, check that your Wi-Fi allows devices to reach each other.</p></div><div><Globe2 size={23} /><h3>Have an address? Use it.</h3><p>Pair a device → Connect by address. Enter the other device’s IP address and port shown in Settings. An existing Tailscale network also works.</p></div><div><ShieldCheck size={23} /><h3>Check before you connect</h3><p>Compare the verification code on both devices and approve on each. Remove a trusted device any time from its device card.</p></div><div><Monitor size={23} /><h3>This is early access</h3><p>This build covers device discovery, verified pairing, text, clipboard sharing and file transfers. Files and Photos show content you explicitly add to each device’s shared library.</p></div></div><div className="shortcut-row"><span><kbd>Ctrl K</kbd> Find a device</span><span><kbd>Ctrl N</kbd> Pair a device</span></div></Modal>}
-    {toast && <div className="toast" role="status"><span><Check size={16} /></span>{toast}<button className="icon-button" onClick={() => setToast('')} aria-label="Dismiss notification"><X size={15} /></button></div>}
+    {pairing && <PairingDialog data={data} available={available} error={errorFor(PAIRING)} initialRequestId={pairingId} run={(action, key = PAIRING) => run(action, key)} onClose={() => { clearError(PAIRING); setPairing(false); }} />}
+    {selectedPeer && <DeviceDetail peer={selectedPeer} localBattery={data?.localBattery} available={available} service={state} filesBusy={fileQueue.busy} filesError={fileQueue.error} clipboardPending={pending(`clipboard:${selectedPeer.id}`)} clipboardError={errorFor(`clipboard:${selectedPeer.id}`)} onFiles={(peer) => void sendFiles(peer)} onCopy={copy} onClose={() => { setError(`clipboard:${selectedPeer.id}`, ''); setSelectedId(undefined); }} onClipboard={(peer) => void sendClipboard(peer)} />}
+    {help && <Modal title="Help" subtitle="Connections and sharing" onClose={() => setHelp(false)}><div className="help-list"><div><Wifi size={23} /><h3>Start on the same network</h3><p>Open OneConnect on both devices. If they don’t appear under Nearby, check that your Wi‑Fi lets devices reach each other.</p></div><div><Globe2 size={23} /><h3>Connect by address</h3><p>Add device › Other ways › Connect by address. Enter an address from Settings on the other device. A Tailscale address works too.</p></div><div><ShieldCheck size={23} /><h3>Check the code</h3><p>Both screens show the same code. Choose Codes match on each device. You can forget a device at any time from its page.</p></div><div><Monitor size={23} /><h3>Private by design</h3><p>Connections are direct and encrypted, with no account. Clipboard is read only when you choose Send clipboard, or when you turn on Use your clipboard for a device.</p></div></div><div className="shortcut-row"><span><kbd>Ctrl K</kbd> Find a device</span><span><kbd>Ctrl N</kbd> Add device</span><span><kbd>Ctrl ,</kbd> Settings</span></div></Modal>}
+    <div className="toast-region" role="status" aria-live="polite">{toast && <div className="toast"><span><Check size={16} /></span>{toast}<button className="icon-button" onClick={() => setToast('')} aria-label="Dismiss"><X size={15} /></button></div>}</div>
   </div>;
 }

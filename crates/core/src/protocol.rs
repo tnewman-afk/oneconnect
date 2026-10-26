@@ -4,7 +4,8 @@ use anyhow::{bail, ensure, Result};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
-pub const VERSION: u16 = 4;
+pub const VERSION: u16 = 5;
+pub const ALPN: &[u8] = b"oneconnect/5";
 pub const CHUNK_SIZE: usize = 64 * 1024;
 pub const MAX_FRAME: usize = CHUNK_SIZE + 17;
 pub const MAX_FILE_SIZE: u64 = 10 * 1024 * 1024 * 1024;
@@ -18,6 +19,7 @@ pub(crate) enum Control {
         id: String,
         name: String,
         platform: String,
+        device_type: String,
         port: u16,
         paired: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -34,6 +36,13 @@ pub(crate) enum Control {
         session: String,
     },
     Unpair,
+    /// Sent after the identity exchange and on every local change, so a rename
+    /// reaches connected devices without waiting for a reconnect.
+    Profile {
+        name: String,
+        device_type: String,
+        revision: u64,
+    },
     Text {
         id: String,
         text: String,
@@ -91,8 +100,38 @@ pub(crate) enum Control {
     Cancel {
         id: String,
     },
-    Ping,
-    Pong,
+    /// Liveness and round-trip time. The nonce pairs each reply with its probe.
+    Ping {
+        nonce: u64,
+    },
+    Pong {
+        nonce: u64,
+    },
+    /// What this build and platform can do, sent once after authorization.
+    Capabilities {
+        features: std::collections::BTreeMap<String, u16>,
+    },
+    /// What this device currently allows the peer to do. Sent after
+    /// authorization and on every change; enforcement stays with the sender.
+    Grants {
+        allowed: Vec<String>,
+        revision: u64,
+    },
+    /// "Ask Pixel 9": request access that only the receiving device can grant.
+    GrantRequest {
+        feature: String,
+    },
+    /// A graceful disconnect, so the peer can say why at once.
+    Bye {
+        reason: String,
+    },
+    /// Receipts for text, links and clipboard.
+    Delivered {
+        id: String,
+    },
+    Opened {
+        id: String,
+    },
 }
 pub(crate) enum Frame {
     Control(Control),
@@ -117,6 +156,20 @@ pub(crate) async fn read_frame<R: AsyncRead + Unpin>(r: &mut R) -> Result<Frame>
             })
         }
         _ => bail!("Unknown frame type"),
+    }
+}
+/// Test peers read past the announcements every authorized session begins with.
+#[cfg(test)]
+pub(crate) async fn read_frame_skipping_announcements<R: AsyncRead + Unpin>(
+    r: &mut R,
+) -> Result<Frame> {
+    loop {
+        match read_frame(r).await? {
+            Frame::Control(
+                Control::Capabilities { .. } | Control::Grants { .. } | Control::Ping { .. },
+            ) => continue,
+            frame => return Ok(frame),
+        }
     }
 }
 pub(crate) async fn write_frame<W: AsyncWrite + Unpin>(w: &mut W, f: Frame) -> Result<()> {

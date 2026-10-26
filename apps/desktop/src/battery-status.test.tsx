@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import BatteryStatus from './BatteryStatus';
 import DeviceDetail from './DeviceDetail';
 import type { Peer, PeerBattery } from './model';
+import { fakeService } from './test-service';
 
 const now = 1_800_000_000;
 const battery: PeerBattery = { level: 72, charging: true, updatedAt: now };
@@ -56,50 +57,48 @@ describe('current device battery', () => {
 });
 
 describe('battery sharing consent', () => {
-  it('defaults a missing grant to off and changes only the outgoing battery grant for an offline device', async () => {
+  it('defaults a missing grant to off and changes only the battery grant for an offline device', async () => {
     const user = userEvent.setup();
-    const run = vi.fn().mockResolvedValue({ ok: true });
+    const state = fakeService();
     const offline = { ...peer, online: false };
-    const props = { available: true, busy: false, error: '', run, onClose: vi.fn(), onClipboard: vi.fn() };
+    const props = { available: true, service: state, onClose: vi.fn(), onClipboard: vi.fn() };
     const { rerender } = render(<DeviceDetail peer={offline} {...props} />);
-    const incoming = screen.getByRole('region', { name: 'Incoming sharing' });
-    const outgoing = screen.getByRole('region', { name: 'Outgoing sharing' });
-    expect(within(incoming).queryByRole('switch', { name: 'Battery level' })).not.toBeInTheDocument();
-    const toggle = within(outgoing).getByRole('switch', { name: 'Battery level' });
+    const grants = screen.getByRole('region', { name: 'My phone can' });
+    const toggle = within(grants).getByRole('switch', { name: 'See your battery' });
     expect(toggle).not.toBeChecked();
     expect(toggle).toBeEnabled();
-    expect(toggle).toHaveAccessibleDescription('Let this device see this computer’s battery level.');
     await user.click(toggle);
-    expect(run).toHaveBeenCalledWith({ action: 'set_permission', peerId: peer.id, permission: 'battery', value: 'allow' });
+    expect(state.run).toHaveBeenCalledWith({ action: 'set_permission', peerId: peer.id, permission: 'battery', value: 'allow' });
     expect(toggle).not.toBeChecked();
-    expect(within(incoming).getByRole('switch', { name: 'Files and photos' })).toBeChecked();
-    expect(within(incoming).getByRole('switch', { name: 'Text and links' })).toBeChecked();
+    expect(within(grants).getByRole('switch', { name: 'Send you files' })).toBeChecked();
+    expect(within(grants).getByRole('switch', { name: 'Send you text and links' })).toBeChecked();
     rerender(<DeviceDetail peer={{ ...offline, permissions: { ...offline.permissions, shareBattery: true } }} {...props} />);
-    expect(screen.getByRole('switch', { name: 'Battery level' })).toBeChecked();
-    await user.click(screen.getByRole('switch', { name: 'Battery level' }));
-    expect(run).toHaveBeenLastCalledWith({ action: 'set_permission', peerId: peer.id, permission: 'battery', value: 'block' });
+    expect(screen.getByRole('switch', { name: 'See your battery' })).toBeChecked();
+    await user.click(screen.getByRole('switch', { name: 'See your battery' }));
+    expect(state.run).toHaveBeenLastCalledWith({ action: 'set_permission', peerId: peer.id, permission: 'battery', value: 'block' });
   });
-  it('keeps the confirmed grant after a failed save, and disables changes during a request or without a trusted connection', async () => {
+  it('keeps the confirmed grant after a failed save, and blocks changes while saving or without a trusted connection', async () => {
     const user = userEvent.setup();
     const run = vi.fn().mockResolvedValue(undefined);
     const granted = { ...peer, permissions: { ...peer.permissions, shareBattery: true } };
-    const props = { peer: granted, available: true, busy: false, error: '', run, onClose: vi.fn(), onClipboard: vi.fn() };
+    const key = `permission:${peer.id}:battery`;
+    const props = { peer: granted, available: true, service: fakeService(run), onClose: vi.fn(), onClipboard: vi.fn() };
     const { rerender } = render(<DeviceDetail {...props} />);
-    await user.click(screen.getByRole('switch', { name: 'Battery level' }));
-    expect(screen.getByRole('switch', { name: 'Battery level' })).toBeChecked();
-    rerender(<DeviceDetail {...props} error="Could not save." busy />);
-    expect(screen.getByRole('switch', { name: 'Battery level' })).toBeDisabled();
+    await user.click(screen.getByRole('switch', { name: 'See your battery' }));
+    expect(screen.getByRole('switch', { name: 'See your battery' })).toBeChecked();
+    rerender(<DeviceDetail {...props} service={fakeService(run, { pending: [key], errors: { [key]: 'Could not save.' } })} />);
+    await user.click(screen.getByRole('switch', { name: 'See your battery' }));
     expect(screen.getByRole('alert')).toHaveTextContent('Could not save.');
     rerender(<DeviceDetail {...props} available={false} />);
-    expect(screen.getByRole('switch', { name: 'Battery level' })).toBeDisabled();
+    expect(screen.getByRole('switch', { name: 'See your battery' })).toBeDisabled();
     rerender(<DeviceDetail {...props} peer={{ ...granted, paired: false }} />);
-    expect(screen.getByRole('switch', { name: 'Battery level' })).toBeDisabled();
+    expect(screen.getByRole('switch', { name: 'See your battery' })).toBeDisabled();
     expect(run).toHaveBeenCalledTimes(1);
   });
   it('offers consent on a batteryless computer without inventing a level', () => {
-    render(<DeviceDetail peer={{ ...peer, battery: null }} localBattery={null} available busy={false} error="" run={vi.fn()} onClose={vi.fn()} onClipboard={vi.fn()} />);
-    expect(screen.getByRole('switch', { name: 'Battery level' })).toBeEnabled();
-    expect(screen.getByText('This computer isn’t reporting a battery. Sharing starts when one is available.')).toBeVisible();
+    render(<DeviceDetail peer={{ ...peer, battery: null }} localBattery={null} available service={fakeService()} onClose={vi.fn()} onClipboard={vi.fn()} />);
+    expect(screen.getByRole('switch', { name: 'See your battery' })).toBeEnabled();
+    expect(screen.getByText('This PC isn’t reporting a battery. Sharing starts when one is available.')).toBeVisible();
     expect(screen.queryByRole('img')).not.toBeInTheDocument();
   });
 });

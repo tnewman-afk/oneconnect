@@ -9,6 +9,9 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
@@ -16,6 +19,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 class ConnectionService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -28,6 +33,7 @@ class ConnectionService : Service() {
     private var batteryObserver: BatteryObserver? = null
     private var destroyed = false
     private var activityNotifications: ActivityNotifications? = null
+    private var lastConnected: List<String>? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -55,7 +61,7 @@ class ConnectionService : Service() {
         }
         if (intent?.action == STOP) {
             scope.launch {
-                if (ConnectionRepository.stop(owner)) {
+                if (ConnectionRepository.stop(owner, reason = "paused")) {
                     withContext(Dispatchers.Main.immediate) {
                         batteryObserver?.close()
                         batteryObserver = null
@@ -79,23 +85,32 @@ class ConnectionService : Service() {
                             batteryObserver = BatteryObserver(applicationContext, scope, owner).also { it.start() }
                         }
                     }
-                    lastMessageId = ConnectionRepository.state.value.snapshot.messages.lastOrNull()?.id
-                    while (isActive) {
-                        ConnectionRepository.refresh()
-                        val snapshot = ConnectionRepository.state.value.snapshot
+                    lastMessageId = ConnectionRepository.state.value.snapshot.received.lastOrNull()?.id
+                    // Engine changes are pushed; nothing here polls.
+                    launch { ConnectionRepository.pumpEvents() }
+                    watchNetwork()
+                    ConnectionRepository.state.map { it.snapshot to it.sendQueue }.distinctUntilChanged().collect { (snapshot, _) ->
                         val pairing = snapshot.pairingRequests.firstOrNull()
                         if (pairing != null && pairing.id != lastPairingId) {
-                            notifyAlert(2, "Pair with ${pairing.peerName}?", "Open OneConnect to compare the code.")
+                            notifyAlert(2, "${pairing.peerName} wants to connect", "Check the code to add it.", action = "Review")
                             lastPairingId = pairing.id
                         }
                         if (pairing == null && lastPairingId != null) {
                             getSystemService(NotificationManager::class.java).cancel(2)
                             lastPairingId = null
                         }
-                        val message = snapshot.messages.lastOrNull { it.kind !in listOf("clipboard", "clipboardSync") }
+                        val message = snapshot.received.lastOrNull { it.kind !in listOf("clipboard", "clipboardSync") }
                         if (message != null && message.id != lastMessageId) {
-                            notifyAlert(3, "Text received", "Open OneConnect to read it.")
+                            val sender = snapshot.peers.find { it.id == message.peerId }?.name ?: "Your device"
+                            val link = message.kind == "link"
+                            // The lock screen shows who sent it, never the content.
+                            notifyAlert(3, if (link) "$sender sent a link" else sender, message.text.take(200), private = true)
                             lastMessageId = message.id
+                        }
+                        val connected = snapshot.peers.filter { it.paired && it.online }.map { it.name }
+                        if (connected != lastConnected) {
+                            lastConnected = connected
+                            getSystemService(NotificationManager::class.java).notify(1, notification())
                         }
                         withContext(Dispatchers.Main.immediate) {
                             ClipboardSync.receive(applicationContext, snapshot)
@@ -104,15 +119,12 @@ class ConnectionService : Service() {
                             }
                         }
                         val received = snapshot.transfers.filter { it.direction == "receive" && it.status == "complete" }
-                        received.filter { it.id !in completedFiles }.forEach { notifyAlert(4, "File received", "Open OneConnect to save or share it.") }
+                        received.filter { it.id !in completedFiles }.forEach { file ->
+                            val sender = snapshot.peers.find { it.id == file.peerId }?.name ?: "your device"
+                            notifyAlert(4, "${file.fileName} from $sender", "Tap to save or share it.", private = true)
+                        }
                         completedFiles.clear()
                         completedFiles.addAll(received.map { it.id })
-                        delay(when {
-                            snapshot.transfers.any { !it.isFinished() } || ConnectionRepository.state.value.sendQueue.active -> 500L
-                            snapshot.media.any { it.status.playing } -> 500L
-                            snapshot.media.isNotEmpty() -> 1000L
-                            else -> 2000L
-                        })
                     }
                 } catch (error: Throwable) {
                     stopForeground(STOP_FOREGROUND_REMOVE)
@@ -127,28 +139,58 @@ class ConnectionService : Service() {
     private fun notification(): Notification {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val stop = PendingIntent.getService(this, 1, Intent(this, ConnectionService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
+        val connected = lastConnected.orEmpty()
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("OneConnect is ready")
-            .setContentText("Nearby devices can find this phone")
+            .setContentTitle(when (connected.size) {
+                0 -> "Waiting for your devices"
+                1 -> "Connected to ${connected[0]}"
+                else -> "Connected to ${connected.size} devices"
+            })
+            .setContentText(if (connected.isEmpty()) "Nearby devices can find this phone" else connected.joinToString(", "))
             .setContentIntent(open)
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .addAction(0, "Disconnect", stop)
+            .addAction(0, "Pause", stop)
             .build()
     }
 
-    private fun notifyAlert(id: Int, title: String, body: String) {
+    private fun notifyAlert(id: Int, title: String, body: String, private: Boolean = false, action: String? = null) {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         runCatching {
-            getSystemService(NotificationManager::class.java).notify(id, NotificationCompat.Builder(this, ALERT_CHANNEL)
-                .setSmallIcon(R.drawable.ic_notification).setContentTitle(title).setContentText(body).setContentIntent(open).setAutoCancel(true).build())
+            val builder = NotificationCompat.Builder(this, ALERT_CHANNEL)
+                .setSmallIcon(R.drawable.ic_notification).setContentTitle(title).setContentText(body)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body)).setContentIntent(open).setAutoCancel(true)
+            if (private) builder.setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(NotificationCompat.Builder(this, ALERT_CHANNEL).setSmallIcon(R.drawable.ic_notification).setContentTitle("OneConnect").setContentText("New item from your device").build())
+            if (action != null) builder.addAction(0, action, open)
+            getSystemService(NotificationManager::class.java).notify(id, builder.build())
         }
+    }
+
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    /** A new network or address: announce and dial known devices at once. */
+    private fun watchNetwork() {
+        val connectivity = getSystemService(ConnectivityManager::class.java) ?: return
+        var pending: Job? = null
+        val changed = {
+            pending?.cancel()
+            pending = scope.launch { delay(500); ConnectionRepository.networkChanged() }
+        }
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { changed() }
+            override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) { changed() }
+            override fun onLost(network: Network) { changed() }
+        }
+        runCatching { connectivity.registerDefaultNetworkCallback(callback) }.onSuccess { networkCallback = callback }
     }
 
     override fun onDestroy() {
         destroyed = true
+        networkCallback?.let { callback -> runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback) } }
+        networkCallback = null
         activityNotifications?.close()
         activityNotifications = null
         batteryObserver?.close()

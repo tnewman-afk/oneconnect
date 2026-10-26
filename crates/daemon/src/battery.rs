@@ -3,13 +3,14 @@
 use oneconnect_core::{BatteryStatus, Engine};
 use std::{sync::Weak, time::Duration};
 
-/// Low-frequency native polling avoids depending on a visible webview. The
-/// engine coalesces updates and decides which paired devices may receive them.
+/// Power notifications deliver changes at once. A slow refresh remains
+/// because the engine treats a reading older than 90 seconds as stale.
 pub async fn monitor(engine: Weak<Engine>) {
-    let mut interval = tokio::time::interval(Duration::from_secs(30));
-    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let changed = std::sync::Arc::new(tokio::sync::Notify::new());
+    let signal = changed.clone();
+    let watched = crate::system::watch_battery(move || signal.notify_one());
+    let refresh = Duration::from_secs(if watched { 60 } else { 30 });
     loop {
-        interval.tick().await;
         let Some(engine) = engine.upgrade() else {
             break;
         };
@@ -17,6 +18,11 @@ pub async fn monitor(engine: Weak<Engine>) {
             .await
             .unwrap_or(None);
         let _ = engine.update_local_battery(sample);
+        drop(engine);
+        tokio::select! {
+            _ = changed.notified() => {}
+            _ = tokio::time::sleep(refresh) => {}
+        }
     }
 }
 

@@ -1,0 +1,14 @@
+{
+  "scenario": "Release daemon, UI closed, mDNS enabled, no paired peers, otherwise idle",
+  "build": "main at 174d4ba (polling providers)",
+  "durationSeconds": 30.67,
+  "cpuPercentOfOneCore": 0.3057,
+  "averageWorkingSetMiB": 14.383,
+  "peakWorkingSetMiB": 14.477,
+  "samples": 30,
+  "binarySha256": "036736524457ca6e3cf188d48a38d829d6f6520ac3959094d29aeaedfdf57539",
+  "os": "Microsoft Windows 11 Home",
+  "cpu": "AMD Ryzen AI 9 465 w/ Radeon 880M",
+  "atUtc": "2026-10-26T13:40:18.7841537Z",
+  "limitations": "One run on one Windows machine, no paired peers; excludes desktop/WebView, transfer load, LAN throughput and Android battery."
+}

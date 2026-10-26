@@ -4,7 +4,6 @@ package app.oneconnect.android
 
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,10 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -51,8 +47,6 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlin.math.cos
-import kotlin.math.sin
 
 private enum class Screen(val title: String, val icon: ImageVector) {
     DEVICES("Devices", Icons.Outlined.Devices),
@@ -71,7 +65,7 @@ private fun SendQueueState.forPeer(id: String) = if (files.firstOrNull()?.peerId
 
 @Composable fun OneConnectScreen(
     state: AppState,
-    dark: Boolean,
+    theme: ThemeChoice = ThemeChoice.SYSTEM,
     motion: Boolean,
     pendingShare: PendingShare? = null,
     onCommand: (String, List<Pair<String, String>>) -> Unit,
@@ -84,7 +78,7 @@ private fun SendQueueState.forPeer(id: String) = if (files.firstOrNull()?.peerId
     onRename: (String) -> Unit,
     onRunningChange: (Boolean) -> Unit,
     onNotifications: () -> Unit,
-    onThemeChange: (Boolean) -> Unit,
+    onThemeChange: (ThemeChoice) -> Unit,
     onMotionChange: (Boolean) -> Unit,
     onShareTo: (String) -> Unit,
     onDiscardShare: () -> Unit,
@@ -135,11 +129,11 @@ private fun SendQueueState.forPeer(id: String) = if (files.firstOrNull()?.peerId
                 if (selectedPeer != null) DeviceTab.entries.forEach { item ->
                     NavigationBarItem(selected = deviceTab == item && screen == Screen.DEVICES,
                         onClick = { deviceTab = item; screen = Screen.DEVICES },
-                        icon = { Icon(item.icon, item.title) }, label = { Text(item.title, fontSize = 11.sp) },
+                        icon = { Icon(item.icon, item.title) }, label = { Text(item.title) },
                         colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = .14f)))
                 } else Screen.entries.forEach { item ->
                     NavigationBarItem(selected = screen == item, onClick = { screen = item },
-                        icon = { Icon(item.icon, item.title) }, label = { Text(item.title, fontSize = 11.sp) },
+                        icon = { Icon(item.icon, item.title) }, label = { Text(item.title) },
                         colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = .14f)))
                 }
             }
@@ -154,7 +148,7 @@ private fun SendQueueState.forPeer(id: String) = if (files.firstOrNull()?.peerId
                     Icon(Icons.Outlined.Link, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(24.dp))
                 }
                 Text(selectedPeer?.name ?: "oneconnect", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 21.sp, fontWeight = FontWeight.Bold, letterSpacing = (-.6).sp, modifier = Modifier.padding(start = 10.dp).weight(1f))
-                IconButton(onClick = { addDevice = true }, enabled = state.running && !state.busy && state.outgoingConnection == null) { Icon(Icons.Outlined.Add, "Add a device") }
+                IconButton(onClick = { addDevice = true }, enabled = state.running && !state.busy && state.outgoingConnection == null) { Icon(Icons.Outlined.Add, "Add device") }
             }
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary)
             if (state.sendQueue.active) {
@@ -185,7 +179,7 @@ private fun SendQueueState.forPeer(id: String) = if (files.firstOrNull()?.peerId
                         selectedPeer?.let { state.sendQueue.forPeer(it.id) } ?: state.sendQueue, onCancelFileQueue,
                         { receivedFile = it }, showSaved = selectedPeer == null) { onCommand("cancelTransfer", listOf("transferId" to it)) }
                     Screen.INBOX -> InboxPage(selectedPeer?.let { snapshot.forPeer(it.id) } ?: snapshot, onCopy)
-                    Screen.SETTINGS -> SettingsPage(snapshot, state.running, dark, motion, { rename = true }, onRunningChange, onNotifications, onThemeChange, onMotionChange, notificationOptions, onNotificationOptions)
+                    Screen.SETTINGS -> SettingsPage(snapshot, state.running, theme, motion, { rename = true }, onRunningChange, onNotifications, onThemeChange, onMotionChange, notificationOptions, onNotificationOptions, onCopy)
                 }
             }
         }
@@ -203,24 +197,24 @@ private fun SendQueueState.forPeer(id: String) = if (files.firstOrNull()?.peerId
     state.pairingRequestToDisplay()?.let { request ->
         AlertDialog(
             onDismissRequest = { }, icon = { Icon(Icons.Outlined.VerifiedUser, null, tint = MaterialTheme.colorScheme.primary) },
-            title = { Text("Pair with ${request.peerName}?") },
+            title = { Text("Check the code") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                    Text("Check that this code matches on both devices.")
+                    Text("${request.peerName} should show the same code.")
                     Text(request.verificationCode, fontSize = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, color = MaterialTheme.colorScheme.primary)
-                    if (request.approvedLocally) Text("Waiting for the other device to confirm…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    else Text("Only confirm if you started this connection and both screens show the same code.", style = MaterialTheme.typography.bodyMedium)
-                    Text("Paired devices can send text and files to this phone.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (request.approvedLocally) Text("Waiting for ${request.peerName}…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else Text("Only continue if you started this and both screens show this code.", style = MaterialTheme.typography.bodyMedium)
+                    Text("Once added, ${request.peerName} can send you files and text. You choose what else it can do.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
             confirmButton = { Button(enabled = !request.approvedLocally && !state.busy, onClick = { onCommand("approvePairing", listOf("requestId" to request.id)) }) { Text("Codes match") } },
-            dismissButton = { TextButton(enabled = !state.busy, onClick = { onCommand("rejectPairing", listOf("requestId" to request.id)) }) { Text("Reject") } },
+            dismissButton = { TextButton(enabled = !state.busy, onClick = { onCommand("rejectPairing", listOf("requestId" to request.id)) }) { Text("Cancel") } },
         )
     }
     state.outgoingConnection?.let { outgoing ->
         when (outgoing.phase) {
             ConnectionPhase.CONNECTING -> AlertDialog(onDismissRequest = { },
-                title = { Text("Connecting to your device") },
+                title = { Text("Connecting…") },
                 text = { Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     if (motion) CircularProgressIndicator(Modifier.size(28.dp))
                     else Icon(Icons.Outlined.Link, null, modifier = Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
@@ -228,17 +222,17 @@ private fun SendQueueState.forPeer(id: String) = if (files.firstOrNull()?.peerId
                 } },
                 confirmButton = { TextButton(onClick = onDismissConnectionFlow) { Text("Close") } })
             ConnectionPhase.ENDED -> AlertDialog(onDismissRequest = onDismissConnectionFlow,
-                title = { Text("Connection ended") },
+                title = { Text("Couldn’t connect") },
                 text = { Text(outgoing.failure ?: "This device is no longer waiting. Try again when both devices are ready.") },
                 confirmButton = { Button(enabled = state.running && !state.busy, onClick = {
                     if (outgoing.fromScan) { onDismissConnectionFlow(); scanCode = true }
                     else onCommand("connect", listOf("address" to outgoing.address))
-                }) { Text(if (outgoing.fromScan) "Scan a new code" else "Try again") } },
+                }) { Text(if (outgoing.fromScan) "Scan again" else "Try again") } },
                 dismissButton = { TextButton(onClick = onDismissConnectionFlow) { Text("Close") } })
             ConnectionPhase.CONNECTED -> AlertDialog(onDismissRequest = onDismissConnectionFlow,
                 icon = { Icon(Icons.Outlined.CheckCircle, null, tint = MaterialTheme.colorScheme.primary) },
                 title = { Text("Connected to ${outgoing.peerName ?: "your device"}") },
-                text = { Text("You're ready to share files, text and links.") },
+                text = { Text("You can send files, text and links now.") },
                 confirmButton = { Button(onClick = onDismissConnectionFlow) { Text("Done") } })
             ConnectionPhase.WAITING -> Unit
         }
@@ -247,28 +241,30 @@ private fun SendQueueState.forPeer(id: String) = if (files.firstOrNull()?.peerId
         val selected = state.incomingPairing
         val paired = snapshot.peers.any { it.id == selected.peerId && it.paired && it.online }
         AlertDialog(onDismissRequest = onDismissConnectionFlow,
-            title = { Text(if (paired) "Connected to ${selected.peerName}" else "Request ended") },
-            text = { Text(if (paired) "You're ready to share files, text and links." else "${selected.peerName} is no longer waiting to pair.") },
+            title = { Text(if (paired) "Connected to ${selected.peerName}" else "Couldn’t add ${selected.peerName}") },
+            text = { Text(if (paired) "You can send files, text and links now." else "${selected.peerName} stopped responding. Make sure OneConnect is open on it, then try again.") },
             confirmButton = { TextButton(onClick = onDismissConnectionFlow) { Text(if (paired) "Done" else "Close") } })
     }
     textPeer?.let { peer ->
-        AlertDialog(onDismissRequest = { textPeer = null }, title = { Text(if (clipboardDraft) "Set ${peer.name} clipboard" else "Send to ${peer.name}") },
-            text = { OutlinedTextField(value = textDraft, onValueChange = { textDraft = it }, label = { Text("Text or link") }, modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 8) },
+        AlertDialog(onDismissRequest = { textPeer = null }, title = { Text(if (clipboardDraft) "Send clipboard to ${peer.name}" else "Send to ${peer.name}") },
+            text = { OutlinedTextField(value = textDraft, onValueChange = { textDraft = it }, label = { Text("Message or link") }, modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 8) },
             confirmButton = { Button(enabled = textDraft.isNotBlank(), onClick = { if (clipboardDraft) onSendClipboard(peer.id, textDraft) else onSendText(peer.id, textDraft); textPeer = null }) { Text("Send") } },
             dismissButton = { TextButton(onClick = { textPeer = null }) { Text("Cancel") } },
         )
     }
     if (rename) {
         var name by remember { mutableStateOf(snapshot.localDevice.name) }
+        val valid = validDeviceName(name)
         AlertDialog(onDismissRequest = { rename = false }, title = { Text("Name this phone") },
-            text = { OutlinedTextField(name, { name = it.take(64) }, label = { Text("Device name") }, singleLine = true) },
-            confirmButton = { Button(enabled = name.isNotBlank() && state.running, onClick = { rename = false; onRename(name) }) { Text("Save") } },
+            text = { OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, isError = valid == null,
+                supportingText = { Text(if (valid == null) NAME_RULE else "Your other devices see this phone as “$valid”.") }) },
+            confirmButton = { Button(enabled = valid != null && state.running, onClick = { rename = false; onRename(valid!!) }) { Text("Save") } },
             dismissButton = { TextButton(onClick = { rename = false }) { Text("Cancel") } },
         )
     }
     unpair?.let { peer ->
-        AlertDialog(onDismissRequest = { unpair = null }, title = { Text("Forget ${peer.name}?") }, text = { Text("To connect again, you'll need to compare a new code on both devices.") },
-            confirmButton = { TextButton(onClick = { unpair = null; onCommand("unpair", listOf("peerId" to peer.id)) }) { Text("Forget device") } },
+        AlertDialog(onDismissRequest = { unpair = null }, title = { Text("Forget ${peer.name}?") }, text = { Text("It won’t be able to connect or send you anything until you add it again.") },
+            confirmButton = { TextButton(onClick = { unpair = null; onCommand("unpair", listOf("peerId" to peer.id)) }) { Text("Forget") } },
             dismissButton = { TextButton(onClick = { unpair = null }) { Text("Cancel") } },
         )
     }
@@ -282,9 +278,9 @@ private fun SendQueueState.forPeer(id: String) = if (files.firstOrNull()?.peerId
         AlertDialog(onDismissRequest = onDiscardShare, title = { Text("Send to a device") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(if (pendingShare.files.isNotEmpty()) "${pendingShare.files.size} file${if (pendingShare.files.size == 1) "" else "s"} ready to share" else "Your text is ready to share")
+                    Text(if (pendingShare.files.isNotEmpty()) "${pendingShare.files.size} file${if (pendingShare.files.size == 1) "" else "s"} to send" else "Text to send")
                     val peers = snapshot.peers.filter { it.paired && it.online }
-                    if (peers.isEmpty()) Text("Pair a device first, then share again.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (peers.isEmpty()) Text("None of your devices is connected. Open OneConnect on the device you want, then share again.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (pendingShare.files.isNotEmpty() && state.sendQueue.active) Text("Finish or cancel the current file queue first.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     peers.forEach { peer -> Button(onClick = { onShareTo(peer.id) }, modifier = Modifier.fillMaxWidth(), enabled = pendingShare.files.isEmpty() || !state.sendQueue.active) { Text(peer.name) } }
                 }
@@ -300,21 +296,15 @@ private fun SendQueueState.forPeer(id: String) = if (files.firstOrNull()?.peerId
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
-            Text("DEVICES", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, letterSpacing = 1.6.sp, fontWeight = FontWeight.Bold)
-            Text("Your devices", style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(top = 12.dp))
-            Text("Select a device to send files, use its clipboard or control media.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
-        }
-        item {
-            Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(18.dp)) {
-                    ConnectionOrbit(running, motion)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(Modifier.size(7.dp).clip(CircleShape).background(if (running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline))
-                        Text(if (running) "${snapshot.localDevice.name} is ready" else "Connections are paused", style = MaterialTheme.typography.titleMedium)
-                    }
-                    Text(if (running) "${snapshot.peers.count { it.online && it.paired }} connected · Nearby discovery ${if (snapshot.discoveryRunning) "on" else "unavailable"}" else "Tap below when you're ready", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(top = 7.dp))
-                    if (!running) Button(onClick = { onRunningChange(true) }, modifier = Modifier.padding(top = 14.dp)) { Text("Connect") }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("This phone · ${snapshot.localDevice.name}", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(if (running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline))
+                    val connected = snapshot.peers.count { it.online && it.paired }
+                    Text(if (!running) "Connections are paused" else "${if (connected == 0) "No devices" else if (connected == 1) "1 device" else "$connected devices"} connected · ${if (snapshot.discoveryRunning) "Looking nearby" else "Nearby discovery unavailable"}",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                 }
+                if (!running) Button(onClick = { onRunningChange(true) }, modifier = Modifier.padding(top = 8.dp)) { Text("Resume") }
             }
         }
         if (incomingRequests.isNotEmpty()) {
@@ -331,62 +321,43 @@ private fun SendQueueState.forPeer(id: String) = if (files.firstOrNull()?.peerId
                 }
             }
         }
-        item {
-            Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Your devices", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = CircleShape) { Text("${snapshot.peers.size}", Modifier.padding(horizontal = 11.dp, vertical = 4.dp), fontSize = 12.sp) }
-            }
+        val yours = snapshot.peers.filter { it.paired }
+        val nearby = snapshot.peers.filter { !it.paired }
+        item { Text("Your devices", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 10.dp)) }
+        if (yours.isEmpty()) item {
+            EmptyCard(Icons.Outlined.Devices, "No devices yet", "Add a phone or computer to send files, share your clipboard, control media and more.")
         }
-        if (snapshot.peers.isEmpty()) item {
-            EmptyCard(Icons.Outlined.WifiFind, "Looking for your devices", "Open OneConnect on another device connected to your Wi-Fi. You can also add it by address.")
-        }
-        items(snapshot.peers, key = { it.id }) { peer ->
+        items(yours, key = { it.id }) { peer ->
             var visible by remember(peer.id) { mutableStateOf(!motion) }
             LaunchedEffect(peer.id) { delay(40); visible = true }
             AnimatedVisibility(visible, enter = if (motion) fadeIn(tween(250)) + expandVertically(spring(stiffness = Spring.StiffnessLow)) else EnterTransition.None) {
-                DeviceCard(peer, motion) { onSelect(peer) }
+                DeviceCard(peer, running, motion) { onSelect(peer) }
             }
         }
-        item { OutlinedButton(onClick = onAdd, enabled = running, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp)) { Icon(Icons.Outlined.Add, null); Spacer(Modifier.width(8.dp)); Text("Add a device") } }
-        item { Text("Local connections need no account. You choose which devices to trust.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 5.dp, bottom = 12.dp)) }
+        if (nearby.isNotEmpty()) {
+            item { Text("Nearby", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 10.dp)) }
+            items(nearby, key = { "nearby-${it.id}" }) { peer -> DeviceCard(peer, running, motion) { onSelect(peer) } }
+        }
+        item { Button(onClick = onAdd, enabled = running, modifier = Modifier.fillMaxWidth().height(52.dp)) { Icon(Icons.Outlined.Add, null); Spacer(Modifier.width(8.dp)); Text("Add device") } }
     }
 }
 
-@Composable private fun ConnectionOrbit(running: Boolean, motion: Boolean) {
-    val primary = MaterialTheme.colorScheme.primary
-    val outline = MaterialTheme.colorScheme.outline
-    // Read animated state in the draw phase so the surrounding UI is not recomposed at 60 Hz.
-    val rotation = if (motion && running) {
-        val transition = rememberInfiniteTransition(label = "orbit")
-        transition.animateFloat(0f, 360f, infiniteRepeatable(tween(16000, easing = LinearEasing)), label = "orbit angle")
-    } else rememberUpdatedState(25f)
-    val halo = remember(primary) { Brush.radialGradient(listOf(primary.copy(alpha = .2f), Color.Transparent)) }
-    Box(Modifier.size(206.dp), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val center = Offset(size.width / 2, size.height / 2)
-            listOf(.32f, .42f, .49f).forEach { scale -> drawCircle(outline.copy(alpha = .5f), size.width * scale, center, style = Stroke(1.dp.toPx())) }
-            drawCircle(halo, size.width * .41f, center)
-            listOf(0f, 140f, 245f).forEachIndexed { i, offset ->
-                val radians = (rotation.value + offset) * Math.PI / 180
-                val radius = size.width * if (i == 0) .42f else .32f
-                val point = Offset(center.x + cos(radians).toFloat() * radius, center.y + sin(radians).toFloat() * radius)
-                drawCircle(if (i == 0) Lime else primary, if (i == 0) 7.dp.toPx() else 4.dp.toPx(), point)
-            }
-        }
-        Box(Modifier.size(74.dp).clip(RoundedCornerShape(24.dp)).background(primary.copy(alpha = .12f)).border(1.dp, primary.copy(alpha = .4f), RoundedCornerShape(24.dp)), contentAlignment = Alignment.Center) {
-            Icon(Icons.Outlined.Phonelink, null, tint = primary, modifier = Modifier.size(38.dp))
-        }
-    }
+@Composable internal fun deviceIcon(peer: Peer): ImageVector = when (peer.deviceType.takeIf { it != "unknown" } ?: if (peer.platform.lowercase() == "android") "phone" else "desktop") {
+    "phone" -> Icons.Outlined.Smartphone
+    "tablet" -> Icons.Outlined.TabletAndroid
+    "laptop" -> Icons.Outlined.Laptop
+    "tv" -> Icons.Outlined.Tv
+    else -> Icons.Outlined.DesktopWindows
 }
 
-@Composable private fun DeviceCard(peer: Peer, motion: Boolean, onClick: () -> Unit) {
-    Surface(onClick = onClick, shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
+@Composable private fun DeviceCard(peer: Peer, running: Boolean, motion: Boolean, onClick: () -> Unit) {
+    Surface(onClick = onClick, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
         Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-            val icon = if (peer.platform.lowercase() == "android") Icons.Outlined.Smartphone else Icons.Outlined.Laptop
+            val icon = deviceIcon(peer)
             Box(Modifier.size(52.dp).clip(RoundedCornerShape(17.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = .1f)), contentAlignment = Alignment.Center) { Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp)) }
             Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                 Text(peer.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(if (!peer.paired) "Nearby · Ready to pair" else if (peer.online) "Connected" else "Offline", color = if (peer.paired && peer.online) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                Text(peer.status(running), color = if (running && peer.paired && peer.online) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
                 peer.visibleBattery()?.let { battery ->
                     Box(Modifier.padding(top = 9.dp)) { BatteryBadge(battery, motion) }
                 }
@@ -407,7 +378,7 @@ private fun SendQueueState.forPeer(id: String) = if (files.firstOrNull()?.peerId
         Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(if (battery.charging) Icons.Outlined.BatteryChargingFull else Icons.Outlined.BatteryFull, null, tint = tint, modifier = Modifier.size(17.dp))
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("${battery.level}%${if (battery.charging) " · Charging" else if (battery.level == 100) " · Full" else ""}", color = tint, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Text("${battery.level}%${if (battery.charging) " · Charging" else if (battery.level == 100) " · Full" else ""}", color = tint, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 LinearProgressIndicator(progress = { progress }, modifier = Modifier.width(72.dp).height(3.dp), color = tint,
                     trackColor = tint.copy(alpha = .15f), drawStopIndicator = {})
             }
@@ -513,8 +484,8 @@ private fun SendQueueState.forPeer(id: String) = if (files.firstOrNull()?.peerId
 @Composable private fun InboxPage(snapshot: Snapshot, onCopy: (String) -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { PageHeading("Inbox", "Text and links from your devices") }
-        if (snapshot.messages.isEmpty()) item { EmptyCard(Icons.AutoMirrored.Outlined.Chat, "Nothing here yet", "Text, links and copied snippets from your devices land here.") }
-        items(snapshot.messages.asReversed(), key = { it.id }) { message ->
+        if (snapshot.received.isEmpty()) item { EmptyCard(Icons.AutoMirrored.Outlined.Chat, "Nothing here yet", "Text, links and copied snippets from your devices land here.") }
+        items(snapshot.received.asReversed(), key = { it.id }) { message ->
             Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
                 Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(snapshot.peers.find { it.id == message.peerId }?.name ?: "Your device", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -526,30 +497,40 @@ private fun SendQueueState.forPeer(id: String) = if (files.firstOrNull()?.peerId
     }
 }
 
-@Composable private fun SettingsPage(snapshot: Snapshot, running: Boolean, dark: Boolean, motion: Boolean, onRename: () -> Unit, onRunningChange: (Boolean) -> Unit, onNotifications: () -> Unit, onThemeChange: (Boolean) -> Unit, onMotionChange: (Boolean) -> Unit, options: NotificationOptions, onOptions: (NotificationOptions) -> Unit) {
-    val addresses by produceState<List<String>>(emptyList(), snapshot.localDevice.port) {
-        while (true) {
-            value = withContext(Dispatchers.IO) {
-                runCatching {
-                    java.net.NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
-                        .flatMap { it.inetAddresses.toList() }.filterIsInstance<java.net.Inet4Address>()
-                        .filterNot { it.isLoopbackAddress || it.isLinkLocalAddress }
-                        .mapNotNull { it.hostAddress?.let { host -> "$host:${snapshot.localDevice.port}" } }.distinct()
-                }.getOrDefault(emptyList())
-            }
-            delay(5000)
+@Composable private fun SettingsPage(snapshot: Snapshot, running: Boolean, theme: ThemeChoice, motion: Boolean, onRename: () -> Unit, onRunningChange: (Boolean) -> Unit, onNotifications: () -> Unit, onThemeChange: (ThemeChoice) -> Unit, onMotionChange: (Boolean) -> Unit, options: NotificationOptions, onOptions: (NotificationOptions) -> Unit, onCopy: (String) -> Unit) {
+    // Read again when the network changes, not on a timer.
+    val context = LocalContext.current
+    var networkChanges by remember { mutableIntStateOf(0) }
+    DisposableEffect(Unit) {
+        val connectivity = context.getSystemService(android.net.ConnectivityManager::class.java)
+        val callback = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onLinkPropertiesChanged(network: android.net.Network, properties: android.net.LinkProperties) { networkChanges++ }
+            override fun onLost(network: android.net.Network) { networkChanges++ }
+        }
+        val registered = runCatching { connectivity?.registerDefaultNetworkCallback(callback) }.isSuccess
+        onDispose { if (registered) runCatching { connectivity?.unregisterNetworkCallback(callback) } }
+    }
+    val addresses by produceState<List<String>>(emptyList(), snapshot.localDevice.port, networkChanges) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                java.net.NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
+                    .flatMap { it.inetAddresses.toList() }.filterIsInstance<java.net.Inet4Address>()
+                    .filterNot { it.isLoopbackAddress || it.isLinkLocalAddress }
+                    .mapNotNull { it.hostAddress?.let { host -> "$host:${snapshot.localDevice.port}" } }.distinct()
+            }.getOrDefault(emptyList())
         }
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { PageHeading("Settings", "This phone and app preferences") }
-        item { ActionTile(Icons.Outlined.Smartphone, snapshot.localDevice.name, "Change this phone's name", onClick = onRename) }
+        item { Text("This phone", style = MaterialTheme.typography.titleLarge) }
+        item { ActionTile(Icons.Outlined.Smartphone, snapshot.localDevice.name, "Rename this phone", onClick = onRename) }
         item {
             Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
                 Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Icon(Icons.Outlined.BatteryFull, null, tint = MaterialTheme.colorScheme.primary)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("This phone's battery", style = MaterialTheme.typography.titleMedium)
-                        Text("Choose who can see it in each device's settings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Battery", style = MaterialTheme.typography.titleMedium)
+                        Text("Each device's page shows whether it can see your battery.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     val local = snapshot.localBattery?.takeIf { running && it.level in 0..100 }
                     if (local != null) BatteryBadge(RemoteBattery(local.level, local.charging), motion)
@@ -557,41 +538,54 @@ private fun SendQueueState.forPeer(id: String) = if (files.firstOrNull()?.peerId
                 }
             }
         }
-        item { SwitchTile("Keep devices connected", "Show this phone to nearby devices", running, onRunningChange) }
-        item { SwitchTile("Dark appearance", "Use a dark background", dark, onThemeChange) }
+        item { Text("Connections", style = MaterialTheme.typography.titleLarge) }
+        item { SwitchTile("Pause connections", "Stop finding and connecting to your devices until you resume", !running) { onRunningChange(!it) } }
+        item { Text("Appearance", style = MaterialTheme.typography.titleLarge) }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.semantics { contentDescription = "Theme" }) {
+                listOf(ThemeChoice.SYSTEM to "Match system", ThemeChoice.LIGHT to "Light", ThemeChoice.DARK to "Dark").forEach { (choice, label) ->
+                    FilterChip(selected = theme == choice, onClick = { onThemeChange(choice) }, label = { Text(label) })
+                }
+            }
+        }
         item { SwitchTile("Animations", "Animate page and device changes", motion, onMotionChange) }
-        item { Text("Notifications and island", style = MaterialTheme.typography.titleLarge) }
-        item { SwitchTile("Media controls", "Show a PC's player in Android media controls", options.media) { onOptions(options.copy(media = it)) } }
+        item { Text("Notifications", style = MaterialTheme.typography.titleLarge) }
+        item { SwitchTile("Show in media controls", "Show a PC's player in Android media controls", options.media) { onOptions(options.copy(media = it)) } }
         item { SwitchTile("Transfer progress", "Show sending and receiving progress with a cancel action", options.transfers) { onOptions(options.copy(transfers = it)) } }
         item { SwitchTile("Live updates", "Request a status chip for active transfers on supported phones", options.liveUpdates) { onOptions(options.copy(liveUpdates = it)) } }
-        item { SwitchTile("Xiaomi HyperIsland", "Use Xiaomi's island format when the phone allows it", options.xiaomiIsland) { onOptions(options.copy(xiaomiIsland = it)) } }
+        if (XiaomiIsland.supported) item { SwitchTile("Xiaomi HyperIsland", "Use Xiaomi's island format when the phone allows it", options.xiaomiIsland) { onOptions(options.copy(xiaomiIsland = it)) } }
         item { SwitchTile("Show titles and file names", "Include details in media and transfer notifications", options.showDetails) { onOptions(options.copy(showDetails = it)) } }
         item { Text("Media notification device", style = MaterialTheme.typography.titleMedium) }
         item { FilterChip(selected = options.mediaPeerId.isBlank(), onClick = { onOptions(options.copy(mediaPeerId = "")) }, label = { Text("Automatic") }) }
         items(snapshot.peers.filter { it.paired }, key = { "media-choice-${it.id}" }) { peer ->
             FilterChip(selected = options.mediaPeerId == peer.id, onClick = { onOptions(options.copy(mediaPeerId = peer.id)) }, label = { Text(peer.name) })
         }
-        item { ActionTile(Icons.Outlined.NotificationsNone, "Connection alerts", "Allow pairing and received item alerts", onClick = onNotifications) }
+        item { ActionTile(Icons.Outlined.NotificationsNone, "Alerts", "Allow alerts for new devices, files and text", onClick = onNotifications) }
         item {
             Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Connect by address", style = MaterialTheme.typography.titleMedium)
-                    Text("On your other device, choose Add a device and enter one of these addresses.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                    if (!running) Text("Start connections to use these addresses.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("On your other device, choose Add device › Other ways and enter one of these addresses.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    if (!running) Text("Resume connections to use these addresses.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     else if (addresses.isEmpty()) Text("Connect this phone to Wi-Fi or your private network.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    else addresses.forEach { Text(it, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold) }
+                    else addresses.forEach { address ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(address, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            IconButton(onClick = { onCopy(address) }) { Icon(Icons.Outlined.ContentCopy, "Copy $address") }
+                        }
+                    }
                 }
             }
         }
         item { Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Text("Private by design", style = MaterialTheme.typography.titleMedium)
-                Text("Pairing needs matching codes on both devices. Connections are encrypted. Your data travels directly between devices.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                Text("Privacy", style = MaterialTheme.typography.titleMedium)
+                Text("Adding a device needs the same code on both screens. Connections are encrypted and go directly between your devices.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                 Text("Clipboard is shared when you tap Send clipboard. Android keeps background clipboard access private.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                 Text("Away from home? Enter the other device's address on your own private network, such as Tailscale.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             }
         } }
-        item { Text("OneConnect 0.1.0 · Early access", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 14.dp)) }
+        item { Text("OneConnect 0.1.0 · Early access", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 14.dp)) }
     }
 }
 
@@ -663,17 +657,17 @@ private fun SendQueueState.forPeer(id: String) = if (files.firstOrNull()?.peerId
 @Composable private fun AddressDialog(onDismiss: () -> Unit, onScan: () -> Unit, onConnect: (String) -> Unit) {
     var address by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Add a device") },
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Add device") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 FilledTonalButton(onClick = onScan, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Outlined.QrCodeScanner, null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(10.dp))
-                    Text("Scan a code")
+                    Text("Scan code")
                 }
-                Text("Show a pairing code in OneConnect on your computer, then scan it here.", style = MaterialTheme.typography.bodyMedium)
+                Text("On your computer, open OneConnect and choose Add device. Scan the code it shows.", style = MaterialTheme.typography.bodyMedium)
                 HorizontalDivider()
-                Text("Enter the address shown in OneConnect on your other device.")
+                Text("Or connect by address, from Settings on your other device.")
                 OutlinedTextField(address, { address = it; error = null }, label = { Text("IP address and port") }, placeholder = { Text("192.168.1.5:45454") }, singleLine = true, isError = error != null,
                     supportingText = { Text(error ?: "Works on your Wi-Fi or your private network") })
             }
@@ -688,50 +682,36 @@ private fun SendQueueState.forPeer(id: String) = if (files.firstOrNull()?.peerId
     onText: (Boolean) -> Unit, onForget: () -> Unit, onInbox: () -> Unit) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text(peer.name, style = MaterialTheme.typography.headlineMedium)
-                Text(if (peer.paired) "${peer.platform.replaceFirstChar(Char::uppercase)} · ${if (peer.online) "Connected" else "Offline"}" else "Compare a code to connect securely", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (peer.paired) peer.status(state.running) else "Nearby · Add it to send files and text", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (peer.paired && peer.online) {
                     peer.visibleBattery()?.let { BatteryBadge(it, motion) }
                         ?: Text("Battery unavailable", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 }
                 if (!peer.online || !peer.paired) {
                     Button(onClick = { onCommand("connect", listOf("address" to peer.address)) }, modifier = Modifier.fillMaxWidth(), enabled = state.running && !state.busy && peer.address.isNotBlank()) {
-                        Text(if (peer.paired) "Reconnect" else "Pair device")
+                        Text(if (peer.paired) "Try again" else "Add")
                     }
                 }
                 if (peer.paired && peer.online) {
-                    ActionTile(Icons.AutoMirrored.Outlined.Send, "Send files", if (state.sendQueue.active) "A file queue is already running" else "Choose photos or documents · up to 32", enabled = !state.sendQueue.active) { onPickFile(peer.id) }
-                    ActionTile(Icons.Outlined.ContentPaste, "Send clipboard", "Replace the other device's clipboard") { onText(true) }
-                    ActionTile(Icons.Outlined.PhotoLibrary, "Send photos", "Choose photos from this phone", enabled = !state.sendQueue.active) { onPickPhotos(peer.id) }
-                    ActionTile(Icons.AutoMirrored.Outlined.Chat, "Send text", "Write a message or paste a link") { onText(false) }
+                    ActionTile(Icons.AutoMirrored.Outlined.Send, "Send files", if (state.sendQueue.active) "Files are already sending" else "Photos, videos or documents · up to 32", enabled = !state.sendQueue.active) { onPickFile(peer.id) }
+                    ActionTile(Icons.Outlined.ContentPaste, "Send clipboard", "Copy this phone's clipboard to ${peer.name}") { onText(true) }
+                    ActionTile(Icons.AutoMirrored.Outlined.Chat, "Send text or link", "Write a message or paste a link") { onText(false) }
                 }
                 if (peer.paired) {
-                    ActionTile(Icons.AutoMirrored.Outlined.Chat, "Received text", "Messages from this device", onClick = onInbox)
-                    DevicePermissionToggle("Synced clipboard", peer.permissions.syncClipboard, state.running && !state.busy, motion) { allow ->
-                        onCommand("setPermission", listOf("peerId" to peer.id, "permission" to "clipboard", "value" to if (allow) "allow" else "block"))
-                    }
-                    Text("Enable on both devices. Copies from this phone sync while OneConnect is open.", style = MaterialTheme.typography.bodySmall)
-                    DevicePermissionToggle("Share my library", peer.permissions.shareLibrary, state.running && !state.busy, motion) { allow ->
-                        onCommand("setPermission", listOf("peerId" to peer.id, "permission" to "library", "value" to if (allow) "allow" else "block"))
-                    }
-                    Text("This device can browse and download the files you add in Files or Photos.", style = MaterialTheme.typography.bodySmall)
-                    Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Allow from this device", style = MaterialTheme.typography.titleLarge)
-                        Text("Choose what ${peer.name} can send to this phone.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                    }
-                    DevicePermissionToggle("Files and photos", peer.permissions.receiveFiles, state.running && !state.busy, motion) { allow ->
-                        onCommand("setPermission", listOf("peerId" to peer.id, "permission" to "files", "value" to if (allow) "allow" else "block"))
-                    }
-                    DevicePermissionToggle("Text and links", peer.permissions.receiveText, state.running && !state.busy, motion) { allow ->
-                        onCommand("setPermission", listOf("peerId" to peer.id, "permission" to "text", "value" to if (allow) "allow" else "block"))
-                    }
+                    ActionTile(Icons.AutoMirrored.Outlined.Chat, "Messages", "Text and links from ${peer.name}", onClick = onInbox)
                     Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Share from this phone", style = MaterialTheme.typography.titleLarge)
-                        Text("Let ${peer.name} see this phone's charge level. Battery sharing starts off.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                        Text("${peer.name} can", style = MaterialTheme.typography.titleLarge)
+                        Text("You choose what ${peer.name} can do with this phone.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                     }
-                    DevicePermissionToggle("Share my battery", peer.permissions.shareBattery, state.running && !state.busy, motion,
-                        checkedDescription = "Sharing", uncheckedDescription = "Private") { allow ->
-                        onCommand("setPermission", listOf("peerId" to peer.id, "permission" to "battery", "value" to if (allow) "allow" else "block"))
-                    }
+                    fun grant(permission: String) = { allow: Boolean -> onCommand("setPermission", listOf("peerId" to peer.id, "permission" to permission, "value" to if (allow) "allow" else "block")) }
+                    val editable = state.running && !state.busy
+                    DevicePermissionToggle("Send you files", peer.permissions.receiveFiles, editable, motion, onChange = grant("files"))
+                    DevicePermissionToggle("Send you text and links", peer.permissions.receiveText, editable, motion, onChange = grant("text"))
+                    DevicePermissionToggle("See your battery", peer.permissions.shareBattery, editable, motion, onChange = grant("battery"))
+                    DevicePermissionToggle("Use your clipboard", peer.permissions.syncClipboard, editable, motion, onChange = grant("clipboard"))
+                    Text("Copies sync both ways when ${peer.name} turns this on too, while OneConnect is open on this phone.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    DevicePermissionToggle("Browse your shared files", peer.permissions.shareLibrary, editable, motion, onChange = grant("library"))
+                    Text("Only files you add under Shared files.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     TextButton(onClick = { onForget() }, modifier = Modifier.fillMaxWidth()) { Text("Forget device", color = MaterialTheme.colorScheme.error) }
                 }
             }

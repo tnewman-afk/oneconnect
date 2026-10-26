@@ -1,24 +1,25 @@
 import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
-import { ArrowDownLeft, ArrowUpRight, Check, Laptop, Monitor, Smartphone, X } from 'lucide-react';
-import type { Transfer } from './model';
+import { ArrowDownLeft, ArrowUpRight, Check, Laptop, Monitor, Smartphone, Tablet, Tv, X } from 'lucide-react';
+import type { DeviceType, Transfer } from './model';
 import { isActive, isComplete, isOutgoing, progressOf, readableBytes } from './model';
 
 export function Brand({ small = false }: { small?: boolean }) {
   return <span className={`brand ${small ? 'small' : ''}`}><span className="brand-mark" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M12 29c-7-7 4-21 12-14l7 7m5-3c7 7-4 21-12 14l-7-7" /><path className="link" d="m18 30 12-12" /></svg></span>{!small && <span>oneconnect<span className="brand-dot">.</span></span>}</span>;
 }
-export function PlatformIcon({ platform, size = 24 }: { platform: string; size?: number }) {
-  return /android/i.test(platform) ? <Smartphone size={size} /> : /linux/i.test(platform) ? <Laptop size={size} /> : <Monitor size={size} />;
+/** Devices report their own type. Older peers fall back to their platform. */
+export function DeviceIcon({ type, platform = '', size = 24 }: { type?: DeviceType; platform?: string; size?: number }) {
+  const kind = type && type !== 'unknown' ? type : /android/i.test(platform) ? 'phone' : 'desktop';
+  if (kind === 'phone') return <Smartphone size={size} />;
+  if (kind === 'tablet') return <Tablet size={size} />;
+  if (kind === 'laptop') return <Laptop size={size} />;
+  if (kind === 'tv') return <Tv size={size} />;
+  return <Monitor size={size} />;
 }
-export function DeviceScene({ searching }: { searching: boolean }) {
-  return <div className={`device-scene ${searching ? 'searching' : ''}`} aria-hidden="true">
-    <div className="orbit orbit-one" /><div className="orbit orbit-two" /><div className="orbit orbit-three" />
-    <div className="orbit-particle particle-one" /><div className="orbit-particle particle-two" />
-    <div className="scene-laptop"><div className="laptop-screen"><div className="scene-wallpaper" /><Brand small /><span className="mini-line" /><span className="mini-line short" /></div><div className="laptop-base" /></div>
-    <div className="scene-phone"><div className="phone-camera" /><div className="phone-wallpaper" /><Brand small /><div className="phone-dock"><span /><span /><span /></div></div>
-    <div className="connection-spark"><Check size={14} /></div>
-    <span className="scene-caption">YOUR DEVICES, TOGETHER</span>
-  </div>;
+export function deviceTypeLabel(type?: DeviceType, platform = ''): string {
+  const os = /android/i.test(platform) ? 'Android' : /windows/i.test(platform) ? 'Windows' : /linux/i.test(platform) ? 'Linux' : '';
+  const kind = { phone: 'phone', tablet: 'tablet', laptop: 'laptop', desktop: 'PC', tv: 'TV', unknown: '' }[type ?? 'unknown'];
+  return [os, kind].filter(Boolean).join(' ') || 'Device';
 }
 export function EmptyState({ icon, title, description, children }: { icon: ReactNode; title: string; description: string; children?: ReactNode }) {
   return <div className="empty-state"><span className="empty-icon">{icon}</span><h3>{title}</h3><p>{description}</p>{children}</div>;
@@ -30,12 +31,30 @@ export function Modal({ title, subtitle, onClose, children, wide = false }: { ti
     <div className="modal-content"><button className="icon-button modal-close" onClick={onClose} aria-label="Close"><X size={20} /></button><h2>{title}</h2>{subtitle && <p className="modal-subtitle">{subtitle}</p>}{children}</div>
   </dialog>;
 }
-export function TransferRow({ transfer, peerName, onCancel, busy }: { transfer: Transfer; peerName: string; onCancel: () => void; busy: boolean }) {
+/**
+ * A pending switch keeps its focus and stays operable for assistive
+ * technology; it only ignores repeat activation until the change is saved.
+ */
+export function PermissionSwitch({ label, description, allowed, disabled, pending = false, error = '', onChange }: { label: string; description?: string; allowed: boolean; disabled: boolean; pending?: boolean; error?: string; onChange: () => void }) {
+  return <div className="sharing-control"><div><strong>{label}</strong>{description && <p>{description}</p>}{error && <p className="error-text inline" role="alert">{error}</p>}</div><button className="sharing-switch" type="button" role="switch" aria-label={label} aria-checked={allowed} aria-busy={pending || undefined} disabled={disabled} onClick={() => { if (!pending) onChange(); }}><span className="switch-thumb"><Check size={12} /></span></button></div>;
+}
+export function TransferRow({ transfer, peerName, onCancel, pending = false }: { transfer: Transfer; peerName: string; onCancel: () => void; pending?: boolean }) {
   const percentage = progressOf(transfer);
   const active = isActive(transfer);
   return <div className="transfer-row"><div className={`transfer-icon ${isOutgoing(transfer) ? '' : 'incoming'}`}>{isOutgoing(transfer) ? <ArrowUpRight size={21} /> : <ArrowDownLeft size={21} />}</div>
-    <div className="transfer-content"><strong title={transfer.fileName}>{transfer.fileName}</strong><span>{peerName} <i>·</i> {readableBytes(transfer.totalBytes)} <i>·</i> <span className={isComplete(transfer) ? 'success-text' : ''}>{isComplete(transfer) ? 'Complete' : transfer.status.replaceAll('_', ' ')}</span></span>
+    <div className="transfer-content"><strong title={transfer.fileName}>{transfer.fileName}</strong><span>{isOutgoing(transfer) ? `To ${peerName}` : `From ${peerName}`} <i>·</i> {readableBytes(transfer.totalBytes)} <i>·</i> <span className={isComplete(transfer) ? 'success-text' : ''}>{transferLabel(transfer)}</span></span>
       {active && <div className="transfer-progress" role="progressbar" aria-valuenow={Math.round(percentage)} aria-valuemin={0} aria-valuemax={100} aria-label={transfer.fileName}><span style={{ width: `${percentage}%` }} /></div>}{transfer.error && <p className="error-text">{transfer.error}</p>}</div>
-    {active ? <button className="icon-button" aria-label={`Cancel ${transfer.fileName}`} onClick={onCancel} disabled={busy}><X size={17} /></button> : isComplete(transfer) ? <Check className="success-text" size={19} /> : null}
+    {active ? <button className="icon-button" aria-label={`Cancel ${transfer.fileName}`} aria-busy={pending || undefined} onClick={() => { if (!pending) onCancel(); }}><X size={17} /></button> : isComplete(transfer) ? <Check className="success-text" size={19} /> : null}
   </div>;
+}
+function transferLabel(transfer: Transfer): string {
+  if (isComplete(transfer)) return isOutgoing(transfer) ? 'Delivered' : 'Saved';
+  switch (transfer.status) {
+    case 'hashing': return 'Preparing';
+    case 'queued': return 'Waiting for the other device';
+    case 'sending': case 'receiving': return `${Math.round(progressOf(transfer))}%`;
+    case 'failed': return isOutgoing(transfer) ? 'Couldn’t send' : 'Couldn’t receive';
+    case 'cancelled': return 'Cancelled';
+    default: return transfer.status.replaceAll('_', ' ');
+  }
 }

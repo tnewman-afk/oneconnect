@@ -41,7 +41,7 @@ describe('native connection addresses', () => {
     const user = userEvent.setup();
     vi.mocked(service.connectionAddresses).mockRejectedValueOnce(new Error('OS unavailable'));
     render(<ConnectionAddresses available port={53317} onCopy={vi.fn()} />);
-    await screen.findByText('Couldn’t read this computer’s network addresses. Try again.');
+    await screen.findByText('Couldn’t read this PC’s network addresses. Try again.');
     expect(screen.queryByRole('button', { name: /^Copy / })).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh network addresses' })).toBeEnabled());
     vi.mocked(service.connectionAddresses).mockResolvedValueOnce(['10.0.0.9']);

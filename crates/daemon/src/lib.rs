@@ -2,7 +2,9 @@
 //! Same-user IPC for the desktop background process. No TCP control endpoint.
 pub mod battery;
 pub mod clipboard;
+pub mod device;
 pub mod media;
+pub mod system;
 use anyhow::{ensure, Context, Result};
 use oneconnect_core::Engine;
 use serde_json::{json, Value};
@@ -51,72 +53,142 @@ pub fn endpoint(storage_dir: &Path) -> PathBuf {
         storage_dir.join("control.sock")
     }
 }
+#[cfg(windows)]
+type IpcStream = tokio::net::windows::named_pipe::NamedPipeClient;
+#[cfg(unix)]
+type IpcStream = tokio::net::UnixStream;
+
+/// Open a connection to this user's background service and verify that the
+/// service process belongs to the same user.
+async fn open(storage_dir: &Path) -> Result<IpcStream> {
+    #[cfg(windows)]
+    let stream = {
+        let path = endpoint(storage_dir);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+        loop {
+            match tokio::net::windows::named_pipe::ClientOptions::new()
+                .security_qos_flags(
+                    windows_sys::Win32::Storage::FileSystem::SECURITY_IDENTIFICATION,
+                )
+                .open(&path)
+            {
+                Ok(v) => break v,
+                Err(e)
+                    if e.raw_os_error() == Some(231) && tokio::time::Instant::now() < deadline =>
+                {
+                    tokio::time::sleep(Duration::from_millis(30)).await
+                }
+                Err(e) => return Err(e).context("OneConnect background service is not running"),
+            }
+        }
+    };
+    #[cfg(unix)]
+    let stream = tokio::net::UnixStream::connect(endpoint(storage_dir))
+        .await
+        .context("OneConnect background service is not running")?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        let mut process = 0;
+        ensure!(
+            unsafe {
+                windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId(
+                    stream.as_raw_handle().cast(),
+                    &mut process,
+                )
+            } != 0,
+            "Verify background service process"
+        );
+        ensure!(
+            oneconnect_core::security::process_user_sid(process)?
+                == oneconnect_core::security::current_user_sid()?,
+            "Background service belongs to a different Windows user"
+        );
+    }
+    #[cfg(unix)]
+    {
+        ensure!(
+            stream.peer_cred()?.uid() == unsafe { libc::geteuid() },
+            "Background service belongs to a different user"
+        );
+    }
+    Ok(stream)
+}
+async fn round_trip(stream: &mut IpcStream, request: &Value) -> Result<Value> {
+    write_json(stream, request).await?;
+    tokio::time::timeout(Duration::from_secs(30), read_json(stream))
+        .await
+        .context("Background service did not respond")?
+}
+
 pub struct Client;
 impl Client {
+    /// One request on its own connection, for scripts and diagnostics.
     pub fn request(storage_dir: &Path, request: Value) -> Result<Value> {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?;
+        runtime.block_on(async { round_trip(&mut open(storage_dir).await?, &request).await })
+    }
+    /// Stream state pushes until `on_frame` returns false or the service goes
+    /// away. The first frame is a full snapshot; later frames carry events.
+    pub fn subscribe(storage_dir: &Path, mut on_frame: impl FnMut(Value) -> bool) -> Result<()> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
         runtime.block_on(async {
-            #[cfg(windows)]
-            let mut stream = {
-                let path = endpoint(storage_dir);
-                let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
-                loop {
-                    match tokio::net::windows::named_pipe::ClientOptions::new()
-                        .security_qos_flags(
-                            windows_sys::Win32::Storage::FileSystem::SECURITY_IDENTIFICATION,
-                        )
-                        .open(&path)
-                    {
-                        Ok(v) => break v,
-                        Err(e)
-                            if e.raw_os_error() == Some(231)
-                                && tokio::time::Instant::now() < deadline =>
-                        {
-                            tokio::time::sleep(Duration::from_millis(30)).await
-                        }
-                        Err(e) => {
-                            return Err(e).context("OneConnect background service is not running")
-                        }
-                    }
+            let mut stream = open(storage_dir).await?;
+            write_json(&mut stream, &json!({"action":"subscribe"})).await?;
+            loop {
+                let frame = read_json(&mut stream).await?;
+                if !on_frame(frame) {
+                    return Ok(());
                 }
-            };
-            #[cfg(unix)]
-            let mut stream = tokio::net::UnixStream::connect(endpoint(storage_dir))
-                .await
-                .context("OneConnect background service is not running")?;
-            #[cfg(windows)]
-            {
-                use std::os::windows::io::AsRawHandle;
-                let mut process = 0;
-                ensure!(
-                    unsafe {
-                        windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId(
-                            stream.as_raw_handle().cast(),
-                            &mut process,
-                        )
-                    } != 0,
-                    "Verify background service process"
-                );
-                ensure!(
-                    oneconnect_core::security::process_user_sid(process)?
-                        == oneconnect_core::security::current_user_sid()?,
-                    "Background service belongs to a different Windows user"
-                );
             }
-            #[cfg(unix)]
-            {
-                ensure!(
-                    stream.peer_cred()?.uid() == unsafe { libc::geteuid() },
-                    "Background service belongs to a different user"
-                );
-            }
-            write_json(&mut stream, &request).await?;
-            tokio::time::timeout(Duration::from_secs(30), read_json(&mut stream))
-                .await
-                .context("Background service did not respond")?
         })
+    }
+}
+
+/// Persistent connections with one runtime, instead of a new runtime and
+/// pipe per request. Concurrent requests each take their own connection.
+pub struct Pool {
+    storage: std::path::PathBuf,
+    runtime: tokio::runtime::Runtime,
+    idle: std::sync::Mutex<Vec<IpcStream>>,
+}
+impl Pool {
+    pub fn new(storage: &Path) -> Result<Self> {
+        Ok(Self {
+            storage: storage.to_path_buf(),
+            runtime: tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(1)
+                .enable_all()
+                .build()?,
+            idle: std::sync::Mutex::new(vec![]),
+        })
+    }
+    pub fn request(&self, request: Value) -> Result<Value> {
+        let reused = self.idle.lock().ok().and_then(|mut idle| idle.pop());
+        self.runtime.block_on(async {
+            // A reused connection may have closed while idle; retry once fresh.
+            if let Some(mut stream) = reused {
+                if let Ok(response) = round_trip(&mut stream, &request).await {
+                    self.release(stream);
+                    return Ok(response);
+                }
+            }
+            let mut stream = open(&self.storage).await?;
+            let response = round_trip(&mut stream, &request).await?;
+            self.release(stream);
+            Ok(response)
+        })
+    }
+    fn release(&self, stream: IpcStream) {
+        if let Ok(mut idle) = self.idle.lock() {
+            if idle.len() < 4 {
+                idle.push(stream);
+            }
+        }
     }
 }
 pub fn dispatch(engine: &Arc<Engine>, request: Value) -> Value {
@@ -130,6 +202,16 @@ pub fn dispatch(engine: &Arc<Engine>, request: Value) -> Value {
     let result = (|| -> Result<Option<String>> {
         match field(&request, "action")? {
             "snapshot" => {}
+            "revision" => return Ok(Some(engine.revision().to_string())),
+            "request_grant" => {
+                engine.request_grant(field(&request, "peerId")?, field(&request, "feature")?)?
+            }
+            "dismiss_grant_request" => {
+                engine.dismiss_grant_request(field(&request, "requestId")?)?
+            }
+            "mark_opened" => engine.mark_opened(field(&request, "messageId")?)?,
+            "test_connection" => engine.test_connection(field(&request, "peerId")?)?,
+            "network_changed" => engine.network_changed(),
             "connect" => {
                 connection = Some(engine.connect_with_receipt(field(&request, "address")?)?);
             }
@@ -194,8 +276,14 @@ pub fn dispatch(engine: &Arc<Engine>, request: Value) -> Value {
         Ok(None)
     })();
     match result {
+        Ok(result) if request["action"] == "revision" => {
+            json!({"ok":true,"revision":engine.revision(),"result":result})
+        }
         Ok(result) => {
-            let mut response = json!({"ok":true,"snapshot":engine.snapshot(),"result":result});
+            // The revision lets a pushed store tell whether this is newer.
+            let (revision, snapshot) = engine.snapshot_with_revision();
+            let mut response =
+                json!({"ok":true,"snapshot":snapshot,"revision":revision,"result":result});
             if let Some(connection) = connection {
                 response["connection"] = json!(connection);
             }
@@ -222,12 +310,65 @@ async fn write_json<W: AsyncWrite + Unpin>(w: &mut W, v: &Value) -> Result<()> {
     w.flush().await?;
     Ok(())
 }
+/// A connection carries any number of requests, or switches to a state
+/// stream with `subscribe`. Idle connections close after five minutes.
 async fn serve_connection<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S, engine: Arc<Engine>) {
-    let result = tokio::time::timeout(Duration::from_secs(10), read_json(&mut stream)).await;
-    if let Ok(Ok(request)) = result {
-        let response = tokio::task::spawn_blocking(move || dispatch(&engine, request)).await;
-        if let Ok(response) = response {
-            let _ = write_json(&mut stream, &response).await;
+    loop {
+        let Ok(Ok(request)) =
+            tokio::time::timeout(Duration::from_secs(300), read_json(&mut stream)).await
+        else {
+            return;
+        };
+        if request["action"] == "subscribe" {
+            stream_state(stream, engine).await;
+            return;
+        }
+        let worker = engine.clone();
+        let Ok(response) = tokio::task::spawn_blocking(move || dispatch(&worker, request)).await
+        else {
+            return;
+        };
+        if write_json(&mut stream, &response).await.is_err() {
+            return;
+        }
+    }
+}
+
+/// Push state as it changes: a snapshot, then event batches. Bursts such as
+/// transfer progress coalesce to at most ten batches a second; the first
+/// change after a quiet period goes out at once.
+async fn stream_state<S: AsyncRead + AsyncWrite + Unpin>(stream: S, engine: Arc<Engine>) {
+    let (mut read, mut write) = tokio::io::split(stream);
+    let (mut revision, mut delivered, mut changes) = engine.subscribe();
+    let first = json!({"type":"snapshot","revision":revision,"snapshot":delivered});
+    if write_json(&mut write, &first).await.is_err() {
+        return;
+    }
+    let mut closed = Box::pin(async move {
+        let mut byte = [0u8; 1];
+        // The client never writes again; any read result means it has gone.
+        let _ = read.read(&mut byte).await;
+    });
+    loop {
+        tokio::select! {
+            changed = changes.changed() => if changed.is_err() { return },
+            _ = &mut closed => return,
+        }
+        let (next, snapshot) = engine.snapshot_with_revision();
+        let events = oneconnect_core::events::diff(&delivered, &snapshot);
+        if !events.is_empty() {
+            let frame = json!({"type":"events","base":revision,"revision":next,"events":events});
+            let sent =
+                tokio::time::timeout(Duration::from_secs(10), write_json(&mut write, &frame)).await;
+            if !matches!(sent, Ok(Ok(()))) {
+                return;
+            }
+        }
+        revision = next;
+        delivered = snapshot;
+        tokio::select! {
+            _ = tokio::time::sleep(Duration::from_millis(100)) => {}
+            _ = &mut closed => return,
         }
     }
 }

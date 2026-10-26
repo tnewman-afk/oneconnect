@@ -1,6 +1,5 @@
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, render, renderHook, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { usePairingCode } from './use-pairing-code';
 import PairingDialog from './PairingDialog';
 import * as service from './service';
@@ -60,24 +59,36 @@ it('rejects malformed native QR data instead of drawing it', async () => {
   expect(revoke).toHaveBeenCalledWith(code().id);
 });
 
-it('selects only the exact invitation session and retains comparison across snapshot polls', async () => {
-  const user = userEvent.setup();
-  const props = { available: true, busy: false, error: '', run: vi.fn(), onClose: vi.fn() };
+it('shows the code at once and selects only the exact invitation session', async () => {
+  const props = { available: true, run: vi.fn(), onClose: vi.fn() };
   const base: Snapshot = { localDevice: { id: 'desktop', name: 'Computer', platform: 'windows', port: 45454 }, peers: [], pairingRequests: [], transfers: [], messages: [], discoveryRunning: true, receiveDirectory: '/inbox' };
   const request = { id: 'session', peerId: 'phone', peerName: 'Phone', verificationCode: '12345 67890', approvedLocally: false };
   const view = render(<PairingDialog {...props} data={base} />);
-  await user.click(screen.getByRole('button', { name: 'Show a pairing code' }));
   expect(await screen.findByRole('img', { name: 'OneConnect pairing QR code' })).toBeVisible();
+  expect(screen.queryByText(/Expires in/)).not.toBeInTheDocument();
   view.rerender(<PairingDialog {...props} data={{ ...base, pairingRequests: [request], invitationMatch: { invitationId: 'b'.repeat(32), sessionId: request.id, peerId: request.peerId, active: true } }} />);
-  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Codes match' })).not.toBeInTheDocument();
   const matched = { ...base, pairingRequests: [request], invitationMatch: { invitationId: code().id, sessionId: request.id, peerId: request.peerId, active: true } };
   view.rerender(<PairingDialog {...props} data={matched} />);
-  await user.click(screen.getByRole('checkbox'));
+  expect(screen.getByRole('button', { name: 'Codes match' })).toBeEnabled();
   view.rerender(<PairingDialog {...props} data={{ ...matched }} />);
-  expect(screen.getByRole('checkbox')).toBeChecked();
+  expect(screen.getByRole('button', { name: 'Codes match' })).toBeEnabled();
   expect(revoke).not.toHaveBeenCalled();
   view.rerender(<PairingDialog {...props} data={{ ...matched, pairingRequests: [], invitationMatch: { ...matched.invitationMatch, active: false } }} />);
-  expect(screen.getByText('This connection ended.')).toBeVisible();
+  expect(screen.getByText('Phone stopped responding')).toBeVisible();
   view.unmount();
   expect(revoke).toHaveBeenCalledExactlyOnceWith(code().id);
+});
+
+it('renews an expired code quietly instead of asking for one', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  create.mockResolvedValueOnce(code()).mockResolvedValueOnce(code('b'.repeat(32)));
+  const base: Snapshot = { localDevice: { id: 'desktop', name: 'Computer', platform: 'windows', port: 45454 }, peers: [], pairingRequests: [], transfers: [], messages: [], discoveryRunning: true, receiveDirectory: '/inbox' };
+  render(<PairingDialog available run={vi.fn()} onClose={vi.fn()} data={base} />);
+  await act(async () => {});
+  expect(create).toHaveBeenCalledTimes(1);
+  await act(async () => { await vi.advanceTimersByTimeAsync(121_000); });
+  expect(create).toHaveBeenCalledTimes(2);
+  expect(revoke).toHaveBeenCalledWith(code().id);
+  expect(screen.getByRole('img', { name: 'OneConnect pairing QR code' })).toBeVisible();
 });

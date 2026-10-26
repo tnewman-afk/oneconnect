@@ -2,7 +2,6 @@ package app.oneconnect.android
 
 import android.content.Context
 import android.net.Uri
-import android.os.Build
 import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -14,6 +13,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.*
@@ -64,9 +65,12 @@ object ConnectionRepository {
             mapOf(
                 "storageDir" to JsonPrimitive(File(context.filesDir, "engine").absolutePath),
                 "receiveDir" to JsonPrimitive(received.absolutePath),
-                "name" to JsonPrimitive(preferences.getString("device_name", defaultPhoneName()) ?: defaultPhoneName()),
+                // Only a first-run default: the engine keeps the chosen name itself.
+                "name" to JsonPrimitive(preferences.getString("device_name", null)?.let(::validDeviceName) ?: defaultPhoneName(context)),
                 "platform" to JsonPrimitive("android"),
+                "deviceType" to JsonPrimitive(deviceType(context)),
                 "port" to JsonPrimitive(listenPort),
+                "portAttempts" to JsonPrimitive(if (listenPort == 45454) 10 else 1),
                 "bindAddress" to JsonPrimitive("0.0.0.0"),
             ).forEach { (key, value) -> put(key, value) }
         }
@@ -99,7 +103,47 @@ object ConnectionRepository {
         }
     }
 
+    /** The engine state last pushed by [pumpEvents], and its revision. */
+    @Volatile private var mirror: Snapshot? = null
+    @Volatile private var mirrorRevision = -1L
+    @Volatile private var pumping = false
+
+    /**
+     * Push instead of polling: block in native code until engine state
+     * changes, then publish it. Runs on its own IO thread for as long as
+     * connections run; the native wait does not hold the engine gate.
+     */
+    suspend fun pumpEvents() = withContext(Dispatchers.IO) {
+        pumping = true
+        try {
+            while (isActive && mutable.value.running) {
+                val since = mirrorRevision
+                val response = wireJson.parseToJsonElement(NativeBridge.awaitEvents(since, 30_000)).jsonObject
+                if (response["error"] != null) {
+                    if (!mutable.value.running) break
+                    delay(500)
+                    continue
+                }
+                val batch = decodeBatch(response.getValue("result").jsonObject, mirror, since)
+                if (batch == null) { mirrorRevision = -1L; continue }
+                val changed = batch.snapshot != mirror
+                mirror = batch.snapshot
+                mirrorRevision = batch.revision
+                if (changed) {
+                    mutable.update { it.withPairingSnapshot(batch.snapshot) }
+                    staged.completeFrom(batch.snapshot.transfers)
+                }
+            }
+        } finally {
+            pumping = false
+            mirror = null
+            mirrorRevision = -1L
+        }
+    }
+
     suspend fun refresh() = withContext(Dispatchers.IO) {
+        // While the pump runs it delivers every change, and in order.
+        if (pumping) return@withContext
         nativeGate.readAndCommit(read = {
             runCatching {
                 if (mutable.value.running) wireJson.decodeFromJsonElement<Snapshot>(callLocked("snapshot")) else null
@@ -136,7 +180,13 @@ object ConnectionRepository {
         }
     }
 
-    suspend fun stop(serviceOwner: String? = null): Boolean {
+    /** Tell the engine the network changed so it announces and dials at once. */
+    suspend fun networkChanged() = withContext(Dispatchers.IO) {
+        if (mutable.value.running) runCatching { nativeGate.transaction { callLocked("networkChanged") } }
+    }
+
+    /** [reason] is "paused" when the person pauses connections, so devices say so. */
+    suspend fun stop(serviceOwner: String? = null, reason: String = "quit"): Boolean {
         // A pending native connect must not reopen its dialog after Disconnect was requested.
         connectLifecycle.invalidateForOwner(serviceOwner) {
             mutable.update { it.copy(outgoingConnection = null, incomingPairing = null, error = null) }
@@ -145,7 +195,7 @@ object ConnectionRepository {
             nativeGate.transaction {
                 if (serviceOwner != null && !connectLifecycle.isOwnedBy(serviceOwner)) return@transaction true
                 try {
-                    commitConfirmedStop(NativeBridge.transact("{\"action\":\"stop\"}")) {
+                    commitConfirmedStop(NativeBridge.transact(buildJsonObject { put("action", "stop"); put("reason", reason) }.toString())) {
                         fileQueue.cancel()
                         staged.engineStopped()
                         connectLifecycle.engineStopped {
@@ -247,10 +297,11 @@ object ConnectionRepository {
     }
 
     suspend fun rename(context: Context, name: String) {
-        require(name.trim().length in 1..64) { "Use a name between 1 and 64 characters." }
         execute {
-            call("rename", mapOf("name" to JsonPrimitive(name.trim())))
-            context.getSharedPreferences("oneconnect", Context.MODE_PRIVATE).edit().putString("device_name", name.trim()).apply()
+            val valid = requireNotNull(validDeviceName(name)) { NAME_RULE }
+            call("rename", mapOf("name" to JsonPrimitive(valid)))
+            // The engine is the single source of truth for this phone's name.
+            context.getSharedPreferences("oneconnect", Context.MODE_PRIVATE).edit().remove("device_name").apply()
             refresh()
         }
     }
@@ -433,5 +484,14 @@ object ConnectionRepository {
 
     fun clearMessage() { mutable.update { it.copy(error = null, notice = null) } }
 
-    private fun defaultPhoneName() = if (Build.MODEL.startsWith("sdk_") || Build.FINGERPRINT.startsWith("generic")) "Android phone" else Build.MODEL
+    /** The name the owner gave this phone in system settings, never a model code. */
+    private fun defaultPhoneName(context: Context): String {
+        val tablet = deviceType(context) == "tablet"
+        val owner = runCatching { android.provider.Settings.Global.getString(context.contentResolver, android.provider.Settings.Global.DEVICE_NAME) }.getOrNull()
+        // Build.MODEL can be a code such as 2509FPN0BC, so it is never used.
+        return validDeviceName(owner.orEmpty()) ?: if (tablet) "Android tablet" else "Android phone"
+    }
+
+    private fun deviceType(context: Context) =
+        if (context.resources.configuration.smallestScreenWidthDp >= 600) "tablet" else "phone"
 }

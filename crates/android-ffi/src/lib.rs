@@ -7,7 +7,7 @@ use jni::{
     sys::{jobjectArray, jstring},
     JNIEnv,
 };
-use oneconnect_core::{create_identity, BatteryStatus, Engine, EngineConfig};
+use oneconnect_core::{create_identity, BatteryStatus, Engine, EngineConfig, Snapshot};
 use serde_json::{json, Value};
 use std::{
     path::PathBuf,
@@ -42,14 +42,24 @@ fn dispatch(
         if let Some(engine) = engine.as_ref() {
             return Ok(serde_json::to_value(engine.snapshot())?);
         }
-        let port = request["port"].as_u64().unwrap_or(45454);
+        let port = request["port"]
+            .as_u64()
+            .unwrap_or(oneconnect_core::DEFAULT_PORT.into());
         let config = EngineConfig {
             storage_dir: PathBuf::from(string(request, "storageDir")?),
             receive_dir: PathBuf::from(string(request, "receiveDir")?),
             name: string(request, "name")?.to_owned(),
             platform: "android".into(),
+            device_type: request["deviceType"].as_str().unwrap_or("phone").to_owned(),
             port: u16::try_from(port).context("Invalid port")?,
+            // Instrumented tests pass an exact port; the app may fall back.
+            port_attempts: request["portAttempts"]
+                .as_u64()
+                .and_then(|v| u16::try_from(v).ok())
+                .unwrap_or(1),
             bind_address: string(request, "bindAddress")?.to_owned(),
+            // Android shares its battery; media and clipboard stay app-driven.
+            extra_features: vec!["battery.share".into()],
         };
         let (certificate, key) =
             identity.context("Device identity must be unlocked by Android Keystore")?;
@@ -60,8 +70,10 @@ fn dispatch(
     }
     if action == "stop" {
         if let Some(engine) = engine.take() {
-            engine.stop();
+            // "paused" when the person pauses connections, so devices say so.
+            engine.stop_with_reason(request["reason"].as_str().unwrap_or("quit"));
         }
+        *lock_delivered() = None;
         return Ok(Value::Null);
     }
     let engine = engine
@@ -143,6 +155,26 @@ fn dispatch(
             engine.cancel_transfer(string(request, "transferId")?)?;
             Ok(Value::Null)
         }
+        "requestGrant" => {
+            engine.request_grant(string(request, "peerId")?, string(request, "feature")?)?;
+            Ok(Value::Null)
+        }
+        "dismissGrantRequest" => {
+            engine.dismiss_grant_request(string(request, "requestId")?)?;
+            Ok(Value::Null)
+        }
+        "markOpened" => {
+            engine.mark_opened(string(request, "messageId")?)?;
+            Ok(Value::Null)
+        }
+        "testConnection" => {
+            engine.test_connection(string(request, "peerId")?)?;
+            Ok(Value::Null)
+        }
+        "networkChanged" => {
+            engine.network_changed();
+            Ok(Value::Null)
+        }
         _ => bail!("Unknown action"),
     }
 }
@@ -166,6 +198,57 @@ fn transact_with_identity(request: &str, identity: Option<(Vec<u8>, Vec<u8>)>) -
 }
 fn transact(request: &str) -> String {
     transact_with_identity(request, None)
+}
+
+/// The state last handed to the Kotlin event pump, to diff the next batch from.
+static DELIVERED: OnceLock<Mutex<Option<(u64, Snapshot)>>> = OnceLock::new();
+fn lock_delivered() -> std::sync::MutexGuard<'static, Option<(u64, Snapshot)>> {
+    DELIVERED
+        .get_or_init(|| Mutex::new(None))
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+}
+/// Block until state is newer than `since` or the timeout passes. Returns
+/// typed events from `since`, or a full snapshot when the caller is behind.
+/// The engine lock is not held while waiting, so other calls proceed.
+fn await_events(since: i64, timeout_ms: i64) -> Result<Value> {
+    let engine = ENGINE
+        .get_or_init(|| Mutex::new(None))
+        .lock()
+        .map_err(|_| anyhow!("Connection service needs to restart"))?
+        .clone()
+        .context("Connections are stopped.")?;
+    let since = u64::try_from(since).unwrap_or(0);
+    let timeout = std::time::Duration::from_millis(u64::try_from(timeout_ms.clamp(0, 60_000))?);
+    engine.wait_for_change(since, timeout);
+    let (revision, snapshot) = engine.snapshot_with_revision();
+    let mut delivered = lock_delivered();
+    let response = match delivered.as_ref() {
+        Some((base, previous)) if *base == since && revision >= since => {
+            json!({"base": since, "revision": revision, "events": oneconnect_core::events::diff(previous, &snapshot)})
+        }
+        _ => json!({"revision": revision, "snapshot": snapshot}),
+    };
+    *delivered = Some((revision, snapshot));
+    Ok(response)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_oneconnect_android_NativeBridge_awaitEvents(
+    env: JNIEnv,
+    _: JObject,
+    since: jni::sys::jlong,
+    timeout_ms: jni::sys::jlong,
+) -> jstring {
+    let response = std::panic::catch_unwind(|| match await_events(since, timeout_ms) {
+        Ok(value) => json!({"result": value}).to_string(),
+        Err(error) => json!({"error": error.to_string()}).to_string(),
+    })
+    .unwrap_or_else(|_| json!({"error": "Connection service needs to restart"}).to_string());
+    match env.new_string(response) {
+        Ok(value) => value.into_raw(),
+        Err(_) => std::ptr::null_mut(),
+    }
 }
 
 #[no_mangle]

@@ -1,5 +1,6 @@
-import { invoke, isTauri } from '@tauri-apps/api/core';
+import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
 import type { Action, BatchEnvelope, ServiceResponse, PairingCode } from './model';
+import type { ServiceFrame } from './store';
 
 export const nativeAvailable = isTauri();
 export async function createPairingCode(): Promise<PairingCode> {
@@ -13,6 +14,15 @@ export async function revokePairingCode(invitationId: string): Promise<void> {
 export async function snapshot(): Promise<ServiceResponse> {
   if (!nativeAvailable) throw new Error('Open the desktop app to connect your devices.');
   return invoke<ServiceResponse>('service_snapshot');
+}
+/** Receive pushed state: one snapshot, then event batches, in order. */
+export function subscribe(onFrame: (frame: ServiceFrame) => void): () => void {
+  if (!nativeAvailable) return () => {};
+  let active = true;
+  const channel = new Channel<ServiceFrame>();
+  channel.onmessage = (frame) => { if (active) onFrame(frame); };
+  invoke<void>('subscribe_service', { channel }).catch(() => { if (active) onFrame({ type: 'unavailable', error: 'Couldn’t reach the connection service.' }); });
+  return () => { active = false; };
 }
 export async function perform(action: Action): Promise<ServiceResponse> {
   if (!nativeAvailable) throw new Error('Open the desktop app to connect your devices.');

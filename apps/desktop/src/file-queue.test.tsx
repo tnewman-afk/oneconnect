@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { BatchEnvelope, FileBatch, Snapshot } from './model';
@@ -7,11 +7,16 @@ import App from './App';
 import * as service from './service';
 import { useFileQueue } from './use-file-queue';
 
-vi.mock('./service', () => ({ nativeAvailable: true, snapshot: vi.fn(), perform: vi.fn(), selectFiles: vi.fn(), batchSnapshot: vi.fn(), cancelBatch: vi.fn(), readClipboard: vi.fn(), writeClipboard: vi.fn() }));
+vi.mock('./service', () => ({ nativeAvailable: true, subscribe: vi.fn(), snapshot: vi.fn(), perform: vi.fn(), selectFiles: vi.fn(), batchSnapshot: vi.fn(), cancelBatch: vi.fn(), readClipboard: vi.fn(), writeClipboard: vi.fn(), connectionAddresses: vi.fn().mockResolvedValue([]), createPairingCode: vi.fn(), revokePairingCode: vi.fn() }));
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement) { this.setAttribute('open', ''); });
+  HTMLDialogElement.prototype.close = vi.fn(function (this: HTMLDialogElement) { this.removeAttribute('open'); });
+});
 const batch: FileBatch = { id: 'native-batch', peerId: 'verified-phone', peerName: 'Phone', status: 'waiting', error: null, items: [{ index: 0, fileName: 'photo.jpg', totalBytes: 10, transferredBytes: 0, status: 'waiting', transferId: null, error: null }] };
 function envelope(revision: number, current: FileBatch | null = batch): BatchEnvelope { return { revision, picking: false, batch: current }; }
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>((complete) => { resolve = complete; }); return { promise, resolve }; }
-beforeEach(() => { vi.mocked(service.batchSnapshot).mockResolvedValue(envelope(0, null)); });
+beforeEach(() => {
+  vi.mocked(service.subscribe).mockImplementation((onFrame) => { void service.snapshot().then((response) => { if (response?.snapshot) onFrame({ type: 'snapshot', revision: 1, snapshot: response.snapshot }); }); return () => {}; }); vi.mocked(service.batchSnapshot).mockResolvedValue(envelope(0, null)); });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.resetAllMocks(); });
 
 describe('native file queue receipts', () => {
@@ -108,22 +113,23 @@ describe('native file queue receipts', () => {
     await user.click(screen.getByText('See all 2 files'));
     expect(screen.getByText('This file can’t be read.')).toBeVisible();
   });
-  it('queues Quick Send for the selected trusted device while leaving other actions usable', async () => {
+  it('queues files for the chosen device while leaving other actions usable', async () => {
     const user = userEvent.setup();
-    const data: Snapshot = { localDevice: { id: 'computer', name: 'Computer', platform: 'windows', port: 53317 }, peers: [{ id: 'verified-phone', name: 'Phone', platform: 'android', address: '192.168.1.2:53317', paired: true, online: true, lastSeen: 0, permissions: { receiveFiles: true, receiveText: true } }], pairingRequests: [], transfers: [], messages: [], discoveryRunning: true, receiveDirectory: '/Downloads/OneConnect' };
+    const data: Snapshot = { localDevice: { id: 'computer', name: 'Computer', platform: 'windows', port: 45454 }, peers: [{ id: 'verified-phone', name: 'Phone', platform: 'android', deviceType: 'phone', address: '192.168.1.2:45454', paired: true, online: true, lastSeen: 0, permissions: { receiveFiles: true, receiveText: true } }], pairingRequests: [], transfers: [], messages: [], discoveryRunning: true, receiveDirectory: '/Downloads/OneConnect' };
     vi.mocked(service.snapshot).mockResolvedValue({ ok: true, snapshot: data });
+    vi.mocked(service.perform).mockResolvedValue({ ok: true, revision: 2, snapshot: data });
     vi.mocked(service.selectFiles).mockResolvedValue(envelope(2));
     vi.mocked(service.readClipboard).mockResolvedValue('A note');
     render(<App />);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Choose files' })).toBeEnabled());
-    await user.click(screen.getByRole('button', { name: 'Choose files' }));
+    await user.click(await screen.findByRole('button', { name: 'Phone, Android phone, Connected' }));
+    await user.click(screen.getByRole('button', { name: 'Send files' }));
     expect(service.selectFiles).toHaveBeenCalledWith('verified-phone');
-    expect(screen.getByRole('button', { name: 'Cancel batch' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Choose files' })).toBeDisabled();
-    await user.click(screen.getByRole('button', { name: 'Clipboard' }));
-    await user.click(screen.getByRole('button', { name: 'Read clipboard' }));
-    expect(screen.getByRole('button', { name: 'Send clipboard' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: 'Cancel batch' })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: 'Devices' }));
+    await user.click(screen.getByRole('button', { name: 'Phone, Android phone, Connected' }));
+    expect(screen.getByRole('button', { name: 'Send files' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Send clipboard' }));
     expect(service.readClipboard).toHaveBeenCalledTimes(1);
-    expect(service.perform).not.toHaveBeenCalled();
+    expect(service.perform).toHaveBeenCalledWith({ action: 'send_text', peerId: 'verified-phone', text: 'A note', kind: 'clipboard' });
   });
 });

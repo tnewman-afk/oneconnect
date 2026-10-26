@@ -5,20 +5,27 @@ import kotlinx.serialization.json.Json
 
 internal val wireJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
-@Serializable data class LocalDevice(val id: String = "", val name: String = "This phone", val platform: String = "android", val port: Int = 45454)
+@Serializable data class LocalDevice(val id: String = "", val name: String = "This phone", val platform: String = "android", val deviceType: String = "phone", val port: Int = 45454)
 @Serializable data class BatteryStatus(val level: Int, val charging: Boolean)
 @Serializable data class RemoteBattery(val level: Int, val charging: Boolean, val updatedAt: Long = 0)
 @Serializable data class PeerPermissions(val receiveFiles: Boolean = true, val receiveText: Boolean = true, val shareBattery: Boolean = false, val syncClipboard: Boolean = false, val shareLibrary: Boolean = false, val shareMedia: Boolean = false)
-@Serializable data class Peer(val id: String, val name: String, val platform: String = "", val address: String = "", val paired: Boolean = false, val online: Boolean = false, val lastSeen: Long = 0, val permissions: PeerPermissions = PeerPermissions(), val battery: RemoteBattery? = null)
+@Serializable data class Peer(val id: String, val name: String, val platform: String = "", val deviceType: String = "unknown", val address: String = "", val paired: Boolean = false, val online: Boolean = false, val lastSeen: Long = 0, val permissions: PeerPermissions = PeerPermissions(), val battery: RemoteBattery? = null,
+    val presence: String = "offline", val rttMs: Int? = null, val via: String? = null, val grantsFromPeer: List<String>? = null)
 @Serializable data class PairingRequest(val id: String, val peerId: String, val peerName: String, val verificationCode: String, val approvedLocally: Boolean = false)
 @Serializable data class ConnectReceipt(val peerId: String, val sessionId: String, val pairingRequestId: String?, val paired: Boolean)
 @Serializable data class Transfer(val id: String, val peerId: String, val fileName: String, val totalBytes: Long = 0, val transferredBytes: Long = 0, val direction: String = "", val status: String = "", val error: String? = null)
-@Serializable data class ReceivedMessage(val id: String, val peerId: String, val text: String, val kind: String = "text", val receivedAt: Long = 0)
+@Serializable data class ReceivedMessage(val id: String, val peerId: String, val text: String, val kind: String = "text", val receivedAt: Long = 0,
+    val direction: String = "receive", val delivery: String? = null)
+@Serializable data class GrantRequest(val id: String, val peerId: String, val feature: String, val requestedAt: Long = 0)
 @Serializable data class SharedItem(val id: String, val name: String, val size: Long, val photo: Boolean = false)
 @Serializable data class RemoteLibrary(val peerId: String, val requestId: String = "", val items: List<SharedItem> = emptyList(), val nextOffset: Int? = null, val loading: Boolean = false, val error: String? = null)
 @Serializable data class MediaStatus(val sessionId: String, val title: String = "", val artist: String = "", val playing: Boolean = false, val positionMs: Long = 0, val durationMs: Long = 0, val actions: List<String> = emptyList())
 @Serializable data class RemoteMedia(val peerId: String, val status: MediaStatus, val updatedAt: Long, val error: String? = null)
-@Serializable data class Snapshot(val localDevice: LocalDevice = LocalDevice(), val peers: List<Peer> = emptyList(), val pairingRequests: List<PairingRequest> = emptyList(), val transfers: List<Transfer> = emptyList(), val messages: List<ReceivedMessage> = emptyList(), val discoveryRunning: Boolean = false, val receiveDirectory: String = "", val localBattery: BatteryStatus? = null, val sharedItems: List<SharedItem> = emptyList(), val libraries: List<RemoteLibrary> = emptyList(), val media: List<RemoteMedia> = emptyList())
+@Serializable data class Snapshot(val localDevice: LocalDevice = LocalDevice(), val peers: List<Peer> = emptyList(), val pairingRequests: List<PairingRequest> = emptyList(), val transfers: List<Transfer> = emptyList(), val messages: List<ReceivedMessage> = emptyList(), val discoveryRunning: Boolean = false, val receiveDirectory: String = "", val localBattery: BatteryStatus? = null, val sharedItems: List<SharedItem> = emptyList(), val libraries: List<RemoteLibrary> = emptyList(), val media: List<RemoteMedia> = emptyList(),
+    val grantRequests: List<GrantRequest> = emptyList()) {
+    /** Text, links and clipboard items that arrived from other devices. */
+    val received: List<ReceivedMessage> get() = messages.filter { it.direction != "send" }
+}
 
 data class QueuedFile(val id: String, val peerId: String, val peerName: String, val fileName: String, val status: String = "queued",
     val preparedBytes: Long = 0, val totalBytes: Long? = null, val transferId: String? = null, val error: String? = null)
@@ -50,6 +57,36 @@ fun safeFileName(value: String): String {
     if (name.lastOrNull()?.isHighSurrogate() == true) name = name.dropLast(1)
     if (name.substringBefore('.').uppercase(java.util.Locale.ROOT).matches(Regex("CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]"))) name = "_$name"
     return name.trimEnd('.', ' ').ifBlank { "Shared file" }
+}
+
+const val MAX_NAME_CHARACTERS = 64
+const val NAME_RULE = "Use a name between 1 and 64 characters."
+
+/** The engine's name rule: trimmed, 1–64 characters (code points), no control characters. */
+fun validDeviceName(value: String): String? {
+    val name = value.trim()
+    val length = name.codePointCount(0, name.length)
+    return name.takeIf { length in 1..MAX_NAME_CHARACTERS && name.none { it.isISOControl() } }
+}
+
+/** "seen 2 h ago" from a Unix time in seconds. */
+fun seenAgo(lastSeen: Long, now: Long = System.currentTimeMillis() / 1000): String? {
+    if (lastSeen <= 0) return null
+    val seconds = (now - lastSeen).coerceAtLeast(0)
+    return when {
+        seconds < 60 -> "seen just now"
+        seconds < 3600 -> "seen ${seconds / 60} min ago"
+        seconds < 86_400 -> "seen ${seconds / 3600} h ago"
+        else -> (seconds / 86_400).let { "seen $it ${if (it == 1L) "day" else "days"} ago" }
+    }
+}
+
+fun Peer.status(running: Boolean, now: Long = System.currentTimeMillis() / 1000): String {
+    if (!paired) return "Nearby"
+    if (running && online) return rttMs?.let { "Connected · ${if (via == "tailscale") "Tailscale" else "Wi‑Fi"} · $it ms" } ?: "Connected"
+    // A goodbye says why; otherwise all we know is when it was last seen.
+    val label = when { !running -> "Offline"; presence == "paused" -> "Paused on $name"; presence == "asleep" -> "Asleep"; else -> "Offline" }
+    return seenAgo(lastSeen, now)?.let { "$label · $it" } ?: label
 }
 
 fun Transfer.isFinished(): Boolean = status.lowercase() in setOf("completed", "complete", "failed", "cancelled", "canceled")
