@@ -470,7 +470,7 @@ fn build_menu(app: &AppHandle, snapshot: Option<&Snapshot>) -> tauri::Result<Men
                     app,
                     format!("files:{}", peer.id),
                     text("tray.sendFiles", &[]),
-                    online,
+                    true,
                     None::<&str>,
                 )?,
                 &MenuItem::with_id(

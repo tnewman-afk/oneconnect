@@ -40,7 +40,7 @@ data class SendQueueState(val files: List<QueuedFile> = emptyList(), val active:
         files.count { it.status == "failed" }.takeIf { it > 0 }?.let { parts += "$it failed" }
         files.count { it.status == "interrupted" }.takeIf { it > 0 }?.let { parts += "$it interrupted" }
         files.count { it.status == "cancelled" }.takeIf { it > 0 }?.let { parts += "$it cancelled" }
-        if (active) files.count { it.status == "queued" }.takeIf { it > 0 }?.let { parts += "$it queued" }
+        if (active) files.count { it.status in listOf("queued", "waiting", "waiting_device") }.takeIf { it > 0 }?.let { parts += "$it queued" }
         return parts.joinToString(" · ")
     }
 }

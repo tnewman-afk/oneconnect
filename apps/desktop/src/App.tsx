@@ -14,7 +14,7 @@ import { ActivityList } from './Activity';
 import type { ActivityHandlers } from './Activity';
 import BatchPanel from './BatchPanel';
 import PairingDialog from './PairingDialog';
-import { activityOf, canSend, deviceStatus, friendlyError, readableBytes, shareableText } from './model';
+import { activityOf, canQueue, canSend, deviceStatus, friendlyError, readableBytes, shareableText } from './model';
 import type { FileBatch, Message, Peer, Snapshot, Transfer } from './model';
 import * as service from './service';
 import { actionKey, useService } from './use-service';
@@ -89,7 +89,7 @@ export default function App() {
     catch (failure) { setToast(friendlyError(failure)); }
   }, []);
   const sendFiles = useCallback(async (peer: Peer) => {
-    if (!canSend(available, peer) || fileQueue.busy) return;
+    if (!canQueue(available, peer) || fileQueue.busy) return;
     if (await fileQueue.choose(peer.id)) setView({ kind: 'device', id: peer.id });
   }, [available, fileQueue]);
   /** One click: read this PC's clipboard and send it, with no page change. */
@@ -161,7 +161,7 @@ export default function App() {
     if (event.type === 'over') { setDrop({ peerId: target?.id }); return; }
     setDrop(null);
     if (!event.id) return;
-    if (!target || !canSend(available, target)) { setToast(target ? t('drop.offline', { device: nameOf(target) }) : t('drop.chooseDevice')); return; }
+    if (!target || !canQueue(available, target)) { setToast(target ? t('drop.offline', { device: nameOf(target) }) : t('drop.chooseDevice')); return; }
     service.sendDropped(event.id, target.id).then(() => { void fileQueue.refresh(); setView({ kind: 'device', id: target.id }); }).catch((failure) => setToast(friendlyError(failure)));
   }), [peers, viewingId, available, nameOf, fileQueue]);
   useEffect(() => service.onNavigate((target) => {
@@ -179,7 +179,7 @@ export default function App() {
     for (const [index, peer] of peers.entries()) {
       const name = nameOf(peer);
       list.push({ id: `open:${peer.id}`, group: t('palette.devices'), label: name, icon: <DeviceIcon type={peer.deviceType} platform={peer.platform} size={16} />, shortcut: index < 9 ? `Ctrl ${index + 1}` : undefined, run: () => setView({ kind: 'device', id: peer.id }) });
-      list.push({ id: `files:${peer.id}`, group: t('palette.actions'), label: t('action.sendFilesTo', { device: name }), icon: <FileUp size={16} />, disabled: !canSend(available, peer) || fileQueue.busy, run: () => void sendFiles(peer) });
+      list.push({ id: `files:${peer.id}`, group: t('palette.actions'), label: t('action.sendFilesTo', { device: name }), icon: <FileUp size={16} />, disabled: !canQueue(available, peer) || fileQueue.busy, run: () => void sendFiles(peer) });
       list.push({ id: `clipboard:${peer.id}`, group: t('palette.actions'), label: t('action.sendClipboardTo', { device: name }), icon: <ClipboardPaste size={16} />, disabled: !canSend(available, peer), run: () => void sendClipboard(peer) });
       list.push({ id: `settings:${peer.id}`, group: t('palette.settings'), label: t('device.settingsNamed', { device: name }), icon: <Settings2 size={16} />, run: () => setView({ kind: 'device', id: peer.id, settings: true }) });
     }
@@ -223,7 +223,7 @@ export default function App() {
     </main>}
     {drop && <div className="drop-overlay" aria-hidden="true"><Upload size={32} /><strong>{dropTarget ? t('drop.to', { device: nameOf(dropTarget) }) : t('drop.chooseDevice')}</strong></div>}
     {dialog === 'pairing' && <PairingDialog data={data} available={available} error={errorFor(PAIRING)} initialRequestId={pairingId} connectTo={pairingPeer} run={(action, key = PAIRING) => run(action, key)} onClose={() => { clearError(PAIRING); setDialog(undefined); }} />}
-    {pick && <Modal title={t('pick.title', { count: pick.count })} onClose={() => setPick(null)}><div className="nearby-list">{peers.some((peer) => canSend(available, peer)) ? peers.filter((peer) => canSend(available, peer)).map((peer) => <button key={peer.id} className="nearby-device" onClick={() => { const chosen = pick; setPick(null); service.sendDropped(chosen.id, peer.id).then(() => { void fileQueue.refresh(); setView({ kind: 'device', id: peer.id }); }).catch((failure) => setToast(friendlyError(failure))); }}><span className="device-icon"><DeviceIcon type={peer.deviceType} platform={peer.platform} /></span><span><strong>{nameOf(peer)}</strong><small>{deviceStatus(available, peer)}</small></span><ArrowRight size={18} /></button>) : <p>{t('pick.none')}</p>}</div></Modal>}
+    {pick && <Modal title={t('pick.title', { count: pick.count })} onClose={() => setPick(null)}><div className="nearby-list">{peers.some((peer) => canQueue(available, peer)) ? peers.filter((peer) => canQueue(available, peer)).map((peer) => <button key={peer.id} className="nearby-device" onClick={() => { const chosen = pick; setPick(null); service.sendDropped(chosen.id, peer.id).then(() => { void fileQueue.refresh(); setView({ kind: 'device', id: peer.id }); }).catch((failure) => setToast(friendlyError(failure))); }}><span className="device-icon"><DeviceIcon type={peer.deviceType} platform={peer.platform} /></span><span><strong>{nameOf(peer)}</strong><small>{deviceStatus(available, peer)}</small></span><ArrowRight size={18} /></button>) : <p>{t('pick.none')}</p>}</div></Modal>}
     {dialog === 'palette' && <CommandPalette commands={commands} onClose={() => setDialog(undefined)} />}
     {dialog === 'help' && <ConnectionHelp available={available} data={data} onClose={() => setDialog(undefined)} />}
     {dialog === 'shortcuts' && <Shortcuts onClose={() => setDialog(undefined)} />}

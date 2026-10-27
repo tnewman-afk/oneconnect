@@ -6,11 +6,12 @@ use serde_json::Value;
 use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use uuid::Uuid;
 
 pub const MAX_FILES: usize = 32;
+const QUEUE_LIFETIME: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 pub enum SendError {
     Rejected(String),
     Uncertain(String),
@@ -56,6 +57,7 @@ struct Batch {
     paths: Vec<Option<PathBuf>>,
     active: Option<usize>,
     running: bool,
+    expires_at: Instant,
 }
 #[derive(Default)]
 struct State {
@@ -92,6 +94,12 @@ fn envelope(state: &State) -> Envelope {
 fn terminal(status: &str) -> bool {
     matches!(status, "complete" | "failed" | "cancelled")
 }
+fn paired(snapshot: &Value, peer: &str) -> bool {
+    snapshot
+        .pointer("/snapshot/peers")
+        .and_then(Value::as_array)
+        .is_some_and(|peers| peers.iter().any(|p| p["id"] == peer && p["paired"] == true))
+}
 fn ready(snapshot: &Value, peer: &str) -> bool {
     snapshot
         .pointer("/snapshot/peers")
@@ -110,7 +118,10 @@ fn transfers(snapshot: &Value) -> &[Value] {
         .unwrap_or(&[])
 }
 fn active(status: &str) -> bool {
-    matches!(status, "hashing" | "queued" | "sending" | "receiving")
+    matches!(
+        status,
+        "hashing" | "queued" | "waiting" | "sending" | "receiving"
+    )
 }
 fn stop_pending(batch: &mut Batch) {
     for (index, path) in batch.paths.iter_mut().enumerate() {
@@ -259,6 +270,7 @@ impl Queue {
             paths: remaining,
             active: None,
             running,
+            expires_at: Instant::now() + QUEUE_LIFETIME,
         });
         state.picker = None;
         state.revision += 1;
@@ -426,13 +438,37 @@ impl Queue {
             state.revision += 1;
             return false;
         }
-        if !ready(&snapshot, &batch.summary.peer_id) {
+        if !paired(&snapshot, &batch.summary.peer_id) {
             stop_pending(batch);
             batch.running = false;
             batch.summary.status = "interrupted".into();
-            batch.summary.error = Some("The device is offline or no longer paired. Choose remaining files again after reconnecting.".into());
+            batch.summary.error = Some(
+                "This device is no longer paired. Pair it again to send the remaining files."
+                    .into(),
+            );
             state.revision += 1;
             return false;
+        }
+        if Instant::now() >= batch.expires_at {
+            let error = "These files expired after seven days. Choose them again to send.";
+            for (index, path) in batch.paths.iter_mut().enumerate() {
+                if path.take().is_some() {
+                    batch.summary.items[index].status = "failed".into();
+                    batch.summary.items[index].error = Some(error.into());
+                }
+            }
+            batch.running = false;
+            batch.summary.status = "stopped".into();
+            batch.summary.error = Some(error.into());
+            state.revision += 1;
+            return false;
+        }
+        if !ready(&snapshot, &batch.summary.peer_id) {
+            if batch.summary.status != "waiting_device" {
+                batch.summary.status = "waiting_device".into();
+                state.revision += 1;
+            }
+            return true;
         }
         let jobs = transfers(&snapshot);
         let global = jobs
@@ -444,8 +480,10 @@ impl Queue {
             .filter(|t| t["direction"] == "send" && active(t["status"].as_str().unwrap_or("")))
             .count();
         if global >= 16 || outgoing >= 4 {
-            batch.summary.status = "waiting".into();
-            state.revision += 1;
+            if batch.summary.status != "waiting" {
+                batch.summary.status = "waiting".into();
+                state.revision += 1;
+            }
             return true;
         }
         let index = batch.paths.iter().position(Option::is_some).unwrap();
@@ -894,6 +932,72 @@ mod tests {
             assert_eq!(batch.items[1].status, "cancelled");
             assert!(!queue.step(&id));
         }
+    }
+    #[test]
+    fn offline_selection_waits_without_republishing_then_sends_on_reconnect() {
+        let backend = FakeBackend::new();
+        backend.ready(true, false);
+        let queue = Queue::new(backend.clone());
+        let (_dir, paths) = files(2);
+        let id = start(&queue, paths);
+        assert!(queue.step(&id));
+        assert_eq!(queue.snapshot().batch.unwrap().status, "waiting_device");
+        let revision = queue.snapshot().revision;
+        assert!(queue.step(&id));
+        assert_eq!(queue.snapshot().revision, revision);
+        assert!(backend.sent.lock().unwrap().is_empty());
+        backend.ready(true, true);
+        assert!(queue.step(&id));
+        assert_eq!(backend.sent.lock().unwrap().len(), 1);
+        backend.complete("complete");
+        backend.ready(true, false);
+        assert!(queue.step(&id));
+        assert_eq!(backend.sent.lock().unwrap().len(), 1);
+        backend.ready(true, true);
+        assert!(queue.step(&id));
+        backend.complete("complete");
+        assert!(!queue.step(&id));
+        assert_eq!(queue.snapshot().batch.unwrap().status, "complete");
+    }
+    #[test]
+    fn expired_selection_never_dispatches_even_if_the_device_reconnects() {
+        let backend = FakeBackend::new();
+        let queue = Queue::new(backend.clone());
+        let (_dir, paths) = files(2);
+        let id = start(&queue, paths);
+        queue
+            .state
+            .lock()
+            .unwrap()
+            .batch
+            .as_mut()
+            .unwrap()
+            .expires_at = Instant::now();
+        assert!(!queue.step(&id));
+        let batch = queue.snapshot().batch.unwrap();
+        assert_eq!(batch.status, "stopped");
+        assert!(batch.items.iter().all(|file| file.status == "failed"));
+        assert!(backend.sent.lock().unwrap().is_empty());
+    }
+    #[test]
+    fn cancel_while_offline_prevents_later_dispatch() {
+        let backend = FakeBackend::new();
+        backend.ready(true, false);
+        let queue = Queue::new(backend.clone());
+        let (_dir, paths) = files(2);
+        let id = start(&queue, paths);
+        assert!(queue.step(&id));
+        queue.cancel(&id).unwrap();
+        backend.ready(true, true);
+        assert!(!queue.step(&id));
+        assert!(backend.sent.lock().unwrap().is_empty());
+        assert!(queue
+            .snapshot()
+            .batch
+            .unwrap()
+            .items
+            .iter()
+            .all(|file| file.status == "cancelled"));
     }
     #[test]
     fn trust_loss_stops_pending_files_and_old_worker_cannot_touch_next_batch() {

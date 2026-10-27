@@ -295,17 +295,16 @@ describe('device page', () => {
     await user.click(screen.getByRole('button', { name: 'Paste' }));
     expect(screen.getByRole('textbox')).toHaveValue('from the clipboard');
   });
-  it('disables sending and explains what to try when the device goes offline', () => {
+  it('allows queued files while explaining how to reconnect an offline device', () => {
     const props = pageProps();
     const { rerender } = render(<DevicePage {...props} />);
     expect(screen.getByRole('button', { name: 'Send files' })).toBeEnabled();
     rerender(<DevicePage {...props} peer={{ ...peer, online: false, presence: 'paused' }} />);
-    expect(screen.getByRole('button', { name: 'Send files' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Send files' })).toHaveAccessibleDescription('My phone is offline');
+    expect(screen.getByRole('button', { name: 'Send files' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Send clipboard' })).toBeDisabled();
-    // Text still goes out later; files need the device connected.
+    // Files and text can wait for a paired device.
     expect(screen.getByRole('textbox')).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Attach files' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Attach files' })).toBeEnabled();
     expect(screen.getByRole('heading', { name: 'Can’t reach My phone' })).toBeVisible();
     expect(screen.getByText('Its last message said it was paused. Resume OneConnect on My phone.')).toBeVisible();
   });

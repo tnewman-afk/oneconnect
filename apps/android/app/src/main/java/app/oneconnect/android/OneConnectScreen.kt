@@ -240,11 +240,13 @@ import kotlinx.coroutines.withContext
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(if (pendingShare.files.isNotEmpty()) pluralStringResource(R.plurals.phone_share_files, pendingShare.files.size, pendingShare.files.size) else stringResource(R.string.phone_share_text))
                     val peers = snapshot.peers.filter { it.paired }
-                    if (peers.none { it.online }) Text(stringResource(R.string.phone_no_connected_device), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (peers.isEmpty()) Text(stringResource(R.string.pick_none), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (!state.running) Text(stringResource(R.string.phone_service_paused), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (pendingShare.files.isNotEmpty()) Text(stringResource(R.string.phone_queue_note), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (pendingShare.files.isNotEmpty() && state.sendQueue.active) Text(stringResource(R.string.phone_finish_queue), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     // Offline devices stay listed, with the reason, instead of vanishing.
                     peers.forEach { peer ->
-                        Button(onClick = { onShareTo(peer.id) }, modifier = Modifier.fillMaxWidth(), enabled = peer.online && (pendingShare.files.isEmpty() || !state.sendQueue.active)) {
+                        Button(onClick = { onShareTo(peer.id) }, modifier = Modifier.fillMaxWidth(), enabled = state.running && (pendingShare.files.isEmpty() || !state.sendQueue.active)) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(peer.name)
                                 if (!peer.online) Text(stringResource(R.string.phone_send_later), style = MaterialTheme.typography.bodySmall)
@@ -272,13 +274,13 @@ private fun android.content.Context.toast(text: String) = android.widget.Toast.m
     val tint = if (battery.level <= 15 && !battery.charging) colors.error else colors.primary
     val progress by animateFloatAsState(battery.level / 100f,
         animationSpec = if (motion) tween(350, easing = FastOutSlowInEasing) else snap(), label = "battery level")
-    val status = if (battery.charging) "Charging" else if (battery.level == 100) "Full" else "Battery"
+    val status = stringResource(R.string.phone_battery_status, stringResource(if (battery.charging) R.string.battery_charging else if (battery.level == 100) R.string.battery_full else R.string.phone_battery), battery.level)
     Surface(color = tint.copy(alpha = .08f), shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = "$status ${battery.level} percent" }) {
+        modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = status }) {
         Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(if (battery.charging) Icons.Outlined.BatteryChargingFull else Icons.Outlined.BatteryFull, null, tint = tint, modifier = Modifier.size(17.dp))
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("${battery.level}%${if (battery.charging) " · Charging" else if (battery.level == 100) " · Full" else ""}", color = tint, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(if (battery.charging) R.string.phone_battery_charging else if (battery.level == 100) R.string.phone_battery_full else R.string.battery_percent, battery.level), color = tint, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 LinearProgressIndicator(progress = { progress }, modifier = Modifier.width(72.dp).height(3.dp), color = tint,
                     trackColor = tint.copy(alpha = .15f), drawStopIndicator = {})
             }
@@ -311,20 +313,20 @@ private fun android.content.Context.toast(text: String) = android.widget.Toast.m
         }
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item { PageHeading("Settings", "This phone and app preferences") }
-        item { Text("This phone", style = MaterialTheme.typography.titleLarge) }
-        item { ActionTile(Icons.Outlined.Smartphone, snapshot.localDevice.name, "Rename this phone", onClick = onRename) }
+        item { PageHeading(stringResource(R.string.nav_settings), stringResource(R.string.phone_preferences)) }
+        item { Text(stringResource(R.string.local_this_phone), style = MaterialTheme.typography.titleLarge) }
+        item { ActionTile(Icons.Outlined.Smartphone, snapshot.localDevice.name, stringResource(R.string.phone_rename), onClick = onRename) }
         item {
             Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
                 Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Icon(Icons.Outlined.BatteryFull, null, tint = MaterialTheme.colorScheme.primary)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Battery", style = MaterialTheme.typography.titleMedium)
-                        Text("Each device's page shows whether it can see your battery.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.phone_battery), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.phone_battery_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     val local = snapshot.localBattery?.takeIf { running && it.level in 0..100 }
                     if (local != null) BatteryBadge(RemoteBattery(local.level, local.charging), motion)
-                    else Text("Unavailable", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else Text(stringResource(R.string.phone_unavailable), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -353,40 +355,41 @@ private fun android.content.Context.toast(text: String) = android.widget.Toast.m
             }
         }
         item { OutlinedButton(onClick = { onCommand("clearHistory", emptyList()) }, enabled = running) { Text(stringResource(R.string.settings_clear_history)) } }
-        item { Text("Connections", style = MaterialTheme.typography.titleLarge) }
-        item { SwitchTile("Pause connections", "Stop finding and connecting to your devices until you resume", !running) { onRunningChange(!it) } }
-        item { Text("Appearance", style = MaterialTheme.typography.titleLarge) }
+        item { Text(stringResource(R.string.settings_connections), style = MaterialTheme.typography.titleLarge) }
+        item { SwitchTile(stringResource(R.string.phone_pause_connections), stringResource(R.string.phone_pause_help), !running) { onRunningChange(!it) } }
+        item { Text(stringResource(R.string.settings_appearance), style = MaterialTheme.typography.titleLarge) }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.semantics { contentDescription = "Theme" }) {
-                listOf(ThemeChoice.SYSTEM to "Match system", ThemeChoice.LIGHT to "Light", ThemeChoice.DARK to "Dark").forEach { (choice, label) ->
+            val themeLabel = stringResource(R.string.settings_theme)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.semantics { contentDescription = themeLabel }) {
+                listOf(ThemeChoice.SYSTEM to stringResource(R.string.choice_match_system), ThemeChoice.LIGHT to stringResource(R.string.choice_light), ThemeChoice.DARK to stringResource(R.string.choice_dark)).forEach { (choice, label) ->
                     FilterChip(selected = theme == choice, onClick = { onThemeChange(choice) }, label = { Text(label) })
                 }
             }
         }
-        item { SwitchTile("Animations", "Animate page and device changes", motion, onMotionChange) }
-        item { Text("Notifications", style = MaterialTheme.typography.titleLarge) }
-        item { SwitchTile("Show in media controls", "Show a PC's player in Android media controls", options.media) { onOptions(options.copy(media = it)) } }
-        item { SwitchTile("Transfer progress", "Show sending and receiving progress with a cancel action", options.transfers) { onOptions(options.copy(transfers = it)) } }
-        item { SwitchTile("Live updates", "Request a status chip for active transfers on supported phones", options.liveUpdates) { onOptions(options.copy(liveUpdates = it)) } }
-        if (XiaomiIsland.supported) item { SwitchTile("Xiaomi HyperIsland", "Use Xiaomi's island format when the phone allows it", options.xiaomiIsland) { onOptions(options.copy(xiaomiIsland = it)) } }
-        item { SwitchTile("Show titles and file names", "Include details in media and transfer notifications", options.showDetails) { onOptions(options.copy(showDetails = it)) } }
-        item { Text("Media notification device", style = MaterialTheme.typography.titleMedium) }
-        item { FilterChip(selected = options.mediaPeerId.isBlank(), onClick = { onOptions(options.copy(mediaPeerId = "")) }, label = { Text("Automatic") }) }
+        item { SwitchTile(stringResource(R.string.phone_animations), stringResource(R.string.phone_animations_help), motion, onMotionChange) }
+        item { Text(stringResource(R.string.settings_notifications), style = MaterialTheme.typography.titleLarge) }
+        item { SwitchTile(stringResource(R.string.phone_media_controls), stringResource(R.string.phone_media_controls_help), options.media) { onOptions(options.copy(media = it)) } }
+        item { SwitchTile(stringResource(R.string.phone_transfer_progress), stringResource(R.string.phone_transfer_progress_help), options.transfers) { onOptions(options.copy(transfers = it)) } }
+        item { SwitchTile(stringResource(R.string.phone_live_updates), stringResource(R.string.phone_live_updates_help), options.liveUpdates) { onOptions(options.copy(liveUpdates = it)) } }
+        if (XiaomiIsland.supported) item { SwitchTile(stringResource(R.string.phone_xiaomi_island), stringResource(R.string.phone_xiaomi_island_help), options.xiaomiIsland) { onOptions(options.copy(xiaomiIsland = it)) } }
+        item { SwitchTile(stringResource(R.string.phone_details), stringResource(R.string.phone_details_help), options.showDetails) { onOptions(options.copy(showDetails = it)) } }
+        item { Text(stringResource(R.string.phone_media_device), style = MaterialTheme.typography.titleMedium) }
+        item { FilterChip(selected = options.mediaPeerId.isBlank(), onClick = { onOptions(options.copy(mediaPeerId = "")) }, label = { Text(stringResource(R.string.phone_automatic)) }) }
         items(snapshot.peers.filter { it.paired }, key = { "media-choice-${it.id}" }) { peer ->
             FilterChip(selected = options.mediaPeerId == peer.id, onClick = { onOptions(options.copy(mediaPeerId = peer.id)) }, label = { Text(peer.name) })
         }
-        item { ActionTile(Icons.Outlined.NotificationsNone, "Alerts", "Allow alerts for new devices, files and text", onClick = onNotifications) }
+        item { ActionTile(Icons.Outlined.NotificationsNone, stringResource(R.string.phone_alerts), stringResource(R.string.phone_alerts_help), onClick = onNotifications) }
         item {
             Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Connect by address", style = MaterialTheme.typography.titleMedium)
-                    Text("On your other device, choose Add device › Other ways and enter one of these addresses.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                    if (!running) Text("Resume connections to use these addresses.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    else if (addresses.isEmpty()) Text("Connect this phone to Wi-Fi or your private network.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.pairing_by_address), style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.phone_addresses_help), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    if (!running) Text(stringResource(R.string.phone_resume_addresses), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else if (addresses.isEmpty()) Text(stringResource(R.string.phone_network_hint), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     else addresses.forEach { address ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(address, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                            IconButton(onClick = { onCopy(address) }) { Icon(Icons.Outlined.ContentCopy, "Copy $address") }
+                            IconButton(onClick = { onCopy(address) }) { Icon(Icons.Outlined.ContentCopy, stringResource(R.string.action_copy_named, address)) }
                         }
                     }
                 }
@@ -399,7 +402,7 @@ private fun android.content.Context.toast(text: String) = android.widget.Toast.m
         items(paired, key = { "access-${it.id}" }) { peer -> AccessRow(peer) { onOpenDevice(peer.id) } }
         item { Text(stringResource(R.string.help_connection_help), style = MaterialTheme.typography.titleLarge) }
         item { ConnectionChecks(snapshot, running, addresses, localNetwork, onFixLocalNetwork) }
-        item { Text("OneConnect 0.1.0 · Early access", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 14.dp)) }
+        item { Text(stringResource(R.string.phone_version), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 14.dp)) }
     }
 }
 
@@ -443,7 +446,7 @@ private fun android.content.Context.toast(text: String) = android.widget.Toast.m
 }
 
 @Composable internal fun DevicePermissionToggle(title: String, checked: Boolean, enabled: Boolean, motion: Boolean,
-    checkedDescription: String = "Allowed", uncheckedDescription: String = "Blocked", onChange: (Boolean) -> Unit) {
+    checkedDescription: String = stringResource(R.string.phone_allowed), uncheckedDescription: String = stringResource(R.string.phone_blocked), onChange: (Boolean) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val thumbPosition by animateDpAsState(if (checked) 20.dp else 0.dp,
         animationSpec = if (motion) spring(dampingRatio = .85f, stiffness = Spring.StiffnessMediumLow) else snap(), label = "sharing thumb")

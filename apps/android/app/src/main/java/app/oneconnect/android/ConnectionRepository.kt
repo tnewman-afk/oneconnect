@@ -1,6 +1,8 @@
 package app.oneconnect.android
 
 import android.content.Context
+import android.content.Intent
+import android.os.SystemClock
 import android.net.Uri
 import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
@@ -33,9 +35,10 @@ object ConnectionRepository {
     private val operationLock = Any()
     private var activeOperations = 0
     private val queueScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private data class SelectedFile(val context: Context, val peerId: String, val uri: Uri)
+    private data class SelectedFile(val context: Context, val peerId: String, val uri: Uri, val expiresAt: Long, val releaseGrant: Boolean)
     private val fileQueue = OutgoingFileQueue<SelectedFile>(queueScope,
-        dispatch = { selection, progress, dispatched -> prepareAndDispatch(selection.context, selection.peerId, selection.uri, progress, dispatched) },
+        dispatch = { selection, progress, dispatched -> prepareAndDispatch(selection.context, selection.peerId, selection.uri, progress, dispatched, selection.expiresAt) },
+        onFinished = { files -> releaseFileGrants(files) },
         awaitTransfer = { id -> waitForTransfer(id) },
         cancelTransfer = { id -> call("cancelTransfer", mapOf("transferId" to JsonPrimitive(id))); refresh() },
         publish = { queue -> mutable.update {
@@ -358,19 +361,36 @@ object ConnectionRepository {
         mutable.update { it.copy(notice = "Added to shared library") }
     }
 
-    fun enqueueFiles(context: Context, peerId: String, selected: List<Uri>) {
+    @Synchronized fun enqueueFiles(context: Context, peerId: String, selected: List<Uri>) {
         val files = selected.filter { it.scheme == "content" }.distinct()
-        val peer = mutable.value.snapshot.peers.find { it.id == peerId && it.paired && it.online }
+        val peer = mutable.value.snapshot.peers.find { it.id == peerId && it.paired }
         val error = when {
-            !mutable.value.running || peer == null -> "Connect to this device before sending files."
+            !mutable.value.running || peer == null -> "Start connections and choose a paired device before sending files."
+            fileQueue.active -> "Finish or cancel the current file queue first."
             files.isEmpty() -> "Choose a file to send."
             files.size > OutgoingFileQueue.MAX_FILES -> "Choose up to ${OutgoingFileQueue.MAX_FILES} files at a time."
             else -> null
         }
         if (error != null) { mutable.update { it.copy(error = error) }; return }
-        if (!fileQueue.submit(peerId, peer!!.name, files.map { SelectedFile(context.applicationContext, peerId, it) })) {
+        val resolver = context.contentResolver
+        val retained = resolver.persistedUriPermissions.filter { it.isReadPermission }.map { it.uri }.toSet()
+        val deadline = SystemClock.elapsedRealtime() + FILE_QUEUE_LIFETIME_MS
+        val selections = files.map { uri ->
+            val acquired = uri !in retained && runCatching {
+                resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }.isSuccess // Share targets may offer a temporary grant only.
+            SelectedFile(context.applicationContext, peerId, uri, deadline, acquired)
+        }
+        if (!fileQueue.submit(peerId, peer!!.name, selections)) {
+            releaseFileGrants(selections)
             mutable.update { it.copy(error = "Finish or cancel the current file queue first.") }
         }
+    }
+
+    private fun releaseFileGrants(files: List<SelectedFile>) {
+        files.filter { it.releaseGrant }.forEach { selection -> runCatching {
+            selection.context.contentResolver.releasePersistableUriPermission(selection.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } }
     }
 
     fun cancelFileQueue() { fileQueue.cancel() }
@@ -381,19 +401,16 @@ object ConnectionRepository {
         }
     }.first { it != null }!!
 
-    private suspend fun waitForOutgoingCapacity(peerId: String) {
-        mutable.map { state ->
-            if (!state.running) throw FileQueueStoppedException("Connections stopped. Connect again to send the remaining files.")
-            hasOutgoingCapacity(state.snapshot, peerId)
-        }.first { it }
+    private suspend fun waitForOutgoingCapacity(peerId: String, expiresAt: Long, onWaiting: (String) -> Unit) {
+        awaitOutgoingCapacity(mutable, peerId, expiresAt - SystemClock.elapsedRealtime(), onWaiting)
     }
 
     /** SAF providers may not expose a path. Keep one staged source, with bounded, throttled preparation progress. */
     private suspend fun prepareAndDispatch(context: Context, peerId: String, uri: Uri,
-        progress: (FilePreparation) -> Unit, onDispatched: (String) -> Unit) {
+        progress: (FilePreparation) -> Unit, onDispatched: (String) -> Unit, expiresAt: Long = SystemClock.elapsedRealtime() + FILE_QUEUE_LIFETIME_MS) {
         withContext(Dispatchers.IO) {
             progress(FilePreparation("Selected file", status = "waiting"))
-            waitForOutgoingCapacity(peerId)
+            waitForOutgoingCapacity(peerId, expiresAt) { progress(FilePreparation("Selected file", status = it)) }
             var displayName = "Shared file"
             var size: Long? = null
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
@@ -436,7 +453,7 @@ object ConnectionRepository {
                 } ?: error("This file could not be opened. Choose it again.")
                 val caller = coroutineContext
                 while (!dispatched) {
-                    waitForOutgoingCapacity(peerId)
+                    waitForOutgoingCapacity(peerId, expiresAt) { progress(FilePreparation(displayName, file.length(), file.length(), it)) }
                     withContext(NonCancellable) {
                         nativeGate.transaction {
                             caller.ensureActive()
@@ -445,6 +462,7 @@ object ConnectionRepository {
                             catch (error: Exception) { throw FileQueueStoppedException(error.message ?: "Connections are unavailable. Try again after reconnecting.") }
                             mutable.update { it.withPairingSnapshot(snapshot) }
                             staged.completeFrom(snapshot.transfers)
+                            if (SystemClock.elapsedRealtime() >= expiresAt) throw FileQueueExpiredException()
                             if (hasOutgoingCapacity(snapshot, peerId)) {
                                 caller.ensureActive()
                                 val id = try { callLocked("sendFile", mapOf("peerId" to JsonPrimitive(peerId), "path" to JsonPrimitive(file.absolutePath))).jsonPrimitive.content }

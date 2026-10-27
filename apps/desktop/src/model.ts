@@ -81,7 +81,7 @@ export interface Snapshot {
 export interface PairingCode { id: string; modules: string[]; expiresInSeconds: number }
 export interface ConnectReceipt { peerId: string; sessionId: string; pairingRequestId: string | null; paired: boolean }
 export interface ServiceResponse { ok: boolean; snapshot?: Snapshot; revision?: number; result?: string | null; connection?: ConnectReceipt; error?: string }
-export type BatchStatus = 'running' | 'waiting' | 'complete' | 'partial' | 'stopped' | 'cancelled' | 'interrupted';
+export type BatchStatus = 'running' | 'waiting' | 'waiting_device' | 'complete' | 'partial' | 'stopped' | 'cancelled' | 'interrupted';
 export interface QueuedFile {
   index: number;
   fileName: string;
@@ -100,7 +100,7 @@ export interface FileBatch {
   error: string | null;
 }
 export interface BatchEnvelope { revision: number; picking: boolean; batch: FileBatch | null }
-export function batchActive(batch: FileBatch | null): boolean { return batch?.status === 'running' || batch?.status === 'waiting'; }
+export function batchActive(batch: FileBatch | null): boolean { return batch?.status === 'running' || batch?.status === 'waiting' || batch?.status === 'waiting_device'; }
 export type Action =
   | { action: 'connect'; address: string }
   | { action: 'approve_pairing' | 'reject_pairing'; requestId: string }

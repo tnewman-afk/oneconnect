@@ -67,7 +67,7 @@ export default function DevicePage({ peer, data, available, service, handlers, f
       <button className="icon-button" onClick={onSettings} aria-label={t('device.settingsNamed', { device: peer.name })}><Settings2 size={20} /></button>
     </header>
     <div className="quick-actions" role="toolbar" aria-label={t('device.quickActions')}>
-      <QuickAction primary icon={<FileUp size={18} />} label={t('action.sendFiles')} disabled={!sendAllowed || filesBusy} reason={filesBusy ? t('files.busy') : offlineReason} onClick={onSendFiles} />
+      <QuickAction primary icon={<FileUp size={18} />} label={t('action.sendFiles')} disabled={!canQueue(available, peer) || filesBusy} reason={filesBusy ? t('files.busy') : offlineReason} onClick={onSendFiles} />
       <QuickAction icon={clipboardPending ? <LoaderCircle size={18} className="spin" /> : <ClipboardPaste size={18} />} label={t('action.sendClipboard')} disabled={!sendAllowed} reason={offlineReason} pending={clipboardPending} onClick={onSendClipboard} />
       <QuickAction icon={service.pending(testKey) ? <LoaderCircle size={18} className="spin" /> : <Wifi size={18} />} label={t('action.testConnection')} disabled={!sendAllowed} reason={offlineReason} pending={service.pending(testKey)} onClick={() => void service.run({ action: 'test_connection', peerId: peer.id })} />
     </div>
@@ -87,7 +87,7 @@ export default function DevicePage({ peer, data, available, service, handlers, f
         {!sendAllowed && available && <div className="offline-card" role="status"><h2>{t('offline.title', { device: peer.name })}</h2><ul>
           {peer.presence === 'paused' && <li>{t('offline.paused', { device: peer.name })}</li>}
           <li>{t('offline.running', { device: peer.name })}</li><li>{t('offline.network')}</li></ul>
-          <div className="offline-actions"><button className="button small secondary" onClick={() => void service.run({ action: 'connect', address: peer.address }, `reconnect:${peer.id}`)} disabled={!peer.address} aria-busy={service.pending(`reconnect:${peer.id}`) || undefined}><RefreshCw size={15} />{t('action.tryAgain')}</button><button className="text-button" onClick={onHelp}>{t('action.openConnectionHelp')}</button></div>
+          <p>{t('files.sendLaterHint')}</p><div className="offline-actions"><button className="button small secondary" onClick={() => void service.run({ action: 'connect', address: peer.address }, `reconnect:${peer.id}`)} disabled={!peer.address} aria-busy={service.pending(`reconnect:${peer.id}`) || undefined}><RefreshCw size={15} />{t('action.tryAgain')}</button><button className="text-button" onClick={onHelp}>{t('action.openConnectionHelp')}</button></div>
           {service.errorFor(`reconnect:${peer.id}`) && <p className="error-text inline" role="alert">{service.errorFor(`reconnect:${peer.id}`)}</p>}
         </div>}
         <div className="thread">{entries.length ? <ActivityList entries={entries} peers={data.peers} handlers={handlers} label={t('device.activityWith', { device: peer.name })} /> : <EmptyState icon={<ActivityIcon size={28} />} title={t('activity.emptyTitle')} description={t('activity.emptyDevice', { device: peer.name })} />}<div ref={end} /></div>

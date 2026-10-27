@@ -520,6 +520,53 @@ export interface StringParams {
   "media.back15": undefined;
   "media.forward15": undefined;
   "media.notificationHint": undefined;
+  "batch.waitingDevice": undefined;
+  "files.sendLaterHint": undefined;
+  "phone.files": undefined;
+  "phone.localHelp": undefined;
+  "phone.libraryHelp": undefined;
+  "phone.addPhotos": undefined;
+  "phone.remoteHelp": undefined;
+  "phone.nextPage": undefined;
+  "phone.connectToBrowse": undefined;
+  "phone.noPhotos": undefined;
+  "phone.noFiles": undefined;
+  "phone.remove": undefined;
+  "library.sharedBy": { "device": string | number };
+  "phone.preferences": undefined;
+  "phone.battery": undefined;
+  "phone.batteryHelp": undefined;
+  "phone.unavailable": undefined;
+  "phone.pauseConnections": undefined;
+  "phone.pauseHelp": undefined;
+  "phone.animations": undefined;
+  "phone.animationsHelp": undefined;
+  "phone.mediaControls": undefined;
+  "phone.mediaControlsHelp": undefined;
+  "phone.transferProgress": undefined;
+  "phone.transferProgressHelp": undefined;
+  "phone.liveUpdates": undefined;
+  "phone.liveUpdatesHelp": undefined;
+  "phone.xiaomiIsland": undefined;
+  "phone.xiaomiIslandHelp": undefined;
+  "phone.details": undefined;
+  "phone.detailsHelp": undefined;
+  "phone.mediaDevice": undefined;
+  "phone.automatic": undefined;
+  "phone.alerts": undefined;
+  "phone.alertsHelp": undefined;
+  "phone.addressesHelp": undefined;
+  "phone.resumeAddresses": undefined;
+  "phone.networkHint": undefined;
+  "phone.version": undefined;
+  "phone.allowed": undefined;
+  "phone.blocked": undefined;
+  "phone.batteryStatus": { "status": string | number; "level": string | number };
+  "phone.batteryCharging": { "level": string | number };
+  "phone.batteryFull": { "level": string | number };
+  "phone.queueNote": undefined;
+  "media.position": { "position": string | number; "duration": string | number };
+  "battery.full": undefined;
 }
 export type StringKey = keyof StringParams;
 export const messages: Record<StringKey, readonly MessagePart[]> = {
@@ -1879,7 +1926,7 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
     }
   ],
   "batch.note": [
-    "Keep OneConnect open until these files are sent. A file already sending can finish after the window closes."
+    "Queued files send when the device connects, for up to seven days. Keep OneConnect running; the queue is cleared when the app exits. Original files stay on this computer."
   ],
   "batchFile.waiting": [
     "Waiting"
@@ -2536,7 +2583,7 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
     "Text to send"
   ],
   "phone.sendLater": [
-    "Offline: open OneConnect on it, then share again."
+    "Offline · Send when it connects"
   ],
   "phone.finishQueue": [
     "Finish or cancel the current file queue first."
@@ -2746,7 +2793,7 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
     }
   ],
   "pick.none": [
-    "None of your devices is connected. Open OneConnect on the device you want, then try again."
+    "Start connections and add a device to send files."
   ],
   "phone.showCodeHelp": [
     "On your other device, choose Add device › Scan code and point it here. Works once. Refreshes automatically."
@@ -2831,5 +2878,175 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "media.notificationHint": [
     "Choose what appears in notifications under Settings › Notifications."
+  ],
+  "batch.waitingDevice": [
+    "Waiting for device"
+  ],
+  "files.sendLaterHint": [
+    "You can queue files now. They send when this device reconnects, for up to seven days. Keep OneConnect running; the file queue is cleared when the app exits."
+  ],
+  "phone.files": [
+    "Files"
+  ],
+  "phone.localHelp": [
+    "Files you chose to share"
+  ],
+  "phone.libraryHelp": [
+    "Added files are stored as copies on this phone. Enable Share my library in the device tab to allow browsing."
+  ],
+  "phone.addPhotos": [
+    "Add photos"
+  ],
+  "phone.remoteHelp": [
+    "Only files shared by this device appear here. Download a photo to preview it."
+  ],
+  "phone.nextPage": [
+    "Next page"
+  ],
+  "phone.connectToBrowse": [
+    "Connect to this device to browse its files."
+  ],
+  "phone.noPhotos": [
+    "No shared photos on this page."
+  ],
+  "phone.noFiles": [
+    "No shared files."
+  ],
+  "phone.remove": [
+    "Remove"
+  ],
+  "library.sharedBy": [
+    "Shared by ",
+    {
+      "type": "arg",
+      "name": "device"
+    }
+  ],
+  "phone.preferences": [
+    "This phone and app preferences"
+  ],
+  "phone.battery": [
+    "Battery"
+  ],
+  "phone.batteryHelp": [
+    "Each device's page shows whether it can see your battery."
+  ],
+  "phone.unavailable": [
+    "Unavailable"
+  ],
+  "phone.pauseConnections": [
+    "Pause connections"
+  ],
+  "phone.pauseHelp": [
+    "Stop finding and connecting to your devices until you resume"
+  ],
+  "phone.animations": [
+    "Animations"
+  ],
+  "phone.animationsHelp": [
+    "Animate page and device changes"
+  ],
+  "phone.mediaControls": [
+    "Show in media controls"
+  ],
+  "phone.mediaControlsHelp": [
+    "Show a PC's player in Android media controls"
+  ],
+  "phone.transferProgress": [
+    "Transfer progress"
+  ],
+  "phone.transferProgressHelp": [
+    "Show sending and receiving progress with a cancel action"
+  ],
+  "phone.liveUpdates": [
+    "Live updates"
+  ],
+  "phone.liveUpdatesHelp": [
+    "Request a status chip for active transfers on supported phones"
+  ],
+  "phone.xiaomiIsland": [
+    "Xiaomi HyperIsland"
+  ],
+  "phone.xiaomiIslandHelp": [
+    "Use Xiaomi's island format when the phone allows it"
+  ],
+  "phone.details": [
+    "Show titles and file names"
+  ],
+  "phone.detailsHelp": [
+    "Include details in media and transfer notifications"
+  ],
+  "phone.mediaDevice": [
+    "Media notification device"
+  ],
+  "phone.automatic": [
+    "Automatic"
+  ],
+  "phone.alerts": [
+    "Alerts"
+  ],
+  "phone.alertsHelp": [
+    "Allow alerts for new devices, files and text"
+  ],
+  "phone.addressesHelp": [
+    "On your other device, choose Add device › Other ways and enter one of these addresses."
+  ],
+  "phone.resumeAddresses": [
+    "Resume connections to use these addresses."
+  ],
+  "phone.networkHint": [
+    "Connect this phone to Wi-Fi or your private network."
+  ],
+  "phone.version": [
+    "OneConnect 0.1.0 · Early access"
+  ],
+  "phone.allowed": [
+    "Allowed"
+  ],
+  "phone.blocked": [
+    "Blocked"
+  ],
+  "phone.batteryStatus": [
+    {
+      "type": "arg",
+      "name": "status"
+    },
+    " ",
+    {
+      "type": "arg",
+      "name": "level"
+    },
+    " percent"
+  ],
+  "phone.batteryCharging": [
+    {
+      "type": "arg",
+      "name": "level"
+    },
+    "% · Charging"
+  ],
+  "phone.batteryFull": [
+    {
+      "type": "arg",
+      "name": "level"
+    },
+    "% · Full"
+  ],
+  "phone.queueNote": [
+    "Keep OneConnect running. Unsent files expire after seven days; the queue is cleared when the app exits."
+  ],
+  "media.position": [
+    {
+      "type": "arg",
+      "name": "position"
+    },
+    " / ",
+    {
+      "type": "arg",
+      "name": "duration"
+    }
+  ],
+  "battery.full": [
+    "Full"
   ]
 };

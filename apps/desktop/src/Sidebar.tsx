@@ -3,7 +3,7 @@ import type { KeyboardEvent } from 'react';
 import { Check, ClipboardPaste, FileUp, HelpCircle, History, LoaderCircle, Pencil, Plus, Settings2, X } from 'lucide-react';
 import { Brand, DeviceIcon, StatusDot, deviceTypeLabel, presenceOf } from './components';
 import BatteryStatus from './BatteryStatus';
-import { canSend, currentBattery, deviceStatus, nameProblem } from './model';
+import { canQueue, canSend, currentBattery, deviceStatus, nameProblem } from './model';
 import type { Peer, Snapshot } from './model';
 import { t } from './i18n';
 
@@ -85,7 +85,7 @@ export default function Sidebar({ data, available, view, nicknames, unread, rena
             {count > 0 && <span className="unread-count" aria-hidden="true">{count}</span>}
           </button>
           <span className="device-row-actions">
-            <button className="icon-button" disabled={!sendable || filesBusy} aria-label={t('action.sendFilesTo', { device: name })} title={t('action.sendFilesTo', { device: name })} onClick={() => onSendFiles(peer)}><FileUp size={15} /></button>
+            <button className="icon-button" disabled={!canQueue(available, peer) || filesBusy} aria-label={t('action.sendFilesTo', { device: name })} title={t('action.sendFilesTo', { device: name })} onClick={() => onSendFiles(peer)}><FileUp size={15} /></button>
             <button className="icon-button" disabled={!sendable} aria-label={t('action.sendClipboardTo', { device: name })} title={t('action.sendClipboardTo', { device: name })} onClick={() => onSendClipboard(peer)}><ClipboardPaste size={15} /></button>
           </span>
         </li>;

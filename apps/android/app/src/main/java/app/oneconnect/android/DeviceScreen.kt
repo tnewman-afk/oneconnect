@@ -67,7 +67,7 @@ private enum class Section { ACTIVITY, FILES, PHOTOS, MEDIA, SETTINGS }
         },
         bottomBar = {
             // Text and links wait for an offline device; files need it connected.
-            if (section == Section.ACTIVITY && peer.paired) Composer(peer, state.running, !online || state.sendQueue.active,
+            if (section == Section.ACTIVITY && peer.paired) Composer(peer, state.running, state.sendQueue.active,
                 onSend = { text, kind -> callbacks.sendText(peer.id, text, kind) }, onFiles = { callbacks.pickFiles(peer.id) }, onPaste = callbacks.paste,
                 modifier = Modifier.navigationBarsPadding().imePadding().padding(12.dp))
         },
@@ -88,7 +88,7 @@ private data class QuickAction(val icon: ImageVector, val label: String, val ena
 @Composable private fun DeviceActivity(peer: Peer, state: AppState, motion: Boolean, online: Boolean, callbacks: DeviceCallbacks, onSection: (Section) -> Unit) {
     val offline = stringResource(R.string.device_offline_reason, peer.name)
     val actions = buildList {
-        add(QuickAction(Icons.Outlined.UploadFile, stringResource(R.string.action_send_files), online && !state.sendQueue.active) { callbacks.pickFiles(peer.id) })
+        add(QuickAction(Icons.Outlined.UploadFile, stringResource(R.string.action_send_files), state.running && peer.paired && !state.sendQueue.active) { callbacks.pickFiles(peer.id) })
         add(QuickAction(Icons.Outlined.ContentPasteGo, stringResource(R.string.action_send_clipboard), online) { callbacks.sendClipboard(peer) })
         if (peer.allows("media") != false) add(QuickAction(Icons.Outlined.PlayCircle, stringResource(R.string.tab_media), online) { onSection(Section.MEDIA) })
         if (peer.allows("library") != false) {
@@ -126,6 +126,7 @@ private data class QuickAction(val icon: ImageVector, val label: String, val ena
                     if (peer.presence == "paused") Text(stringResource(R.string.offline_paused, peer.name), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(stringResource(R.string.offline_running, peer.name), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(stringResource(R.string.offline_network), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.files_send_later_hint), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedButton(onClick = { callbacks.command("connect", listOf("address" to peer.address)) }, enabled = peer.address.isNotBlank()) { Text(stringResource(R.string.action_try_again)) }
                 }
             }
@@ -136,7 +137,9 @@ private data class QuickAction(val icon: ImageVector, val label: String, val ena
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(if (queue.cancelling) stringResource(R.string.phone_queue_stopping) else pluralStringResource(R.plurals.phone_queue_sending, queue.files.size, queue.files.size), style = MaterialTheme.typography.titleMedium)
+                        if (queue.active && queue.files.any { it.status == "waiting_device" }) Text(stringResource(R.string.transfer_waiting_for, peer.name))
                         Text(queue.receipt(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (queue.active) Text(stringResource(R.string.phone_queue_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (queue.active) TextButton(onClick = callbacks.cancelQueue, enabled = !queue.cancelling) { Text(stringResource(R.string.phone_queue_stop)) }
                 }

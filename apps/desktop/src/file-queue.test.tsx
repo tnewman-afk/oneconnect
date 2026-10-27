@@ -20,16 +20,17 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.resetAllMocks(); });
 
 describe('native file queue receipts', () => {
-  it('stops idle polls, watches a dispatched batch, then stops after the final receipt', async () => {
+  it.each(['waiting', 'waiting_device'] as const)('watches a %s batch, then stops after the final receipt', async (status) => {
     vi.useFakeTimers();
     const { result } = renderHook(useFileQueue);
     await act(async () => {});
     expect(service.batchSnapshot).toHaveBeenCalledTimes(1);
     await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
     expect(service.batchSnapshot).toHaveBeenCalledTimes(1);
-    vi.mocked(service.selectFiles).mockResolvedValue(envelope(2));
-    vi.mocked(service.batchSnapshot).mockResolvedValue(envelope(2));
+    vi.mocked(service.selectFiles).mockResolvedValue(envelope(2, { ...batch, status }));
+    vi.mocked(service.batchSnapshot).mockResolvedValue(envelope(2, { ...batch, status }));
     await act(async () => { await result.current.choose('verified-phone'); });
+    expect(result.current.busy).toBe(true);
     await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
     expect(service.batchSnapshot).toHaveBeenCalledTimes(2);
     vi.mocked(service.batchSnapshot).mockResolvedValue(envelope(3, { ...batch, status: 'complete' }));
@@ -112,6 +113,16 @@ describe('native file queue receipts', () => {
     expect(screen.queryByRole('button', { name: 'Cancel batch' })).not.toBeInTheDocument();
     await user.click(screen.getByText('See all 2 files'));
     expect(screen.getByText('This file can’t be read.')).toBeVisible();
+  });
+  it('explains an offline queue and lets the user cancel before reconnecting', async () => {
+    const user = userEvent.setup();
+    const cancel = vi.fn();
+    render(<BatchPanel batch={{ ...batch, status: 'waiting_device' }} cancelling={false} onCancel={cancel} />);
+    expect(screen.getByRole('heading', { name: 'Waiting for device' })).toBeVisible();
+    expect(screen.getByText('Waiting for Phone to connect')).toBeVisible();
+    expect(screen.getByText(/queue is cleared when the app exits/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Cancel batch' }));
+    expect(cancel).toHaveBeenCalledTimes(1);
   });
   it('queues files for the chosen device while leaving other actions usable', async () => {
     const user = userEvent.setup();

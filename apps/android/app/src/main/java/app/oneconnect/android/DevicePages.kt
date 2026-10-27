@@ -31,25 +31,25 @@ import kotlinx.coroutines.withContext
     LaunchedEffect(peer.id, connected, local) { if (connected && !local) browse() }
     val items = (if (local) state.snapshot.sharedItems else page?.items.orEmpty()).filter { !photos || it.photo }
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-        PageHeading(if (photos) "Photos" else "Files", if (local) "Files you chose to share" else "Shared by ${peer.name}")
+        PageHeading(if (photos) stringResource(R.string.tab_photos) else stringResource(R.string.phone_files), if (local) stringResource(R.string.phone_local_help) else stringResource(R.string.library_shared_by, peer.name))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = !local, onClick = { local = false }, label = { Text(peer.name, maxLines = 1) }, modifier = Modifier.weight(1f))
-            FilterChip(selected = local, onClick = { local = true }, label = { Text("This phone") })
+            FilterChip(selected = local, onClick = { local = true }, label = { Text(stringResource(R.string.local_this_phone)) })
         }
         if (local) {
-            Text("Added files are stored as copies on this phone. Enable Share my library in the device tab to allow browsing.", style = MaterialTheme.typography.bodySmall)
-            Button(onClick = { onPublish(photos) }, enabled = state.running && !state.busy) { Text(if (photos) "Add photos" else "Add files") }
+            Text(stringResource(R.string.phone_library_help), style = MaterialTheme.typography.bodySmall)
+            Button(onClick = { onPublish(photos) }, enabled = state.running && !state.busy) { Text(if (photos) stringResource(R.string.phone_add_photos) else stringResource(R.string.library_add)) }
         } else {
-            Text("Only files shared by this device appear here. Download a photo to preview it.", style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.phone_remote_help), style = MaterialTheme.typography.bodySmall)
             Row {
-                TextButton(onClick = { browse() }, enabled = connected && !state.busy) { Text("Refresh") }
-                page?.nextOffset?.let { offset -> TextButton(onClick = { browse(offset) }, enabled = connected && !state.busy) { Text("Next page") } }
+                TextButton(onClick = { browse() }, enabled = connected && !state.busy) { Text(stringResource(R.string.action_refresh)) }
+                page?.nextOffset?.let { offset -> TextButton(onClick = { browse(offset) }, enabled = connected && !state.busy) { Text(stringResource(R.string.phone_next_page)) } }
             }
-            if (!connected) Text("Connect to this device to browse its files.")
+            if (!connected) Text(stringResource(R.string.phone_connect_to_browse))
             if (page?.loading == true) LinearProgressIndicator(Modifier.fillMaxWidth())
             page?.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
-        if (items.isEmpty() && page?.loading != true) Text(if (photos) "No shared photos on this page." else "No shared files.", modifier = Modifier.padding(vertical = 16.dp))
+        if (items.isEmpty() && page?.loading != true) Text(if (photos) stringResource(R.string.phone_no_photos) else stringResource(R.string.phone_no_files), modifier = Modifier.padding(vertical = 16.dp))
         LazyVerticalGrid(columns = GridCells.Fixed(if (photos) 2 else 1), contentPadding = PaddingValues(vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(items, key = { it.id }) { item ->
@@ -74,8 +74,8 @@ import kotlinx.coroutines.withContext
                         }
                         Text(item.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
                         Text(formatBytes(item.size), style = MaterialTheme.typography.bodySmall)
-                        if (local) TextButton(onClick = { onCommand("removeSharedFile", listOf("itemId" to item.id)) }, enabled = !state.busy) { Text("Remove") }
-                        else TextButton(onClick = { onCommand("downloadSharedFile", listOf("peerId" to peer.id, "itemId" to item.id)) }, enabled = connected && !state.busy && peer.permissions.receiveFiles) { Text("Download") }
+                        if (local) TextButton(onClick = { onCommand("removeSharedFile", listOf("itemId" to item.id)) }, enabled = !state.busy) { Text(stringResource(R.string.phone_remove)) }
+                        else TextButton(onClick = { onCommand("downloadSharedFile", listOf("peerId" to peer.id, "itemId" to item.id)) }, enabled = connected && !state.busy && peer.permissions.receiveFiles) { Text(stringResource(R.string.library_download)) }
                     }
                 }
             }
@@ -105,7 +105,7 @@ import kotlinx.coroutines.withContext
             if (status.durationMs > 0) {
                 Slider(value = position.coerceIn(0f, status.durationMs.toFloat()), onValueChange = { dragging = true; position = it },
                     onValueChangeFinished = { command("seek", position.toLong()); dragging = false }, valueRange = 0f..status.durationMs.toFloat(), enabled = enabled && "seek" in status.actions)
-                Text("${mediaTime(position.toLong())} / ${mediaTime(status.durationMs)}")
+                Text(stringResource(R.string.media_position, mediaTime(position.toLong()), mediaTime(status.durationMs)))
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 IconButton(onClick = { command("previous") }, enabled = enabled && "previous" in status.actions) { Icon(Icons.Outlined.SkipPrevious, stringResource(R.string.media_previous)) }

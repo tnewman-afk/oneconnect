@@ -191,11 +191,11 @@ class NavigationCallbacks(
                 peer.visibleBattery()?.let { BatteryBadge(it, motion) }
                 if (unread > 0) Badge(Modifier.padding(start = 8.dp)) { Text(unread.toString()) }
             }
-            if (online) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (state.running && peer.paired) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(onClick = { device.pickFiles(peer.id) }, enabled = !state.sendQueue.active) {
                     Icon(Icons.Outlined.UploadFile, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.action_send_files))
                 }
-                OutlinedButton(onClick = { device.sendClipboard(peer) }) {
+                OutlinedButton(onClick = { device.sendClipboard(peer) }, enabled = online) {
                     Icon(Icons.Outlined.ContentPasteGo, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.action_send_clipboard))
                 }
             }

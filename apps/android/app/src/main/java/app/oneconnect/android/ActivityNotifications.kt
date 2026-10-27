@@ -66,7 +66,7 @@ class ActivityNotifications(private val context: Context, private val send: (Rem
             return base
         }
         val title = when { queue.cancelling -> "Stopping transfers"; active?.direction == "receive" -> "Receiving file"; else -> "Sending files" }
-        val detail = if (options.showDetails) active?.fileName ?: queue.files.firstOrNull { it.status in listOf("preparing", "waiting", "sending") }?.fileName ?: queue.receipt()
+        val detail = if (options.showDetails) active?.fileName ?: queue.files.firstOrNull { it.status in listOf("preparing", "waiting", "waiting_device", "sending") }?.fileName ?: queue.receipt()
             else "Transfer in progress"
         val progress = active?.takeIf { it.totalBytes > 0 }?.let { (it.transferredBytes * 100 / it.totalBytes).toInt().coerceIn(0, 100) }
         val key = listOf(title, detail, progress, queue.active, active?.id, options.liveUpdates, options.xiaomiIsland, options.showDetails).toString()

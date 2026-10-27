@@ -7,17 +7,36 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withTimeout
 import java.util.UUID
 
 internal data class FilePreparation(val fileName: String, val bytes: Long = 0, val totalBytes: Long? = null, val status: String = "preparing")
+internal class FileQueueExpiredException : Exception("These files expired after seven days. Choose them again to send.")
+internal const val FILE_QUEUE_LIFETIME_MS = 7L * 24 * 60 * 60 * 1000
 internal class FileQueueStoppedException(message: String) : Exception(message)
 
 internal fun hasOutgoingCapacity(snapshot: Snapshot, peerId: String): Boolean {
     val peer = snapshot.peers.find { it.id == peerId && it.paired }
         ?: throw FileQueueStoppedException("This device is no longer paired. Pair it again to send the remaining files.")
-    if (!peer.online) throw FileQueueStoppedException("This device disconnected. Reconnect to send the remaining files.")
+    if (!peer.online) return false
     return snapshot.transfers.count { it.direction == "send" && !it.isFinished() } < 4 && snapshot.transfers.count { !it.isFinished() } < 16
+}
+
+/** Wait on engine events without polling, and retain one deadline for the whole selection. */
+internal suspend fun awaitOutgoingCapacity(states: Flow<AppState>, peerId: String, remainingMs: Long, onWaiting: (String) -> Unit) {
+    val ready = withTimeoutOrNull(remainingMs.coerceAtLeast(0)) {
+        states.map { state ->
+            if (!state.running) throw FileQueueStoppedException("Connections stopped. Connect again to send the remaining files.")
+            hasOutgoingCapacity(state.snapshot, peerId).also { ready ->
+                if (!ready) onWaiting(if (state.snapshot.peers.any { it.id == peerId && it.online }) "waiting" else "waiting_device")
+            }
+        }.first { it }
+    }
+    if (ready != true) throw FileQueueExpiredException()
 }
 
 /** One staged source at a time; only a native terminal event advances the queue. */
@@ -27,6 +46,7 @@ internal class OutgoingFileQueue<T>(
     private val awaitTransfer: suspend (String) -> Transfer,
     private val cancelTransfer: suspend (String) -> Unit,
     private val publish: (SendQueueState) -> Unit,
+    private val onFinished: (List<T>) -> Unit = {},
 ) {
     private val lock = Any()
     private var state = SendQueueState()
@@ -46,6 +66,7 @@ internal class OutgoingFileQueue<T>(
                     synchronized(lock) {
                         // Cancellation can arrive before a lazy worker enters its finally block.
                         if (worker === job) {
+                            onFinished(files)
                             worker = null
                             state = state.copy(active = false, cancelling = false, files = state.files.map { file ->
                                 if (file.transferId == null) file.copy(status = "cancelled") else file
@@ -110,6 +131,14 @@ internal class OutgoingFileQueue<T>(
                     if (terminal.status == "failed") break
                 } catch (error: CancellationException) {
                     throw error
+                } catch (error: FileQueueExpiredException) {
+                    synchronized(lock) {
+                        state = state.copy(files = state.files.mapIndexed { i, file ->
+                            if (i >= index && file.transferId == null) file.copy(status = "failed", error = error.message) else file
+                        })
+                        publish(state)
+                    }
+                    break
                 } catch (error: FileQueueStoppedException) {
                     if (ownedTransfer != null) withContext(NonCancellable) { settleOwned() }
                     else update(index) { it.copy(status = "failed", error = error.message) }
@@ -124,9 +153,10 @@ internal class OutgoingFileQueue<T>(
         } catch (error: CancellationException) {
             withContext(NonCancellable) { settleOwned() }
         } finally {
+            onFinished(selected)
             synchronized(lock) {
                 state = state.copy(active = false, cancelling = false, files = state.files.map {
-                    if (it.transferId == null && it.status in listOf("queued", "preparing", "waiting")) it.copy(status = "cancelled") else it
+                    if (it.transferId == null && it.status in listOf("queued", "preparing", "waiting", "waiting_device")) it.copy(status = "cancelled") else it
                 })
                 worker = null
                 publish(state)

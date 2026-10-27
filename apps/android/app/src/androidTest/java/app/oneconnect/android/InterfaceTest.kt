@@ -95,11 +95,30 @@ class InterfaceTest {
 
     @androidx.compose.runtime.Composable
     private fun ScreenFixture(state: AppState, onCancelQueue: () -> Unit = {}, onSelectPairing: (String) -> Unit = {},
+        pendingShare: PendingShare? = null, onShareTo: (String) -> Unit = {},
         onAction: (String, List<Pair<String, String>>) -> Unit) {
-        OneConnectScreen(state, theme = ThemeChoice.DARK, motion = false, onCommand = onAction, onSendText = { _, _ -> }, onPickFile = { },
+        OneConnectScreen(state, theme = ThemeChoice.DARK, motion = false, pendingShare = pendingShare, onCommand = onAction, onSendText = { _, _ -> }, onPickFile = { },
             onClipboard = { "" }, onCopy = { }, onReceivedFile = { }, onSaveReceivedFile = { }, onRename = { }, onRunningChange = { }, onNotifications = { }, onThemeChange = { },
-            onMotionChange = { }, onShareTo = { }, onDiscardShare = { }, onClearMessage = { }, onCancelFileQueue = onCancelQueue,
+            onMotionChange = { }, onShareTo = onShareTo, onDiscardShare = { }, onClearMessage = { }, onCancelFileQueue = onCancelQueue,
             onSelectPairingRequest = onSelectPairing)
+    }
+
+    @Test fun shareSheetQueuesForAnOfflinePeerAndRespectsServiceAndQueueState() {
+        val peer = Peer("offline-peer", "Laptop", paired = true)
+        val state = mutableStateOf(AppState(snapshot = Snapshot(peers = listOf(peer)), running = true))
+        val share = PendingShare(files = listOf(android.net.Uri.parse("content://test/document/one")))
+        val recipients = mutableListOf<String>()
+        compose.setContent { OneConnectTheme {
+            ScreenFixture(state.value, pendingShare = share, onShareTo = { recipients += it }) { _, _ -> }
+        } }
+        val target = hasText("Laptop") and hasClickAction() and hasAnyAncestor(isDialog())
+        compose.onNodeWithText("Offline · Send when it connects").assertIsDisplayed()
+        compose.onNode(target).assertIsEnabled().performClick()
+        assertEquals(listOf(peer.id), recipients)
+        compose.runOnIdle { state.value = state.value.copy(sendQueue = SendQueueState(active = true)) }
+        compose.onNode(target).assertIsNotEnabled()
+        compose.runOnIdle { state.value = state.value.copy(running = false, sendQueue = SendQueueState()) }
+        compose.onNode(target).assertIsNotEnabled()
     }
 
     @Test fun fileQueueReportsFailuresAndKeepsOtherControlsAvailable() {

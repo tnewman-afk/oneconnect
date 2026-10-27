@@ -108,10 +108,11 @@ class MainActivity : ComponentActivity() {
             var notificationOptions by remember { mutableStateOf(NotificationOptions.load(this@MainActivity)) }
             var motion by remember { mutableStateOf(prefs.getBoolean("motion", true)) }
             var keepPrivate by remember { mutableStateOf(ReceivedFiles.keepPrivate(this@MainActivity)) }
-            // Direct Share: send straight to the chosen device when it is connected.
-            LaunchedEffect(pendingShare, state.snapshot.peers) {
+            // Direct Share is an explicit recipient choice; paired offline devices queue too.
+            LaunchedEffect(pendingShare, state.snapshot.peers, state.running, state.sendQueue.active) {
                 val share = pendingShare ?: return@LaunchedEffect
-                val target = state.snapshot.peers.find { it.id == share.target && it.paired && it.online } ?: return@LaunchedEffect
+                if (!state.running) return@LaunchedEffect
+                val target = state.snapshot.peers.find { it.id == share.target && it.paired } ?: return@LaunchedEffect
                 if (share.files.isNotEmpty() && state.sendQueue.active) return@LaunchedEffect
                 deliverShare(target.id)
             }

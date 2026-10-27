@@ -155,7 +155,10 @@ describe('device-first desktop shell', () => {
     const field = await screen.findByRole('textbox', { name: 'Message or link for Pixel 9' });
     expect(field).toBeEnabled();
     expect(field).toHaveAttribute('placeholder', 'Pixel 9 is offline. What you send now goes out when it connects.');
-    expect(screen.getByRole('button', { name: 'Attach files' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Attach files' })).toBeEnabled();
+    vi.mocked(service.selectFiles).mockResolvedValue({ revision: 1, picking: false, batch: null });
+    await user.click(screen.getByRole('button', { name: 'Attach files' }));
+    expect(service.selectFiles).toHaveBeenCalledWith('phone');
     expect(screen.getByText(/Sends when Pixel 9 connects/)).toBeVisible();
     await user.type(field, 'See you at 4{Enter}');
     expect(service.perform).toHaveBeenCalledWith({ action: 'send_text', peerId: 'phone', text: 'See you at 4', kind: 'text' });

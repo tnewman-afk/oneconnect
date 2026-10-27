@@ -7,7 +7,7 @@ import { t } from './i18n';
 interface Props {
   peer: Peer;
   canSend: boolean;
-  /** Offline devices still take text and links; files need a connection. */
+  /** Online status changes the hint; paired offline devices can queue content. */
   online: boolean;
   sending: boolean;
   error: string;
@@ -34,7 +34,7 @@ export default function Composer({ peer, canSend, online, sending, error, filesB
     <label className="visually-hidden" htmlFor={id}>{t('composer.label', { device: peer.name })}</label>
     <textarea id={id} rows={2} placeholder={online ? t('composer.placeholder') : t('composer.placeholderOffline', { device: peer.name })} value={text} maxLength={32768} disabled={!canSend} aria-describedby={error ? `${id}-error` : undefined} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void submit(); } }} />
     <div className="composer-bar">
-      <button type="button" className="button small secondary" disabled={!online || filesBusy} onClick={onFiles}><FileUp size={16} />{t('composer.attach')}</button>
+      <button type="button" className="button small secondary" disabled={!canSend || filesBusy} onClick={onFiles}><FileUp size={16} />{t('composer.attach')}</button>
       <button type="button" className="button small secondary" disabled={!canSend} onClick={() => void onPaste().then((pasted) => { if (pasted) setText((current) => current ? `${current}${current.endsWith('\n') ? '' : '\n'}${pasted}` : pasted); })}><ClipboardPaste size={16} />{t('action.paste')}</button>
       <span className="composer-hint" aria-hidden="true">{t('composer.hint')}</span>
       <button type="submit" className="button small primary" disabled={!canSend || !shareableText(text)} aria-busy={sending || undefined}>{sending ? <LoaderCircle size={16} className="spin" /> : link ? <Link2 size={16} /> : <Send size={16} />}{link ? t('action.sendLink') : t('action.send')}</button>

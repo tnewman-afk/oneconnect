@@ -346,8 +346,8 @@ async fn service_action(
     .map_err(|_| "Couldn’t finish that request.".to_owned())?
 }
 
-/// The device's name if it is paired and online; files go only to such a device.
-fn online_peer_name(state: &ServiceState, peer_id: &str) -> Result<String, String> {
+/// Queued files may wait offline, but their recipient must still be paired.
+fn paired_peer_name(state: &ServiceState, peer_id: &str) -> Result<String, String> {
     let snapshot = state
         .pool
         .request(json!({ "action": "snapshot" }))
@@ -356,12 +356,12 @@ fn online_peer_name(state: &ServiceState, peer_id: &str) -> Result<String, Strin
         .pointer("/snapshot/peers")
         .and_then(Value::as_array)
         .and_then(|peers| {
-            peers.iter().find(|peer| {
-                peer["id"] == peer_id && peer["paired"] == true && peer["online"] == true
-            })
+            peers
+                .iter()
+                .find(|peer| peer["id"] == peer_id && peer["paired"] == true)
         })
         .map(|peer| peer["name"].as_str().unwrap_or("Device").to_owned())
-        .ok_or_else(|| "Choose an online, paired device to send a file.".into())
+        .ok_or_else(|| "Choose a paired device to send a file.".into())
 }
 
 /// Native picker, then the queue. Used by the window and the tray.
@@ -370,7 +370,7 @@ pub(crate) fn pick_and_send(
     peer_id: &str,
 ) -> Result<batch::Envelope, String> {
     let state = app.state::<ServiceState>();
-    let name = online_peer_name(&state, peer_id)?;
+    let name = paired_peer_name(&state, peer_id)?;
     let queue = app.state::<BatchState>().0.clone();
     let picker = queue.reserve(peer_id.to_owned(), name.clone())?;
     // Keep this preference in the native process only. Missing folders or
@@ -452,7 +452,7 @@ async fn send_dropped(
         if paths.iter().any(|path| !path.is_file()) {
             return Err("Folders can’t be sent yet. Drop the files inside instead.".into());
         }
-        let name = online_peer_name(&app.state::<ServiceState>(), &peer_id)?;
+        let name = paired_peer_name(&app.state::<ServiceState>(), &peer_id)?;
         let queue = app.state::<BatchState>().0.clone();
         let picker = queue.reserve(peer_id, name)?;
         start_batch(&queue, &picker, paths)

@@ -312,7 +312,7 @@
         <item quantity="one">See the file</item>
         <item quantity="other">See all %1$d files</item>
     </plurals>
-    <string name="batch_note" formatted="false">Keep OneConnect open until these files are sent. A file already sending can finish after the window closes.</string>
+    <string name="batch_note" formatted="false">Queued files send when the device connects, for up to seven days. Keep OneConnect running; the queue is cleared when the app exits. Original files stay on this computer.</string>
     <string name="batch_file_waiting" formatted="false">Waiting</string>
     <string name="batch_file_hashing" formatted="false">Preparing</string>
     <string name="batch_file_queued" formatted="false">Starting</string>
@@ -479,7 +479,7 @@
         <item quantity="other">%1$d files to send</item>
     </plurals>
     <string name="phone_share_text" formatted="false">Text to send</string>
-    <string name="phone_send_later" formatted="false">Offline: open OneConnect on it, then share again.</string>
+    <string name="phone_send_later" formatted="false">Offline · Send when it connects</string>
     <string name="phone_finish_queue" formatted="false">Finish or cancel the current file queue first.</string>
     <string name="phone_channel_connections" formatted="false">Device connections</string>
     <string name="phone_channel_items" formatted="false">Received items</string>
@@ -527,7 +527,7 @@
         <item quantity="one">Send %1$d file to…</item>
         <item quantity="other">Send %1$d files to…</item>
     </plurals>
-    <string name="pick_none" formatted="false">None of your devices is connected. Open OneConnect on the device you want, then try again.</string>
+    <string name="pick_none" formatted="false">Start connections and add a device to send files.</string>
     <string name="phone_show_code_help" formatted="false">On your other device, choose Add device › Scan code and point it here. Works once. Refreshes automatically.</string>
     <string name="notify_clipboard_sent">Clipboard sent to %1$s</string>
     <string name="settings_shortcuts" formatted="false">Shortcuts</string>
@@ -552,4 +552,51 @@
     <string name="media_back15" formatted="false">Back 15 seconds</string>
     <string name="media_forward15" formatted="false">Forward 15 seconds</string>
     <string name="media_notification_hint" formatted="false">Choose what appears in notifications under Settings › Notifications.</string>
+    <string name="batch_waiting_device" formatted="false">Waiting for device</string>
+    <string name="files_send_later_hint" formatted="false">You can queue files now. They send when this device reconnects, for up to seven days. Keep OneConnect running; the file queue is cleared when the app exits.</string>
+    <string name="phone_files" formatted="false">Files</string>
+    <string name="phone_local_help" formatted="false">Files you chose to share</string>
+    <string name="phone_library_help" formatted="false">Added files are stored as copies on this phone. Enable Share my library in the device tab to allow browsing.</string>
+    <string name="phone_add_photos" formatted="false">Add photos</string>
+    <string name="phone_remote_help" formatted="false">Only files shared by this device appear here. Download a photo to preview it.</string>
+    <string name="phone_next_page" formatted="false">Next page</string>
+    <string name="phone_connect_to_browse" formatted="false">Connect to this device to browse its files.</string>
+    <string name="phone_no_photos" formatted="false">No shared photos on this page.</string>
+    <string name="phone_no_files" formatted="false">No shared files.</string>
+    <string name="phone_remove" formatted="false">Remove</string>
+    <string name="library_shared_by">Shared by %1$s</string>
+    <string name="phone_preferences" formatted="false">This phone and app preferences</string>
+    <string name="phone_battery" formatted="false">Battery</string>
+    <string name="phone_battery_help" formatted="false">Each device\'s page shows whether it can see your battery.</string>
+    <string name="phone_unavailable" formatted="false">Unavailable</string>
+    <string name="phone_pause_connections" formatted="false">Pause connections</string>
+    <string name="phone_pause_help" formatted="false">Stop finding and connecting to your devices until you resume</string>
+    <string name="phone_animations" formatted="false">Animations</string>
+    <string name="phone_animations_help" formatted="false">Animate page and device changes</string>
+    <string name="phone_media_controls" formatted="false">Show in media controls</string>
+    <string name="phone_media_controls_help" formatted="false">Show a PC\'s player in Android media controls</string>
+    <string name="phone_transfer_progress" formatted="false">Transfer progress</string>
+    <string name="phone_transfer_progress_help" formatted="false">Show sending and receiving progress with a cancel action</string>
+    <string name="phone_live_updates" formatted="false">Live updates</string>
+    <string name="phone_live_updates_help" formatted="false">Request a status chip for active transfers on supported phones</string>
+    <string name="phone_xiaomi_island" formatted="false">Xiaomi HyperIsland</string>
+    <string name="phone_xiaomi_island_help" formatted="false">Use Xiaomi\'s island format when the phone allows it</string>
+    <string name="phone_details" formatted="false">Show titles and file names</string>
+    <string name="phone_details_help" formatted="false">Include details in media and transfer notifications</string>
+    <string name="phone_media_device" formatted="false">Media notification device</string>
+    <string name="phone_automatic" formatted="false">Automatic</string>
+    <string name="phone_alerts" formatted="false">Alerts</string>
+    <string name="phone_alerts_help" formatted="false">Allow alerts for new devices, files and text</string>
+    <string name="phone_addresses_help" formatted="false">On your other device, choose Add device › Other ways and enter one of these addresses.</string>
+    <string name="phone_resume_addresses" formatted="false">Resume connections to use these addresses.</string>
+    <string name="phone_network_hint" formatted="false">Connect this phone to Wi-Fi or your private network.</string>
+    <string name="phone_version" formatted="false">OneConnect 0.1.0 · Early access</string>
+    <string name="phone_allowed" formatted="false">Allowed</string>
+    <string name="phone_blocked" formatted="false">Blocked</string>
+    <string name="phone_battery_status">%1$s %2$s percent</string>
+    <string name="phone_battery_charging">%1$s%% · Charging</string>
+    <string name="phone_battery_full">%1$s%% · Full</string>
+    <string name="phone_queue_note" formatted="false">Keep OneConnect running. Unsent files expire after seven days; the queue is cleared when the app exits.</string>
+    <string name="media_position">%1$s / %2$s</string>
+    <string name="battery_full" formatted="false">Full</string>
 </resources>
