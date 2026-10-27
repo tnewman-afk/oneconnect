@@ -186,7 +186,7 @@ class NavigationCallbacks(
                 }
                 Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                     Text(peer.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(peer.status(state.running), color = if (online) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    Text(peer.status(state.running).text(), color = if (online) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                 }
                 peer.visibleBattery()?.let { BatteryBadge(it, motion) }
                 if (unread > 0) Badge(Modifier.padding(start = 8.dp)) { Text(unread.toString()) }
@@ -207,7 +207,7 @@ class NavigationCallbacks(
 @Composable internal fun AddDeviceSheet(state: AppState, onDismiss: () -> Unit, onScan: () -> Unit, onShowCode: () -> Unit, onConnect: (String) -> Unit) {
     var otherWays by rememberSaveable { mutableStateOf(false) }
     var address by rememberSaveable { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<UiText?>(null) }
     val nearby = state.snapshot.peers.filter { !it.paired }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -237,8 +237,8 @@ class NavigationCallbacks(
             if (otherWays) {
                 OutlinedTextField(address, { address = it; error = null }, label = { Text(stringResource(R.string.phone_address_label)) },
                     placeholder = { Text(stringResource(R.string.pairing_address_example)) }, singleLine = true, isError = error != null,
-                    supportingText = { Text(error ?: stringResource(R.string.phone_address_help)) }, modifier = Modifier.fillMaxWidth())
-                Button(onClick = { runCatching { requireManualAddress(address) }.onSuccess(onConnect).onFailure { error = it.message } },
+                    supportingText = { Text(error?.text() ?: stringResource(R.string.phone_address_help)) }, modifier = Modifier.fillMaxWidth())
+                Button(onClick = { runCatching { requireManualAddress(address) }.onSuccess(onConnect).onFailure { error = it.toUiText(R.string.error_generic) } },
                     enabled = state.running && address.isNotBlank()) { Text(stringResource(R.string.phone_connect)) }
             }
         }

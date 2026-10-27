@@ -99,7 +99,7 @@ object ConnectionRepository {
                     staged.completeFrom(snapshot.transfers)
                 }.onFailure { error ->
                     if (error !is kotlinx.coroutines.CancellationException) {
-                        mutable.update { it.copy(error = error.message ?: "Could not start connections.") }
+                        mutable.update { it.copy(error = error.toUiText(R.string.phone_start_failed)) }
                     }
                     throw error
                 }
@@ -160,7 +160,7 @@ object ConnectionRepository {
                 }
             }.onFailure { error ->
                 if (error is kotlinx.coroutines.CancellationException) throw error
-                mutable.update { it.copy(error = error.message ?: "Connection interrupted.") }
+                mutable.update { it.copy(error = error.toUiText(R.string.phone_connection_lost)) }
             }
         })
     }
@@ -210,7 +210,7 @@ object ConnectionRepository {
                     true
                 } catch (error: Throwable) {
                     if (error is CancellationException) throw error
-                    mutable.update { it.copy(error = "Could not disconnect. Try Disconnect again or restart OneConnect.") }
+                    mutable.update { it.copy(error = uiText(R.string.phone_disconnect_failed)) }
                     false
                 }
             }
@@ -224,7 +224,7 @@ object ConnectionRepository {
 
     /** Show my code: a fresh single-use invitation for this phone's addresses. */
     suspend fun createInvitation(endpoints: List<String>): PairingCode {
-        require(endpoints.isNotEmpty()) { "Connect this phone to Wi‑Fi or your private network first." }
+        ensure(endpoints.isNotEmpty(), R.string.phone_network_hint)
         return wireJson.decodeFromJsonElement(PairingCode.serializer(), call("createInvitation", mapOf("endpoints" to JsonPrimitive(endpoints.joinToString(",")))))
     }
     suspend fun revokeInvitation(id: String) { runCatching { call("revokeInvitation", mapOf("invitationId" to JsonPrimitive(id))) } }
@@ -240,7 +240,7 @@ object ConnectionRepository {
         fun current() = connectLifecycle.isCurrent(replyOwner, mutable.value.running)
         execute(publishErrorIf = { current() }) {
             val value = if (fromScan) requirePairingCode(input) else requireManualAddress(input)
-            val endpoint = if (fromScan) "Scanned device" else value
+            val endpoint = if (fromScan) "" else value // A scan shows its own wording.
             if (!connectLifecycle.commitIfCurrent(replyOwner, { mutable.value.running }) {
                 mutable.update { it.copy(outgoingConnection = OutgoingConnection(attemptId, endpoint, fromScan = fromScan), incomingPairing = null) }
             }) return@execute
@@ -251,10 +251,9 @@ object ConnectionRepository {
                         val receipt = wireJson.decodeFromJsonElement<ConnectReceipt>(callLocked(
                             if (fromScan) "connectInvitation" else "connect",
                             mapOf((if (fromScan) "payload" else "address") to JsonPrimitive(value))))
-                        require(receipt.peerId.isNotBlank() && receipt.sessionId.isNotBlank() &&
-                            (if (receipt.paired) receipt.pairingRequestId == null else !receipt.pairingRequestId.isNullOrBlank())) {
-                            "The device did not return a complete connection confirmation. Try again."
-                        }
+                        ensure(receipt.peerId.isNotBlank() && receipt.sessionId.isNotBlank() &&
+                            (if (receipt.paired) receipt.pairingRequestId == null else !receipt.pairingRequestId.isNullOrBlank()),
+                            R.string.phone_connect_incomplete)
                         if (!current()) return@transaction
                         val snapshot = wireJson.decodeFromJsonElement<Snapshot>(callLocked("snapshot"))
                         connectLifecycle.commitIfCurrent(replyOwner, { mutable.value.running }) {
@@ -270,7 +269,7 @@ object ConnectionRepository {
                             mutable.update { state ->
                                 if (state.outgoingConnection?.attemptId != attemptId) state
                                 else state.copy(outgoingConnection = state.outgoingConnection.copy(phase = ConnectionPhase.ENDED,
-                                    failure = error.message ?: "Could not connect. Try again when both devices are ready."))
+                                    failure = error.toUiText(R.string.phone_connect_failed)))
                             }
                         }
                         throw error
@@ -310,7 +309,7 @@ object ConnectionRepository {
 
     suspend fun rename(context: Context, name: String) {
         execute {
-            val valid = requireNotNull(validDeviceName(name)) { NAME_RULE }
+            val valid = validDeviceName(name) ?: throw UiTextException(NAME_RULE)
             call("rename", mapOf("name" to JsonPrimitive(valid)))
             // The engine is the single source of truth for this phone's name.
             context.getSharedPreferences("oneconnect", Context.MODE_PRIVATE).edit().remove("device_name").apply()
@@ -319,19 +318,19 @@ object ConnectionRepository {
     }
 
     suspend fun sendText(peerId: String, text: String, kind: String = "text") = execute {
-        require(text.isNotBlank()) { "Add some text to send." }
-        require(text.toByteArray().size <= 32 * 1024) { "Text is too long. Share it as a file instead." }
+        ensure(text.isNotBlank(), R.string.phone_text_empty)
+        ensure(text.toByteArray().size <= 32 * 1024, R.string.phone_text_too_long)
         call("sendText", mapOf("peerId" to JsonPrimitive(peerId), "text" to JsonPrimitive(text), "kind" to JsonPrimitive(kind)))
-        mutable.update { it.copy(notice = when (kind) { "clipboardSync" -> it.notice; "text", "link" -> "Text sent"; else -> "Clipboard sent" }) }
+        mutable.update { it.copy(notice = when (kind) { "clipboardSync" -> it.notice; "text", "link" -> uiText(R.string.phone_text_sent); else -> uiText(R.string.phone_clipboard_sent) }) }
         refresh()
     }
 
     suspend fun publishFiles(context: Context, files: List<Uri>) = execute {
-        require(files.size <= 32) { "Choose up to 32 files at a time." }
+        ensure(files.size <= 32, R.string.phone_choose_up_to, 32)
         withContext(Dispatchers.IO) {
             for (uri in files) {
-                require(uri.scheme == "content") { "Choose a file from the picker." }
-                var name = "Shared file"
+                ensure(uri.scheme == "content", R.string.phone_choose_from_picker)
+                var name = FALLBACK_FILE_NAME
                 context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
                     if (cursor.moveToFirst()) name = cursor.getString(0) ?: name
                 }
@@ -348,27 +347,27 @@ object ConnectionRepository {
                                 val count = input.read(buffer)
                                 if (count < 0) break
                                 written += count
-                                require(written <= budget) { "Not enough storage to share this file." }
+                                ensure(written <= budget, R.string.phone_library_no_space)
                                 output.write(buffer, 0, count)
                             }
                         }
-                    } ?: error("Could not open this file.")
+                    } ?: throw UiTextException(uiText(R.string.phone_library_unreadable))
                     call("publishFile", mapOf("path" to JsonPrimitive(file.absolutePath)))
                 } finally { file.delete(); directory.delete() }
                 refresh()
             }
         }
-        mutable.update { it.copy(notice = "Added to shared library") }
+        mutable.update { it.copy(notice = uiText(R.string.phone_library_added)) }
     }
 
     @Synchronized fun enqueueFiles(context: Context, peerId: String, selected: List<Uri>) {
         val files = selected.filter { it.scheme == "content" }.distinct()
         val peer = mutable.value.snapshot.peers.find { it.id == peerId && it.paired }
         val error = when {
-            !mutable.value.running || peer == null -> "Start connections and choose a paired device before sending files."
-            fileQueue.active -> "Finish or cancel the current file queue first."
-            files.isEmpty() -> "Choose a file to send."
-            files.size > OutgoingFileQueue.MAX_FILES -> "Choose up to ${OutgoingFileQueue.MAX_FILES} files at a time."
+            !mutable.value.running || peer == null -> uiText(R.string.phone_need_paired_device)
+            fileQueue.active -> uiText(R.string.phone_finish_queue)
+            files.isEmpty() -> uiText(R.string.phone_choose_file)
+            files.size > OutgoingFileQueue.MAX_FILES -> uiText(R.string.phone_choose_up_to, OutgoingFileQueue.MAX_FILES)
             else -> null
         }
         if (error != null) { mutable.update { it.copy(error = error) }; return }
@@ -383,7 +382,7 @@ object ConnectionRepository {
         }
         if (!fileQueue.submit(peerId, peer!!.name, selections)) {
             releaseFileGrants(selections)
-            mutable.update { it.copy(error = "Finish or cancel the current file queue first.") }
+            mutable.update { it.copy(error = uiText(R.string.phone_finish_queue)) }
         }
     }
 
@@ -397,7 +396,7 @@ object ConnectionRepository {
 
     private suspend fun waitForTransfer(id: String): Transfer = mutable.map { state ->
         state.snapshot.transfers.firstOrNull { it.id == id && it.isFinished() }.also {
-            if (it == null && !state.running) throw CancellationException("Connections stopped.")
+            if (it == null && !state.running) throw CancellationException("connections stopped")
         }
     }.first { it != null }!!
 
@@ -409,9 +408,9 @@ object ConnectionRepository {
     private suspend fun prepareAndDispatch(context: Context, peerId: String, uri: Uri,
         progress: (FilePreparation) -> Unit, onDispatched: (String) -> Unit, expiresAt: Long = SystemClock.elapsedRealtime() + FILE_QUEUE_LIFETIME_MS) {
         withContext(Dispatchers.IO) {
-            progress(FilePreparation("Selected file", status = "waiting"))
-            waitForOutgoingCapacity(peerId, expiresAt) { progress(FilePreparation("Selected file", status = it)) }
-            var displayName = "Shared file"
+            progress(FilePreparation("", status = "waiting"))
+            waitForOutgoingCapacity(peerId, expiresAt) { progress(FilePreparation("", status = it)) }
+            var displayName = FALLBACK_FILE_NAME
             var size: Long? = null
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst()) {
@@ -423,8 +422,8 @@ object ConnectionRepository {
             progress(FilePreparation(displayName, totalBytes = size))
             val directory = File(context.cacheDir, "outgoing").apply { mkdirs() }
             val reserve = 32L * 1024 * 1024
-            require(size == null || size!! <= directory.usableSpace - reserve) { "There isn't enough free space to prepare this file." }
-            require(size == null || size!! <= 10L * 1024 * 1024 * 1024) { "Files can be up to 10 GB for now." }
+            ensure(size == null || size!! <= directory.usableSpace - reserve, R.string.phone_no_space_to_prepare)
+            ensure(size == null || size!! <= 10L * 1024 * 1024 * 1024, R.string.phone_file_too_large)
             val uniqueDirectory = File(directory, UUID.randomUUID().toString()).apply { mkdirs() }
             val file = File(uniqueDirectory, safeFileName(displayName))
             var dispatched = false
@@ -440,7 +439,7 @@ object ConnectionRepository {
                             val count = input.read(buffer)
                             if (count < 0) break
                             written += count
-                            require(written <= budget) { "This file is larger than the available storage." }
+                            ensure(written <= budget, R.string.phone_file_exceeds_storage)
                             output.write(buffer, 0, count)
                             val now = System.nanoTime()
                             if (now - lastProgress >= 250_000_000L) {
@@ -450,7 +449,7 @@ object ConnectionRepository {
                         }
                         progress(FilePreparation(displayName, written, written))
                     }
-                } ?: error("This file could not be opened. Choose it again.")
+                } ?: throw UiTextException(uiText(R.string.phone_file_unreadable))
                 val caller = coroutineContext
                 while (!dispatched) {
                     waitForOutgoingCapacity(peerId, expiresAt) { progress(FilePreparation(displayName, file.length(), file.length(), it)) }
@@ -459,14 +458,14 @@ object ConnectionRepository {
                             caller.ensureActive()
                             // Other senders may have filled capacity since the last service poll.
                             val snapshot = try { wireJson.decodeFromJsonElement<Snapshot>(callLocked("snapshot")) }
-                            catch (error: Exception) { throw FileQueueStoppedException(error.message ?: "Connections are unavailable. Try again after reconnecting.") }
+                            catch (error: Exception) { throw FileQueueStoppedException(error.toUiText(R.string.phone_connections_unavailable)) }
                             mutable.update { it.withPairingSnapshot(snapshot) }
                             staged.completeFrom(snapshot.transfers)
                             if (SystemClock.elapsedRealtime() >= expiresAt) throw FileQueueExpiredException()
                             if (hasOutgoingCapacity(snapshot, peerId)) {
                                 caller.ensureActive()
                                 val id = try { callLocked("sendFile", mapOf("peerId" to JsonPrimitive(peerId), "path" to JsonPrimitive(file.absolutePath))).jsonPrimitive.content }
-                                catch (error: Exception) { throw FileQueueStoppedException(error.message ?: "This device could not start the transfer.") }
+                                catch (error: Exception) { throw FileQueueStoppedException(error.toUiText(R.string.phone_transfer_not_started)) }
                                 // Register both source ownership and queue ownership before cancellation can discard the result.
                                 staged.accept(id, file)
                                 dispatched = true
@@ -499,7 +498,7 @@ object ConnectionRepository {
         try { operation() }
         catch (error: kotlinx.coroutines.CancellationException) { throw error }
         catch (error: Exception) { mutable.update {
-            if (publishErrorIf()) it.copy(error = error.message ?: "Something went wrong. Try again.") else it
+            if (publishErrorIf()) it.copy(error = error.toUiText(R.string.error_generic)) else it
         } }
         finally {
             synchronized(operationLock) {
@@ -516,7 +515,7 @@ object ConnectionRepository {
         val tablet = deviceType(context) == "tablet"
         val owner = runCatching { android.provider.Settings.Global.getString(context.contentResolver, android.provider.Settings.Global.DEVICE_NAME) }.getOrNull()
         // Build.MODEL can be a code such as 2509FPN0BC, so it is never used.
-        return validDeviceName(owner.orEmpty()) ?: if (tablet) "Android tablet" else "Android phone"
+        return validDeviceName(owner.orEmpty()) ?: context.getString(if (tablet) R.string.phone_default_tablet_name else R.string.phone_default_name)
     }
 
     private fun deviceType(context: Context) =

@@ -51,6 +51,10 @@ class ModelsTest {
         listOf("", "192.168.1.2", "host:0", "host:65536", "https://host:443", "hostname:123", "999.1.1.1:123").forEach {
             assertTrue(runCatching { requireManualAddress(it) }.isFailure)
         }
+        // The person sees shared text, resolved where it is shown.
+        val failure = runCatching { requireManualAddress("192.168.1.2") }.exceptionOrNull()!!
+        assertEquals(uiText(R.string.phone_address_port), failure.toUiText(R.string.error_generic))
+        assertEquals(UiText.Raw("engine words"), IllegalStateException("engine words").toUiText(R.string.error_generic))
     }
     @Test fun finishedTransferStatesStopTemporaryFileRetention() {
         assertTrue(Transfer("a", "b", "c", status = "complete").isFinished())
@@ -87,12 +91,15 @@ class ModelsTest {
     @Test fun offlineDevicesSayWhenTheyWereLastSeen() {
         val now = 1_000_000L
         val peer = Peer("pc", "Laptop", paired = true, online = false, lastSeen = now - 7200)
-        assertEquals("Offline · seen 2 h ago", peer.status(running = true, now = now))
-        assertEquals("Connected", peer.copy(online = true).status(running = true, now = now))
-        assertEquals("Offline · seen 2 h ago", peer.copy(online = true).status(running = false, now = now))
-        assertEquals("Offline", peer.copy(lastSeen = 0).status(running = true, now = now))
-        assertEquals("Nearby", peer.copy(paired = false).status(running = true, now = now))
-        assertEquals("seen 3 days ago", seenAgo(now - 3 * 86_400, now))
+        val offline = uiText(R.string.status_offline)
+        val offlineSeen = uiText(R.string.status_with_seen, offline, uiText(R.string.status_seen_hours, 2L))
+        assertEquals(offlineSeen, peer.status(running = true, now = now))
+        assertEquals(uiText(R.string.status_connected), peer.copy(online = true).status(running = true, now = now))
+        assertEquals(offlineSeen, peer.copy(online = true).status(running = false, now = now))
+        assertEquals(offline, peer.copy(lastSeen = 0).status(running = true, now = now))
+        assertEquals(uiText(R.string.nearby_title), peer.copy(paired = false).status(running = true, now = now))
+        assertEquals(UiText.Plural(R.plurals.status_seen_days, 3), seenAgo(now - 3 * 86_400, now))
+        assertEquals(uiText(R.string.status_seen_now), seenAgo(now - 59, now))
         val typed = wireJson.decodeFromJsonElement<Peer>(wireJson.parseToJsonElement("""{"id":"pc","name":"Laptop","deviceType":"laptop"}"""))
         assertEquals("laptop", typed.deviceType)
     }

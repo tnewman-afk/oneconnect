@@ -565,6 +565,48 @@ export interface StringParams {
   "phone.batteryCharging": { "level": string | number };
   "phone.batteryFull": { "level": string | number };
   "phone.queueNote": undefined;
+  "phone.textSent": undefined;
+  "phone.clipboardSent": undefined;
+  "phone.libraryAdded": undefined;
+  "phone.selectedFile": undefined;
+  "phone.queueExpired": undefined;
+  "phone.queueUnpaired": undefined;
+  "phone.queueStopped": undefined;
+  "phone.queueResultUnknown": undefined;
+  "phone.fileNotSent": undefined;
+  "phone.transferNotStarted": undefined;
+  "phone.connectionsUnavailable": undefined;
+  "phone.noSpaceToPrepare": undefined;
+  "phone.fileTooLarge": undefined;
+  "phone.fileExceedsStorage": undefined;
+  "phone.fileUnreadable": undefined;
+  "phone.chooseUpTo": { "max": string | number };
+  "phone.chooseFromPicker": undefined;
+  "phone.chooseFile": undefined;
+  "phone.libraryNoSpace": undefined;
+  "phone.libraryUnreadable": undefined;
+  "phone.needPairedDevice": undefined;
+  "phone.textEmpty": undefined;
+  "phone.textTooLong": undefined;
+  "phone.connectionEnded": undefined;
+  "phone.connectionInterrupted": undefined;
+  "phone.connectFailed": undefined;
+  "phone.connectIncomplete": undefined;
+  "phone.notPairingCode": undefined;
+  "phone.startFailed": undefined;
+  "phone.connectionLost": undefined;
+  "phone.disconnectFailed": undefined;
+  "phone.addressFormat": undefined;
+  "phone.addressPort": undefined;
+  "phone.addressHost": undefined;
+  "phone.addressNumeric": undefined;
+  "phone.defaultName": undefined;
+  "phone.defaultTabletName": undefined;
+  "phone.channelMedia": undefined;
+  "phone.notifySending": undefined;
+  "phone.notifyReceiving": undefined;
+  "phone.notifyStopping": undefined;
+  "phone.notifyInProgress": undefined;
   "media.position": { "position": string | number; "duration": string | number };
   "battery.full": undefined;
 }
@@ -3034,6 +3076,137 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "phone.queueNote": [
     "Keep OneConnect running. Unsent files expire after seven days; the queue is cleared when the app exits."
+  ],
+  "phone.textSent": [
+    "Text sent"
+  ],
+  "phone.clipboardSent": [
+    "Clipboard sent"
+  ],
+  "phone.libraryAdded": [
+    "Added to shared library"
+  ],
+  "phone.selectedFile": [
+    "Selected file"
+  ],
+  "phone.queueExpired": [
+    "These files expired after seven days. Choose them again to send."
+  ],
+  "phone.queueUnpaired": [
+    "This device is no longer paired. Pair it again to send the remaining files."
+  ],
+  "phone.queueStopped": [
+    "Connections stopped. Connect again to send the remaining files."
+  ],
+  "phone.queueResultUnknown": [
+    "Transfer result unavailable. Check the other device."
+  ],
+  "phone.fileNotSent": [
+    "This file couldn’t be sent."
+  ],
+  "phone.transferNotStarted": [
+    "This device couldn’t start the transfer."
+  ],
+  "phone.connectionsUnavailable": [
+    "Connections are unavailable. Try again after reconnecting."
+  ],
+  "phone.noSpaceToPrepare": [
+    "There isn’t enough free space to prepare this file."
+  ],
+  "phone.fileTooLarge": [
+    "Files can be up to 10 GB for now."
+  ],
+  "phone.fileExceedsStorage": [
+    "This file is larger than the available storage."
+  ],
+  "phone.fileUnreadable": [
+    "This file couldn’t be opened. Choose it again."
+  ],
+  "phone.chooseUpTo": [
+    "Choose up to ",
+    {
+      "type": "arg",
+      "name": "max"
+    },
+    " files at a time."
+  ],
+  "phone.chooseFromPicker": [
+    "Choose a file from the picker."
+  ],
+  "phone.chooseFile": [
+    "Choose a file to send."
+  ],
+  "phone.libraryNoSpace": [
+    "Not enough storage to share this file."
+  ],
+  "phone.libraryUnreadable": [
+    "Couldn’t open this file."
+  ],
+  "phone.needPairedDevice": [
+    "Start connections and choose a paired device before sending files."
+  ],
+  "phone.textEmpty": [
+    "Add some text to send."
+  ],
+  "phone.textTooLong": [
+    "Text is too long. Share it as a file instead."
+  ],
+  "phone.connectionEnded": [
+    "This connection has ended. Try again when both devices are ready."
+  ],
+  "phone.connectionInterrupted": [
+    "This connection was interrupted. Try again when both devices are ready."
+  ],
+  "phone.connectFailed": [
+    "Couldn’t connect. Try again when both devices are ready."
+  ],
+  "phone.connectIncomplete": [
+    "The device didn’t return a complete connection confirmation. Try again."
+  ],
+  "phone.notPairingCode": [
+    "This isn’t a OneConnect pairing code. Ask for a new code on your other device."
+  ],
+  "phone.startFailed": [
+    "Couldn’t start connections."
+  ],
+  "phone.connectionLost": [
+    "Connection interrupted."
+  ],
+  "phone.disconnectFailed": [
+    "Couldn’t disconnect. Try Disconnect again or restart OneConnect."
+  ],
+  "phone.addressFormat": [
+    "Enter an IP address and port, for example 192.168.1.5:45454."
+  ],
+  "phone.addressPort": [
+    "Include a port between 1 and 65535."
+  ],
+  "phone.addressHost": [
+    "Enter an IP address before the port."
+  ],
+  "phone.addressNumeric": [
+    "Use a numeric IP address. Put IPv6 addresses in brackets."
+  ],
+  "phone.defaultName": [
+    "Android phone"
+  ],
+  "phone.defaultTabletName": [
+    "Android tablet"
+  ],
+  "phone.channelMedia": [
+    "Remote media"
+  ],
+  "phone.notifySending": [
+    "Sending files"
+  ],
+  "phone.notifyReceiving": [
+    "Receiving file"
+  ],
+  "phone.notifyStopping": [
+    "Stopping transfers"
+  ],
+  "phone.notifyInProgress": [
+    "Transfer in progress"
   ],
   "media.position": [
     {

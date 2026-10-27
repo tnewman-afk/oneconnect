@@ -226,6 +226,9 @@ async function colourProblems() {
  * once they are migrated; the rest are tracked in plan.md.
  */
 const ANDROID_MIGRATED = ['AppNavigation.kt', 'DeviceScreen.kt', 'ActivityScreen.kt', 'Composer.kt', 'ScanCodeDialog.kt', 'ShowCodeDialog.kt', 'LocalNetworkAccess.kt', 'DevicePages.kt', 'OneConnectScreen.kt'];
+// Code outside composition returns UiText or resolves resources itself, so any sentence-like
+// literal is suspect. Mark a deliberate one with "// not interface text".
+const ANDROID_PLAIN = ['Models.kt', 'PairingFlow.kt', 'OutgoingFileQueue.kt', 'ConnectionRepository.kt', 'QrDecoder.kt', 'ActivityNotifications.kt'];
 async function stringProblems() {
   const problems = [];
   // The desktop package's TypeScript parses JSX exactly as the build does.
@@ -249,6 +252,14 @@ async function stringProblems() {
     let text;
     try { text = await readFile(file, 'utf8'); } catch { continue; }
     for (const match of text.matchAll(/\b(Text|contentDescription\s*=|label\s*=\s*\{\s*Text)\(\s*"([^"]*[A-Za-z]{2}[^"]*)"/g)) problems.push(`${path.relative(root, file)}: text "${match[2]}"; use stringResource`);
+  }
+  for (const name of ANDROID_PLAIN) {
+    const file = at('apps/android/app/src/main/java/app/oneconnect/android', name);
+    const lines = (await readFile(file, 'utf8')).split('\n');
+    lines.forEach((line, index) => {
+      if (line.includes('// not interface text') || /^\s*(\/\/|\/?\*)/.test(line)) return;
+      for (const match of line.matchAll(/"([A-Z][^"]*\s[^"]*)"/g)) problems.push(`${path.relative(root, file)}:${index + 1}: text "${match[1]}"; use UiText or a string resource`);
+    });
   }
   return problems;
 }

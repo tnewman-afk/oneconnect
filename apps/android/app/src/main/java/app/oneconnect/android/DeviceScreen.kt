@@ -58,7 +58,7 @@ private enum class Section { ACTIVITY, FILES, PHOTOS, MEDIA, SETTINGS }
                 title = {
                     Column {
                         Text(if (section == Section.SETTINGS) stringResource(R.string.device_settings_named, peer.name) else peer.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(peer.status(state.running), style = MaterialTheme.typography.bodyMedium, color = if (online) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(peer.status(state.running).text(), style = MaterialTheme.typography.bodyMedium, color = if (online) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 },
                 actions = { if (section != Section.SETTINGS) IconButton(onClick = { section = Section.SETTINGS }) { Icon(Icons.Outlined.Settings, stringResource(R.string.device_settings_named, peer.name)) } },
@@ -138,7 +138,7 @@ private data class QuickAction(val icon: ImageVector, val label: String, val ena
                     Column(Modifier.weight(1f)) {
                         Text(if (queue.cancelling) stringResource(R.string.phone_queue_stopping) else pluralStringResource(R.plurals.phone_queue_sending, queue.files.size, queue.files.size), style = MaterialTheme.typography.titleMedium)
                         if (queue.active && queue.files.any { it.status == "waiting_device" }) Text(stringResource(R.string.transfer_waiting_for, peer.name))
-                        Text(queue.receipt(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(queue.receipt().text(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (queue.active) Text(stringResource(R.string.phone_queue_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (queue.active) TextButton(onClick = callbacks.cancelQueue, enabled = !queue.cancelling) { Text(stringResource(R.string.phone_queue_stop)) }
@@ -212,7 +212,7 @@ private val YOU_CAN = mapOf("files" to R.string.you_can_files, "text" to R.strin
         item {
             Surface(shape = RoundedCornerShape(Tokens.Radius.card), color = MaterialTheme.colorScheme.surface) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(peer.status(state.running), style = MaterialTheme.typography.titleMedium)
+                    Text(peer.status(state.running).text(), style = MaterialTheme.typography.titleMedium)
                     if (peer.address.isNotBlank()) Text(peer.address, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedButton(onClick = { onCommand("testConnection", listOf("peerId" to peer.id)) }, enabled = online) { Text(stringResource(R.string.action_test_connection)) }
                 }

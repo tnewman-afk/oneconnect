@@ -5,7 +5,8 @@ import kotlinx.serialization.json.Json
 
 internal val wireJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
-@Serializable data class LocalDevice(val id: String = "", val name: String = "This phone", val platform: String = "android", val deviceType: String = "phone", val port: Int = 45454)
+@Serializable data class LocalDevice(val id: String = "", val name: String = "This phone", // not interface text: the engine's name replaces it on start
+    val platform: String = "android", val deviceType: String = "phone", val port: Int = 45454)
 @Serializable data class BatteryStatus(val level: Int, val charging: Boolean)
 @Serializable data class RemoteBattery(val level: Int, val charging: Boolean, val updatedAt: Long = 0)
 @Serializable data class PeerPermissions(val receiveFiles: Boolean = true, val receiveText: Boolean = true, val shareBattery: Boolean = false, val syncClipboard: Boolean = false, val shareLibrary: Boolean = false, val shareMedia: Boolean = false,
@@ -33,19 +34,20 @@ internal val wireJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 }
 
 data class QueuedFile(val id: String, val peerId: String, val peerName: String, val fileName: String, val status: String = "queued",
-    val preparedBytes: Long = 0, val totalBytes: Long? = null, val transferId: String? = null, val error: String? = null)
+    val preparedBytes: Long = 0, val totalBytes: Long? = null, val transferId: String? = null, val error: UiText? = null)
 data class SendQueueState(val files: List<QueuedFile> = emptyList(), val active: Boolean = false, val cancelling: Boolean = false) {
-    fun receipt(): String {
-        val parts = mutableListOf("${files.count { it.status == "complete" }} sent")
-        files.count { it.status == "failed" }.takeIf { it > 0 }?.let { parts += "$it failed" }
-        files.count { it.status == "interrupted" }.takeIf { it > 0 }?.let { parts += "$it interrupted" }
-        files.count { it.status == "cancelled" }.takeIf { it > 0 }?.let { parts += "$it cancelled" }
-        if (active) files.count { it.status in listOf("queued", "waiting", "waiting_device") }.takeIf { it > 0 }?.let { parts += "$it queued" }
-        return parts.joinToString(" · ")
+    /** In the desktop batch panel's words: delivered, failed, to check, stopped, remaining. */
+    fun receipt(): UiText {
+        val parts = mutableListOf(uiText(R.string.batch_delivered, files.count { it.status == "complete" }))
+        files.count { it.status == "failed" }.takeIf { it > 0 }?.let { parts += uiText(R.string.batch_failed, it) }
+        files.count { it.status == "interrupted" }.takeIf { it > 0 }?.let { parts += uiText(R.string.batch_to_check, it) }
+        files.count { it.status == "cancelled" }.takeIf { it > 0 }?.let { parts += uiText(R.string.batch_stopped_count, it) }
+        if (active) files.count { it.status in listOf("queued", "waiting", "waiting_device") }.takeIf { it > 0 }?.let { parts += uiText(R.string.batch_remaining, it) }
+        return UiText.Joined(parts)
     }
 }
-data class AppState(val snapshot: Snapshot = Snapshot(), val running: Boolean = false, val busy: Boolean = false, val error: String? = null,
-    val notice: String? = null, val sendQueue: SendQueueState = SendQueueState(),
+data class AppState(val snapshot: Snapshot = Snapshot(), val running: Boolean = false, val busy: Boolean = false, val error: UiText? = null,
+    val notice: UiText? = null, val sendQueue: SendQueueState = SendQueueState(),
     val outgoingConnection: OutgoingConnection? = null, val incomingPairing: IncomingPairing? = null)
 
 fun formatBytes(bytes: Long): String = when {
@@ -57,15 +59,17 @@ fun formatBytes(bytes: Long): String = when {
 
 fun safeFileName(value: String): String {
     var name = value.substringAfterLast('/').substringAfterLast('\\')
-        .replace(Regex("[\\p{Cntrl}<>:\"|?*]"), "_").trim().trim('.').ifBlank { "Shared file" }
+        .replace(Regex("[\\p{Cntrl}<>:\"|?*]"), "_").trim().trim('.').ifBlank { FALLBACK_FILE_NAME }
     while (name.toByteArray(Charsets.UTF_8).size > 220) name = name.dropLast(1)
     if (name.lastOrNull()?.isHighSurrogate() == true) name = name.dropLast(1)
     if (name.substringBefore('.').uppercase(java.util.Locale.ROOT).matches(Regex("CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]"))) name = "_$name"
-    return name.trimEnd('.', ' ').ifBlank { "Shared file" }
+    return name.trimEnd('.', ' ').ifBlank { FALLBACK_FILE_NAME }
 }
+/** A provider that gives no name. */
+const val FALLBACK_FILE_NAME = "Shared file" // not interface text: a file name on both devices
 
 const val MAX_NAME_CHARACTERS = 64
-const val NAME_RULE = "Use a name between 1 and 64 characters."
+val NAME_RULE = uiText(R.string.settings_name_rule, MAX_NAME_CHARACTERS)
 
 /** The engine's name rule: trimmed, 1–64 characters (code points), no control characters. */
 fun validDeviceName(value: String): String? {
@@ -75,23 +79,29 @@ fun validDeviceName(value: String): String? {
 }
 
 /** "seen 2 h ago" from a Unix time in seconds. */
-fun seenAgo(lastSeen: Long, now: Long = System.currentTimeMillis() / 1000): String? {
+fun seenAgo(lastSeen: Long, now: Long = System.currentTimeMillis() / 1000): UiText? {
     if (lastSeen <= 0) return null
     val seconds = (now - lastSeen).coerceAtLeast(0)
     return when {
-        seconds < 60 -> "seen just now"
-        seconds < 3600 -> "seen ${seconds / 60} min ago"
-        seconds < 86_400 -> "seen ${seconds / 3600} h ago"
-        else -> (seconds / 86_400).let { "seen $it ${if (it == 1L) "day" else "days"} ago" }
+        seconds < 60 -> uiText(R.string.status_seen_now)
+        seconds < 3600 -> uiText(R.string.status_seen_minutes, seconds / 60)
+        seconds < 86_400 -> uiText(R.string.status_seen_hours, seconds / 3600)
+        else -> UiText.Plural(R.plurals.status_seen_days, (seconds / 86_400).toInt())
     }
 }
 
-fun Peer.status(running: Boolean, now: Long = System.currentTimeMillis() / 1000): String {
-    if (!paired) return "Nearby"
-    if (running && online) return rttMs?.let { "Connected · ${if (via == "tailscale") "Tailscale" else "Wi‑Fi"} · $it ms" } ?: "Connected"
+fun Peer.status(running: Boolean, now: Long = System.currentTimeMillis() / 1000): UiText {
+    if (!paired) return uiText(R.string.nearby_title)
+    if (running && online) return rttMs?.let { uiText(if (via == "tailscale") R.string.status_connected_tailscale else R.string.status_connected_wifi, it) }
+        ?: uiText(R.string.status_connected)
     // A goodbye says why; otherwise all we know is when it was last seen.
-    val label = when { !running -> "Offline"; presence == "paused" -> "Paused on $name"; presence == "asleep" -> "Asleep"; else -> "Offline" }
-    return seenAgo(lastSeen, now)?.let { "$label · $it" } ?: label
+    val label = when {
+        !running -> uiText(R.string.status_offline)
+        presence == "paused" -> uiText(R.string.status_paused_on, name)
+        presence == "asleep" -> uiText(R.string.status_asleep)
+        else -> uiText(R.string.status_offline)
+    }
+    return seenAgo(lastSeen, now)?.let { uiText(R.string.status_with_seen, label, it) } ?: label
 }
 
 /** Files, text, links and clipboard with one device, in one timeline. */
@@ -142,13 +152,13 @@ fun Transfer.isFinished(): Boolean = status.lowercase() in setOf("completed", "c
 
 fun requireManualAddress(value: String): String {
     val input = value.trim()
-    require(input.isNotBlank() && !input.any { it.isWhitespace() } && !input.contains('/')) { "Enter an IP address and port, for example 192.168.1.5:45454." }
+    ensure(input.isNotBlank() && !input.any { it.isWhitespace() } && !input.contains('/'), R.string.phone_address_format)
     val port = input.substringAfterLast(':', "").toIntOrNull()
-    require(port != null && port in 1..65535) { "Include a port between 1 and 65535." }
-    require(input.substringBeforeLast(':').isNotBlank()) { "Enter an IP address before the port." }
+    ensure(port != null && port in 1..65535, R.string.phone_address_port)
+    ensure(input.substringBeforeLast(':').isNotBlank(), R.string.phone_address_host)
     val host = input.substringBeforeLast(':')
     val ipv4 = host.split('.').let { parts -> parts.size == 4 && parts.all { part -> part.isNotEmpty() && part.all(Char::isDigit) && part.toIntOrNull() in 0..255 } }
     val ipv6 = host.startsWith('[') && host.endsWith(']') && host.substring(1, host.length - 1).let { ':' in it && it.matches(Regex("[0-9a-fA-F:.]+")) }
-    require(ipv4 || ipv6) { "Use a numeric IP address. Put IPv6 addresses in brackets." }
+    ensure(ipv4 || ipv6, R.string.phone_address_numeric)
     return input
 }

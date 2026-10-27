@@ -126,7 +126,7 @@ class InterfaceTest {
         val other = Transfer("unrelated", "peer", "Other transfer.bin", direction = "send", status = "sending", totalBytes = 100)
         val queue = SendQueueState(listOf(
             QueuedFile("first", "peer", "Laptop", "Sent photo.jpg", status = "complete"),
-            QueuedFile("second", "peer", "Laptop", "Unavailable.pdf", status = "failed", error = "This provider is unavailable."),
+            QueuedFile("second", "peer", "Laptop", "Unavailable.pdf", status = "failed", error = UiText.Raw("This provider is unavailable.")),
             QueuedFile("third", "peer", "Laptop", "Selected file 3"),
         ), active = true)
         val state = AppState(snapshot = Snapshot(peers = listOf(peer), transfers = listOf(other)), running = true, sendQueue = queue)
@@ -134,7 +134,7 @@ class InterfaceTest {
         val actions = mutableListOf<Pair<String, Map<String, String>>>()
         compose.setContent { OneConnectTheme { ScreenFixture(state, onCancelQueue = { cancelledQueue++ }) { action, fields -> actions += action to fields.toMap() } } }
         compose.onNodeWithContentDescription("Open Laptop").performClick()
-        compose.onNodeWithText("1 sent · 1 failed · 1 queued").assertExists()
+        compose.onNodeWithText("1 delivered · 1 failed · 1 remaining").assertExists()
         compose.onNodeWithText("Stop sending").performScrollTo().performClick()
         assertEquals(1, cancelledQueue)
         assertEquals(emptyList<Pair<String, Map<String, String>>>(), actions)

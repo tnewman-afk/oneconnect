@@ -36,7 +36,7 @@ internal fun localEndpoints(port: Int): List<String> = runCatching {
  */
 @Composable internal fun ShowCodeDialog(state: AppState, onDismiss: () -> Unit, onRequest: (String) -> Unit) {
     var code by remember { mutableStateOf<PairingCode?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<UiText?>(null) }
     val port = state.snapshot.localDevice.port
     val requests = remember { state.snapshot.pairingRequests.map { it.id }.toSet() }
     LaunchedEffect(state.snapshot.pairingRequests) {
@@ -46,7 +46,7 @@ internal fun localEndpoints(port: Int): List<String> = runCatching {
         while (true) {
             val endpoints = withContext(Dispatchers.IO) { localEndpoints(port) }
             val next = runCatching { ConnectionRepository.createInvitation(endpoints) }
-            next.onSuccess { code = it; error = null }.onFailure { error = it.message }
+            next.onSuccess { code = it; error = null }.onFailure { error = it.toUiText(R.string.pairing_code_failed) }
             delay(((next.getOrNull()?.expiresInSeconds ?: 15) - 10).coerceAtLeast(5) * 1000)
             next.getOrNull()?.let { ConnectionRepository.revokeInvitation(it.id) }
         }
@@ -59,7 +59,7 @@ internal fun localEndpoints(port: Int): List<String> = runCatching {
                 Text(stringResource(R.string.phone_show_code_help), style = MaterialTheme.typography.bodyMedium)
                 val current = code
                 if (current == null) {
-                    if (error != null) Text(error!!, color = MaterialTheme.colorScheme.error) else CircularProgressIndicator()
+                    if (error != null) Text(error!!.text(), color = MaterialTheme.colorScheme.error) else CircularProgressIndicator()
                 } else {
                     val dark = Tokens.Light.qrDark
                     Canvas(Modifier.size(240.dp).background(Tokens.Light.qrLight).padding(12.dp).semantics { contentDescription = label }) {

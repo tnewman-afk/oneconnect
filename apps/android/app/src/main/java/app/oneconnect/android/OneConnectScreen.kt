@@ -99,8 +99,9 @@ import kotlinx.coroutines.withContext
         if (latest > (viewed[id] ?: 0)) { viewed = viewed + (id to latest); viewedPrefs.edit().putLong(id, latest).apply() }
     }
     LaunchedEffect(state.running) { if (!state.running) { scanCode = false; addDevice = false } }
-    LaunchedEffect(state.error, state.notice) {
-        (state.error ?: state.notice)?.let { snackbar.showSnackbar(it); onClearMessage() }
+    val message = (state.error ?: state.notice)?.text()
+    LaunchedEffect(message) {
+        message?.let { snackbar.showSnackbar(it); onClearMessage() }
     }
     val activity = remember(onCommand, onCopy, onOpenReceived, onReceivedFile, onOpenLink) {
         object : ActivityActions {
@@ -191,7 +192,7 @@ import kotlinx.coroutines.withContext
                 confirmButton = { TextButton(onClick = onDismissConnectionFlow) { Text(stringResource(R.string.phone_close)) } })
             ConnectionPhase.ENDED -> AlertDialog(onDismissRequest = onDismissConnectionFlow,
                 title = { Text(stringResource(R.string.phone_could_not_connect)) },
-                text = { Text(outgoing.failure ?: stringResource(R.string.pairing_ended_help, outgoing.peerName ?: stringResource(R.string.pairing_it))) },
+                text = { Text(outgoing.failure?.text() ?: stringResource(R.string.pairing_ended_help, outgoing.peerName ?: stringResource(R.string.pairing_it))) },
                 confirmButton = { Button(enabled = state.running && !state.busy, onClick = {
                     if (outgoing.fromScan) { onDismissConnectionFlow(); scanCode = true }
                     else onCommand("connect", listOf("address" to outgoing.address))

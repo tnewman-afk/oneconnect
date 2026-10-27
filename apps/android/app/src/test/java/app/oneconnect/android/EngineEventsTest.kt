@@ -34,7 +34,7 @@ class EngineEventsTest {
             {"type":"somethingNewer","value":1}
         ]"""))
         assertEquals(listOf("Thomas's ThinkPad"), next.peers.map { it.name })
-        assertEquals("Connected · Wi‑Fi · 4 ms", next.peers.single().status(running = true))
+        assertEquals(uiText(R.string.status_connected_wifi, 4), next.peers.single().status(running = true))
         assertEquals(listOf("m"), next.received.map { it.id })
         assertEquals("delivered", next.messages.last().delivery)
         assertEquals("library", next.grantRequests.single().feature)
@@ -55,7 +55,7 @@ class EngineEventsTest {
 
     @Test fun aGoodbyeExplainsWhyADeviceIsOffline() {
         val paused = Peer("pc", "Laptop", paired = true, presence = "paused", lastSeen = 0)
-        assertEquals("Paused on Laptop", paused.status(running = true))
-        assertEquals("Asleep", paused.copy(presence = "asleep").status(running = true))
+        assertEquals(uiText(R.string.status_paused_on, "Laptop"), paused.status(running = true))
+        assertEquals(uiText(R.string.status_asleep), paused.copy(presence = "asleep").status(running = true))
     }
 }
