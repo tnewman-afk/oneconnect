@@ -56,6 +56,10 @@ class ConnectionService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             STOP_QUEUE -> { ConnectionRepository.cancelFileQueue(); return START_NOT_STICKY }
+            RING_DEVICE -> {
+                intent.getStringExtra("peerId")?.let { peer -> scope.launch { ConnectionRepository.requestAction(peer, "ring", true) } }
+                return START_NOT_STICKY
+            }
             STOP_RING -> {
                 intent.getStringExtra("peerId")?.let { peer -> scope.launch { ConnectionRepository.stopAction(peer, "ring") } }
                 return START_NOT_STICKY
@@ -155,6 +159,7 @@ class ConnectionService : Service() {
                         }
                         withContext(Dispatchers.Main.immediate) {
                             ClipboardSync.receive(applicationContext, snapshot)
+                            DeviceWidget.update(applicationContext, ConnectionRepository.state.value)
                             activityNotifications?.update(ConnectionRepository.state.value, notification())?.let { updated ->
                                 getSystemService(NotificationManager::class.java).notify(1, updated)
                             }
@@ -275,6 +280,7 @@ class ConnectionService : Service() {
         statusObserver = null
         phoneShare?.close()
         phoneShare = null
+        DeviceWidget.update(applicationContext, AppState(snapshot = ConnectionRepository.state.value.snapshot))
         multicast?.let { if (it.isHeld) it.release() }
         scope.cancel()
         // Android may destroy a foreground service; release native sockets and runtime too.
@@ -285,6 +291,7 @@ class ConnectionService : Service() {
     companion object {
         const val STOP_QUEUE = "app.oneconnect.android.STOP_QUEUE"
         const val STOP_RING = "app.oneconnect.android.STOP_RING"
+        const val RING_DEVICE = "app.oneconnect.android.RING_DEVICE"
         const val CANCEL_TRANSFER = "app.oneconnect.android.CANCEL_TRANSFER"
         const val MEDIA_ACTION = "app.oneconnect.android.MEDIA_ACTION"
         const val STOP = "app.oneconnect.android.STOP"

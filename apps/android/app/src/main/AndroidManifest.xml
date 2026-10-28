@@ -73,6 +73,15 @@
             <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
         </service>
         <service android:name=".ConnectionService" android:exported="false" android:foregroundServiceType="connectedDevice" />
+        <receiver
+            android:name=".DeviceWidget"
+            android:exported="false"
+            android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/device_widget" />
+        </receiver>
         <service
             android:name=".PhoneListener"
             android:exported="true"

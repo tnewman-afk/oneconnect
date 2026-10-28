@@ -609,6 +609,22 @@ fn build_menu(app: &AppHandle, snapshot: Option<&Snapshot>) -> tauri::Result<Men
                 )?,
                 &MenuItem::with_id(
                     app,
+                    format!("ring:{}", peer.id),
+                    text("action.ring", &[]),
+                    // Only a device that can ring and allows this PC to ring it.
+                    online
+                        && peer
+                            .capabilities
+                            .as_ref()
+                            .is_some_and(|c| c.contains_key("ring"))
+                        && peer
+                            .grants_from_peer
+                            .as_ref()
+                            .is_some_and(|g| g.iter().any(|f| f == "ring")),
+                    None::<&str>,
+                )?,
+                &MenuItem::with_id(
+                    app,
                     format!("open:{}", peer.id),
                     text("action.open", &[]),
                     true,
@@ -685,6 +701,14 @@ fn menu_action(app: &AppHandle, id: &str) {
             let (app, peer) = (app.clone(), peer.to_owned());
             std::thread::spawn(move || {
                 let _ = crate::send_clipboard_now(&app, &peer);
+            });
+        }
+        Some(("ring", peer)) => {
+            let request =
+                json!({"action":"request_action","peerId":peer,"kind":"ring","active":true});
+            let app = app.clone();
+            std::thread::spawn(move || {
+                let _ = app.state::<crate::ServiceState>().pool.request(request);
             });
         }
         Some(("open", peer)) => {
@@ -943,7 +967,7 @@ mod tests {
         let rang = notifications(&before, &[ring]);
         assert_eq!(rang[0].title, "Pixel 9 is ringing this device");
         let note: EngineEvent = serde_json::from_value(json!({"type":"channel","state":{"id":"p/notifications/n1","peerId":"p","channel":"notifications","key":"n1","body":{"title":"Sam","appName":"Chat","text":"Lunch?"},"updatedAt":1}})).unwrap();
-        let shown = notifications(&before, &[note.clone()]);
+        let shown = notifications(&before, std::slice::from_ref(&note));
         assert_eq!(shown[0].title, "Sam");
         assert_eq!(
             shown[0].body.as_deref(),
