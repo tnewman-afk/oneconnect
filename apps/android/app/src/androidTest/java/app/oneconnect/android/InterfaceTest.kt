@@ -94,6 +94,28 @@ class InterfaceTest {
         assertEquals("openOnDevice" to mapOf("peerId" to "pc", "url" to "https://example.com/recipe"), actions.single())
     }
 
+    @Test fun offersAPcsTouchpadPresenterAndQuickActionsOnlyWhenAllowed() {
+        val commands = kotlinx.serialization.json.Json.parseToJsonElement("""{"items":[{"id":"sleep","confirm":true},{"id":"custom:0","name":"Backup","confirm":true}]}""")
+        val pc = Peer("pc", "Work PC", platform = "windows", deviceType = "desktop", paired = true, online = true,
+            capabilities = mapOf("input" to 1, "input.share" to 1, "commands" to 1, "commands.share" to 1), grantsFromPeer = listOf("files", "text", "input", "commands"))
+        val state = mutableStateOf(AppState(snapshot = Snapshot(peers = listOf(pc), channels = listOf(ChannelState("pc/commands/list", "pc", "commands", "list", commands))), running = true))
+        compose.setContent { OneConnectTheme { ScreenFixture(state.value) { _, _ -> } } }
+        compose.onNodeWithText("Work PC").performClick()
+        // Sleep asks first.
+        compose.onNode(hasText("Sleep") and hasClickAction()).performScrollTo().performClick()
+        compose.onNodeWithText("Sleep on Work PC?").assertIsDisplayed()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNode(hasText("Backup") and hasClickAction()).assertExists()
+        compose.onNode(hasText("Touchpad") and hasClickAction()).performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Touchpad for Work PC").assertIsDisplayed()
+        compose.onNodeWithText("Right click").assertIsDisplayed()
+        // A PC that stops allowing input and quick actions no longer offers them.
+        compose.runOnIdle { state.value = state.value.copy(snapshot = state.value.snapshot.copy(peers = listOf(pc.copy(grantsFromPeer = listOf("files", "text"))))) }
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Presenter").assertDoesNotExist()
+        compose.onNodeWithText("Backup").assertDoesNotExist()
+    }
+
     @Test fun ringsLocksAndStopsARing() {
         val pc = Peer("pc", "Work PC", platform = "windows", deviceType = "desktop", paired = true, online = true,
             capabilities = mapOf("ring" to 1, "lock" to 1, "awake" to 1), grantsFromPeer = listOf("files", "text", "ring", "lock"))

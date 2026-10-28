@@ -32,34 +32,34 @@ Reference: [31 plugin directories at `98afc345`](https://github.com/KDE/kdeconne
 | Upstream plugin | OneConnect status | Provider / acceptance requirement |
 | --- | --- | --- |
 | battery | Implemented | Windows/Linux native readings, per-peer opt-in, charging badges and stale-state expiry; physical hardware validation remains. |
-| clipboard | Partial | Explicit text read/send/copy; automatic Windows/X11/Wayland providers and consent remain. |
-| connectivity-report | Planned | Phone signal/network provider; stale/denied status test. |
+| clipboard | Partial | Explicit send/copy, automatic shared clipboard for text and **images** (PNG over the file path, announced on the clipboard channel, echo-safe, sensitive clips skipped) and **Clipboard history** in Activity. |
+| connectivity-report | Done | **Phone status** from a phone that allows it: signal, network, free storage and ringer under the device name. |
 | contacts | Planned | Scoped Android contact access; search/share and denied permission. |
 | digitizer | Planned | Pressure/input provider, Linux backend and supported Windows input path. |
 | findmyphone | Done | **Ring** both ways: a grant on the device that rings (on by default for your own device), alarm on Windows (`PlaySound`) and Linux (`paplay`/`canberra-gtk-play`), stop from either side or the notification, 30 s limit. |
 | findthisdevice | Planned | Receive ring requests and stop them locally. |
 | lockdevice | Done | **Lock** phone → PC behind a "Lock this PC" grant (off by default); Windows `LockWorkStation`, Linux `loginctl lock-session` or `xdg-screensaver lock`; refusals reported to the asking device. Lock state display remains. |
 | mmtelephony | Planned | Linux ModemManager adapter and call events. |
-| mousepad | Planned | Consent-gated pointer/keyboard receiving; Windows input boundaries/Wayland portals. |
-| mpriscontrol | Partial | Windows media-session provider and Linux playerctl/MPRIS with per-peer consent; broader player coverage remains. |
-| mprisremote | Partial | Android player UI, metadata, seek and media notifications; phone-to-PC playback reporting remains. |
-| notifications | Planned | Notification receiver, identity-safe actions/replies, sensitive content tests. |
-| pausemusic | Planned | Call-state policy plus native media pause/resume with user control. |
+| mousepad | Done | Touchpad and keyboard input from a phone behind "Use the touchpad and keyboard" (off by default): Windows `SendInput`, Linux `xdotool`; a fixed key list, text without control characters. |
+| mpriscontrol | Done | Windows media sessions and Linux playerctl/MPRIS with per-peer consent; **volume and mute** (Windows endpoint volume, Linux `wpctl`) under the same grant. |
+| mprisremote | Done | Controls a phone's player and volume when the phone allows it. |
+| notifications | Done | Phone notifications in a Notifications tab and as native notifications: inline reply, the notification's own actions, Dismiss, "Don't share" an app. |
+| pausemusic | Done | "Pause media during its calls" per phone (needs media control): pauses on ringing or a call, resumes after. |
 | ping | Partial | Engine heartbeat exists; consumer Ping action/notification absent. |
-| presenter | Planned | Scoped presentation commands, stop/revocation and native input tests. |
-| remotecommands | Planned | Send only locally configured command identifiers after separate grant. |
+| presenter | Done | Next/back, start, end and black screen as keys under the touchpad grant. |
+| remotecommands | Done | Sends only a configured action id; results reported to the asking device. |
 | remotecontrol | Planned | Pointer sender with session controls and latency measurement. |
 | remotekeyboard | Planned | Keyboard sender; layouts, Unicode and modifier-release checks. |
-| remotesystemvolume | Planned | Peer volume UI and validated range/device selection. |
-| runcommand | Planned | Opt-in configured desktop commands; never arbitrary peer shell text. |
+| remotesystemvolume | Done | Volume slider and mute for a device that allows media control. |
+| runcommand | Done | **Quick actions** behind "Run quick actions" (off by default): Lock, Sleep, Shut down, Mute and the person's own commands from Settings, run by id only; never peer text. |
 | screensaver-inhibit | Done | **Keep awake** behind a grant (off by default); Windows execution state on a held thread, Linux `systemd-inhibit`; released on Let it sleep, grant revocation or disconnect. Automations (while presenting or playing) remain. |
 | sendnotifications | Planned | Native notification capture with app filters and consent. |
-| sftp | Planned | Approved remote file roots/browsing; traversal/link/symlink/rename tests. |
+| sftp | Done | **Shared folders** chosen in Settings, browsed and downloaded under "Browse your shared files": relative paths only, no `..`, links can't leave the folder. |
 | share | Partial | Files/text/links and up to 32 selected files in a process-owned queue; folders, persistent queues and shell/browser integration remain. |
 | shareinputdevices | Planned | Cross-edge pointer sharing; compositor/OS capability and focus safety. |
 | shareinputdevicesremote | Planned | Receiver counterpart with grant/session/revocation. |
 | sms | Planned | Android provider/store policy review; conversation/send/denial tests. |
-| systemvolume | Planned | Native volume receiving and live changes. |
+| systemvolume | Done | This PC's volume shared with and changed by allowed devices. |
 | telephony | Planned | Android call events and platform restrictions. |
 | virtualmonitor | Planned | Native display/RDP adapter; session consent, teardown and host compatibility. |
 
@@ -70,28 +70,28 @@ Reference: [24 implementations at `7bd17a75`](https://github.com/KDE/kdeconnect-
 | Upstream plugin | OneConnect status | Android provider / acceptance requirement |
 | --- | --- | --- |
 | battery | Implemented | Protected system battery broadcasts, owner-gated provider lifecycle and default-off disclosure; physical/OEM validation remains. |
-| clipboard | Partial | Explicit foreground clipboard and copy; background limitations respected. |
-| connectivityreport | Planned | Telephony/network status with permission/redaction handling. |
+| clipboard | Partial | Explicit send and copy; shared clipboard for text and images while the app is focused (Android's background limit); received images go on the clipboard. |
+| connectivityreport | Done | Signal, network type, free storage and ringer shared with devices allowed "See your phone status". |
 | contacts | Planned | Contacts permission, opt-in scope and denied access. |
 | digitizer | Planned | Drawing surface pressure data and peer capability. |
 | findmyphone | Done | The phone rings on the alarm stream (heard in silent mode), with a Stop notification and in-app dialog, and stops after 30 s. Ring a PC or phone from the device screen. |
 | findremotedevice | Planned | Send ring and show remote availability. |
 | inputdevicesreceiver | Planned | Explicit enabled input receiver and session boundary. |
-| mousepad | Planned | Touchpad/keyboard sender to granted desktop. |
+| mousepad | Done | Touchpad (drag, tap, two-finger scroll, hold or two-finger tap for right-click), typing and keys for a PC that allows it. |
 | mousereceiver | Planned | Optional Accessibility integration; user enablement and store review. |
-| mpris | Planned | Remote media controller and current player data. |
-| mprisreceiver | Planned | Android media-session receiver and permission-correct control. |
-| notifications | Planned | Notification listener consent, app filters, redacted/private notifications. |
+| mpris | Done | Controls a PC's player, its volume and mute. |
+| mprisreceiver | Done | With notification access, shares the active media session and carries out play, pause, next, previous and seek from allowed devices. |
+| notifications | Done | With notification access, shares clearable notifications with devices allowed "See your notifications"; carries out reply, actions and dismiss; muted apps are never shared. |
 | ping | Partial | Transport keepalive only; consumer Ping absent. |
-| presenter | Planned | Presentation control with visible active destination. |
+| presenter | Done | Big Next and Back, volume keys, start, end and black screen. |
 | receivenotifications | Planned | Notification permission, remote content and safe reply routing. |
 | remotekeyboard | Planned | Keyboard sending and layouts/modifiers. |
 | remotekeyboardime | Planned | Optional input method enabled by user; clear active sender and teardown. |
-| runcommand | Planned | Send approved desktop shortcut identifiers only. |
-| sftp | Planned | User-granted roots/content provider streams without broad storage grants. |
+| runcommand | Done | A PC's quick actions on the device screen, asking first for sleep, shut down and the person's own actions. |
+| sftp | Partial | Browses and downloads from a PC's shared folders; sharing phone folders remains (the phone shares files through the library). |
 | share | Partial | SAF/share text/link/files/photos, up to 32 selected files and sequential preparation; folders and restart resume remain. |
 | sms | Planned | Runtime permission and Google Play exception review; fallback behavior. |
-| systemvolume | Planned | Android stream volume and safe range/ringer restrictions. |
+| systemvolume | Done | Media volume and mute shared with and changed by devices allowed to control media. |
 | telephony | Planned | Call events under platform permissions and policy. |
 
 ## Additions and release gates

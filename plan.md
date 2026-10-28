@@ -1288,7 +1288,20 @@ Ring, Lock, Media both ways with Volume, Pause media during calls, Notifications
 | Ring | Done, both ways. Default on for "My device". Desktop: Ring / Stop ringing quick action, app-wide banner and native notification with Stop; the daemon plays the system alarm and stops at 30 s. Android: alarm-stream ring through silent mode, Stop in the notification and an in-app dialog, 30 s limit. Verified on two real Windows daemons (ring, auto-stop, both sides clear) and the Android emulator suite. |
 | Lock | Done, phone → PC, default off. Verified by engine tests and the daemon build on Windows and Linux; not locked live (it would lock the test session). |
 | Keep awake | Done, phone → PC, default off. Verified on Windows: display-required is set while kept awake and cleared on Let it sleep and when the asking device disconnects. |
-| Remaining | Media both ways with Volume, Pause media during calls, Notifications, Quick actions, Touchpad and Keyboard, Presenter, Shared folders, Photos and Recent photos, Instant screenshots, Signal and phone status, Clipboard images and history, Proximity lock, Open on device, Widgets. |
+| Proximity lock | Done, per device and local only ("Lock this PC automatically"): the PC locks when the phone disconnects, unless the phone paused connections. |
+| Open on device | Done, behind "Open links you send" on the receiving device: web links only (http/https, no control characters), opened in the default browser. |
+| Phone status | Done: signal, network, free storage and ringer, shared by a phone that allows "See your phone status" (on for your own devices) and shown under its name. |
+| Channels (engine) | Done: `crates/core/src/channel.rs` carries features whose payloads only platforms understand. A channel is used only with a device that lists it, each belongs to one grant, shared state goes only to allowed devices and is dropped when the grant or device goes, and requests reach the platform saying whether this device allowed the sender. |
+| Media both ways, Volume | Done: phone media is shared through notification access and controlled from the PC; volume and mute both ways under "Control your media and volume". Verified live between two daemons on Windows (read and set). |
+| Pause media during calls | Done, per phone on the PC, needing media control: pauses on ringing or a call (Android audio mode, no phone permission) and resumes after. |
+| Notifications | Done, phone → PC: Notifications tab and native notifications, inline reply, actions, Dismiss, per-app "Don't share". PC → phone notifications remain (Windows offers no unpackaged listener). |
+| Quick actions | Done: Lock, Sleep, Shut down, Mute and the person's own commands (Settings), run by id only behind "Run quick actions". |
+| Touchpad, Keyboard, Presenter | Done, phone → PC behind "Use the touchpad and keyboard": Windows `SendInput`, Linux `xdotool`. |
+| Shared folders, Browse files | Done, PC → phone: folders chosen in Settings, browsed and downloaded with paths kept inside them. Verified live (roots and a download). |
+| Photos, Recent photos, Instant screenshots | Done, phone → PC: newest photo thumbnails for devices allowed "See your recent photos", copied with a click; new screenshots sent to devices set to receive them. |
+| Clipboard images and history | Done: images over the shared clipboard both ways (PNG file, announced first); Clipboard history in Activity on the PC. |
+| Widgets | Done: Android home-screen device widget (status, battery, Send clipboard, Ring); Ring in the desktop tray's device menu. |
+| Checks | Windows and Linux: fmt, clippy `-D warnings`, all workspace and desktop host tests; desktop 152 tests and build; Android unit tests, lint and 25 emulator UI tests (API 36). Not yet on physical devices: notification access, media sessions, photo access, call pausing and input need the `docs/VALIDATION.md` device pass. |
 
 ### Phase 4 — Advanced parity (XL)
 

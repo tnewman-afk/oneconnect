@@ -139,7 +139,7 @@ private data class QuickAction(val icon: ImageVector, val label: String, val ena
         peer.visibleBattery()?.let { battery -> item { BatteryBadge(battery, motion) } }
         if (peer.paired) item {
             // Rows of three at thumb height; unavailable actions stay visible and say why.
-            LazyVerticalGrid(GridCells.Fixed(3), Modifier.heightIn(max = 260.dp), userScrollEnabled = false,
+            LazyVerticalGrid(GridCells.Fixed(3), Modifier.heightIn(max = (((actions.size + 2) / 3) * 92).dp), userScrollEnabled = false,
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(actions, key = { it.label }) { action ->
                     Surface(onClick = action.onClick, enabled = action.enabled, shape = RoundedCornerShape(Tokens.Radius.card), color = MaterialTheme.colorScheme.surface,

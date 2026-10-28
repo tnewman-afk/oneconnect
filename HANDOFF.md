@@ -31,11 +31,14 @@ For the next agent picking up this work. Read this first, then `plan.md` → "Ph
 - People: the usability round (6–8 participants, SUS ≥ 80), observed step counts and timings, and manual TalkBack, NVDA, Narrator and Orca passes. None of this can be automated.
 - The API 37 emulator image crash-loops on this machine (surfaceflinger aborts in every GPU mode), so the Android 17 local-network prompt, Tailscale ranges under it and the Pause tile still need an Android 17 device or a working image. Windows toast clicks and Linux notification buttons were built and tested in code, not clicked by hand; a desktop GNOME/KDE session is still needed for them and the no-tray notice.
 
-## Phase 3 (started)
+## Phase 3
 
-See `plan.md` → "Phase 3 progress". Done: Ring (both ways), Lock and Keep awake (phone → PC), built on one engine path in `crates/core/src/actions.rs`; the PC side is `crates/daemon/src/actions.rs`, the phone side `Ringer.kt`. New features that another device triggers should reuse it: add the kind to `ACTIONS`, a permission field, a capability in the daemon or Android `extra_features`, and a provider. Send nothing new to a peer unless its capabilities list it.
+See `plan.md` → "Phase 3 progress"; every Phase 3 feature is built. Two engine paths carry them:
 
-Live Windows check without the UI: `scratchpad`-style driver that starts two release daemons with their own `--storage-dir` and ports and talks to their pipes with `scripts/lib/fixture-ipc.mjs` (pipe name: `oneconnect-` + first 24 hex of SHA-256 of the lower-cased storage path). Computer control was not available in this session, so toast clicks and the desktop UI were not clicked live.
+- **Actions** (`crates/core/src/actions.rs`): things one device asks another to do (Ring, Lock, Keep awake, Open on device). PC side `crates/daemon/src/actions.rs`, phone side `Ringer.kt`.
+- **Channels** (`crates/core/src/channel.rs`): features whose payloads only the platforms understand (volume, calls, notifications, input, quick actions, folders, photos, clipboard images). PC side `crates/daemon/src/channels.rs` (+ `clipboard.rs` for images), phone side `PhoneListener.kt` (notifications, media), `PhoneShare.kt` (volume, calls, photos, requests), `PcControls.kt` and `RemoteInput.kt` (the phone's screens for a PC). A new channel needs: an entry in `CHANNELS` with its grant, the name in the daemon and Android `extra_features`, and `<grant>.share` on the device that owns the thing so the other side offers it. Anything that acts on a device must check `granted` and `channel_allowed` again.
+
+Left for a device pass (see `docs/VALIDATION.md`): notification access, media sessions, photo permission, call pausing, `SendInput`/`xdotool` input and the widget on real hardware. PC → phone notifications and phone-side shared folders are not built.
 
 ## How to work in this repo (learned the hard way)
 

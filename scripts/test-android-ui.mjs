@@ -42,7 +42,7 @@ try {
   await writeFile(path.join(artifacts, 'instrumentation.txt'), instrumentation);
   // am instrument can exit zero when JUnit reports failures; assert the runner's result too.
   assert.doesNotMatch(instrumentation, /FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_RESULT: shortMsg=|Process crashed/i);
-  assert.match(instrumentation, /\bOK \(24 tests\)/, 'All 24 selected UI, gate, identity, provider and actual-screen tests must pass.');
+  assert.match(instrumentation, /\bOK \(25 tests\)/, 'All 25 selected UI, gate, identity, provider and actual-screen tests must pass.');
   const captured = [];
   for (const name of ['android-main-dark.png', 'android-main-light.png']) {
     const output = await exec(adb, [...adbArgs, 'exec-out', 'run-as', 'app.oneconnect.android', 'cat', `files/test-screens/${name}`],
@@ -56,8 +56,8 @@ try {
     captured.push({ name, width, height, bytes: png.length, sha256: createHash('sha256').update(png).digest('hex') });
   }
   assert.notEqual(captured[0].sha256, captured[1].sha256, 'Dark and light screenshots must show different rendered output.');
-  await writeFile(path.join(artifacts, 'result.json'), `${JSON.stringify({ passed: true, tests: 24, screenshots: captured, at: new Date().toISOString() }, null, 2)}\n`);
-  console.log('PASS: 24 Android UI, gate, Keystore, provider and actual-app screenshot tests; dark/light PNGs saved.');
+  await writeFile(path.join(artifacts, 'result.json'), `${JSON.stringify({ passed: true, tests: 25, screenshots: captured, at: new Date().toISOString() }, null, 2)}\n`);
+  console.log('PASS: 25 Android UI, gate, Keystore, provider and actual-app screenshot tests; dark/light PNGs saved.');
 } catch (error) {
   if (!instrumentation && typeof error.stdout === 'string') instrumentation = `${error.stdout}\n${error.stderr || ''}`;
   await writeFile(path.join(artifacts, 'failure.txt'), `${error.message}\n${instrumentation}`);
