@@ -4,7 +4,7 @@
 //! snapshot it last delivered and the current one into small, typed upserts.
 //! Lists are keyed by identifier, so a consumer that applies a batch in order
 //! converges on exactly the engine's snapshot.
-use crate::{BatteryStatus, FileOffer, GrantRequest};
+use crate::{BatteryStatus, DeviceAction, FileOffer, GrantRequest};
 use crate::{
     InvitationMatch, LocalDevice, Message, PairingRequest, Peer, RemoteLibrary, RemoteMedia,
     SharedItem, Snapshot, Transfer,
@@ -87,6 +87,12 @@ pub enum EngineEvent {
         offer: FileOffer,
     },
     FileOfferRemoved {
+        id: String,
+    },
+    Action {
+        action: DeviceAction,
+    },
+    ActionRemoved {
         id: String,
     },
 }
@@ -205,6 +211,14 @@ pub fn diff(before: &Snapshot, after: &Snapshot) -> Vec<EngineEvent> {
         &mut events,
     );
     keyed(
+        &before.actions,
+        &after.actions,
+        |a| &a.id,
+        |action| EngineEvent::Action { action },
+        |id| EngineEvent::ActionRemoved { id },
+        &mut events,
+    );
+    keyed(
         &before.libraries,
         &after.libraries,
         |l| &l.peer_id,
@@ -273,6 +287,8 @@ pub fn apply(snapshot: &mut Snapshot, events: &[EngineEvent]) {
             EngineEvent::HistoryRetention { days } => snapshot.history_retention_days = days,
             EngineEvent::FileOffer { offer } => upsert(&mut snapshot.file_offers, offer, |o| &o.id),
             EngineEvent::FileOfferRemoved { id } => snapshot.file_offers.retain(|o| o.id != id),
+            EngineEvent::Action { action } => upsert(&mut snapshot.actions, action, |a| &a.id),
+            EngineEvent::ActionRemoved { id } => snapshot.actions.retain(|a| a.id != id),
         }
     }
 }

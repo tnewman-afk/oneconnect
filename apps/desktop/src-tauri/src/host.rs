@@ -489,6 +489,22 @@ pub fn notifications(before: &Snapshot, list: &[EngineEvent]) -> Vec<Note> {
                     ],
                 });
             }
+            EngineEvent::Action { action }
+                if action.incoming
+                    && action.kind == "ring"
+                    && !before.actions.iter().any(|a| a.id == action.id) =>
+            {
+                let device = peer_name(before, &action.peer_id);
+                notes.push(Note {
+                    title: text("notify.ringing", &[("device", &device)]),
+                    body: Some(text("notify.ringingBody", &[("device", &device)])),
+                    target: format!("device/{}", action.peer_id),
+                    buttons: vec![(
+                        text("notify.stop", &[]),
+                        format!("stopring:{}", action.peer_id),
+                    )],
+                });
+            }
             EngineEvent::PairingRequest { request }
                 if !before.pairing_requests.iter().any(|r| r.id == request.id) =>
             {
@@ -894,6 +910,13 @@ mod tests {
         assert_eq!(
             notes[1].body.as_deref(),
             Some("It scanned your code. Open OneConnect to add it.")
+        );
+        let ring: EngineEvent = serde_json::from_value(json!({"type":"action","action":{"id":"in:p:ring","peerId":"p","kind":"ring","incoming":true,"since":1}})).unwrap();
+        let rang = notifications(&before, &[ring]);
+        assert_eq!(rang[0].title, "Pixel 9 is ringing this device");
+        assert_eq!(
+            rang[0].buttons,
+            [("Stop".to_owned(), "stopring:p".to_owned())]
         );
         // Every target is one the deep-link parser accepts.
         assert!(notes.iter().all(|note| navigation_target(&format!(

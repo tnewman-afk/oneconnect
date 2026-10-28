@@ -44,6 +44,14 @@
     <string name="action_show" formatted="false">Show</string>
     <string name="action_show_in_folder" formatted="false">Show in folder</string>
     <string name="action_test_connection" formatted="false">Test connection</string>
+    <string name="action_ring" formatted="false">Ring</string>
+    <string name="action_stop_ringing" formatted="false">Stop ringing</string>
+    <string name="action_lock" formatted="false">Lock</string>
+    <string name="action_keep_awake" formatted="false">Keep awake</string>
+    <string name="action_let_sleep" formatted="false">Let it sleep</string>
+    <string name="action_stop" formatted="false">Stop</string>
+    <string name="banner_ringing">%1$s is ringing this PC</string>
+    <string name="banner_awake">%1$s is keeping this PC awake</string>
     <string name="action_try_again" formatted="false">Try again</string>
     <string name="action_pause" formatted="false">Pause</string>
     <string name="action_resume" formatted="false">Resume</string>
@@ -70,11 +78,17 @@
     </plurals>
     <string name="device_settings_named">%1$s settings</string>
     <string name="device_quick_actions" formatted="false">Quick actions</string>
+    <string name="device_remote_actions">Do something on %1$s</string>
     <string name="device_sections">%1$s sections</string>
     <string name="device_activity_with">Activity with %1$s</string>
     <string name="device_offline_reason">%1$s is offline</string>
     <string name="device_no_files_shared">Browse files: %1$s hasn’t shared any files with you.</string>
     <string name="device_no_media_shared">Media: %1$s doesn’t let you control its media.</string>
+    <string name="device_not_allowed">%1$s: %2$s hasn’t allowed this.</string>
+    <string name="device_ringing">Ringing %1$s…</string>
+    <string name="device_keeping_awake">Keeping %1$s awake</string>
+    <string name="device_action_refused">%1$s didn’t do that: %2$s</string>
+    <string name="device_lock_sent">Asked %1$s to lock</string>
     <string name="device_type_phone" formatted="false">phone</string>
     <string name="device_type_tablet" formatted="false">tablet</string>
     <string name="device_type_laptop" formatted="false">laptop</string>
@@ -221,6 +235,11 @@
     <string name="grant_media_description" formatted="false">See what’s playing on this PC and play, pause or skip.</string>
     <string name="grant_library" formatted="false">Browse your shared files</string>
     <string name="grant_library_description" formatted="false">Only files you add under Settings › Shared files.</string>
+    <string name="grant_ring" formatted="false">Ring this device</string>
+    <string name="grant_ring_description" formatted="false">Plays an alarm for up to 30 seconds, so you can find it.</string>
+    <string name="grant_lock" formatted="false">Lock this PC</string>
+    <string name="grant_awake" formatted="false">Keep this PC awake</string>
+    <string name="grant_awake_description" formatted="false">Stops sleep and the screen turning off until it lets go or disconnects.</string>
     <string name="grant_off_note" formatted="false">Turning something off stops new items. Items you already received stay in Activity.</string>
     <string name="grant_allowed_suffix" formatted="false">: allowed</string>
     <string name="grant_not_allowed_suffix" formatted="false">: not allowed</string>
@@ -230,6 +249,9 @@
     <string name="you_can_clipboard" formatted="false">Use its clipboard</string>
     <string name="you_can_media" formatted="false">Control its media</string>
     <string name="you_can_library" formatted="false">Browse its shared files</string>
+    <string name="you_can_ring" formatted="false">Ring it</string>
+    <string name="you_can_lock" formatted="false">Lock it</string>
+    <string name="you_can_awake" formatted="false">Keep it awake</string>
     <string name="ask_incoming">%1$s asks to %2$s</string>
     <string name="ask_named_feature">Ask %1$s to let you %2$s</string>
     <string name="access_files" formatted="false">send you files</string>
@@ -238,6 +260,9 @@
     <string name="access_clipboard" formatted="false">use your clipboard</string>
     <string name="access_media" formatted="false">control your media</string>
     <string name="access_library" formatted="false">browse your shared files</string>
+    <string name="access_ring" formatted="false">ring this device</string>
+    <string name="access_lock" formatted="false">lock this PC</string>
+    <string name="access_awake" formatted="false">keep this PC awake</string>
     <string name="access_summary">%1$s can %2$s</string>
     <string name="access_nothing">%1$s can’t do anything here yet</string>
     <string name="forget_question">Forget %1$s\? It won’t be able to connect or send you anything until you add it again.</string>
@@ -546,6 +571,9 @@
     <string name="notify_open_link" formatted="false">Open link</string>
     <string name="notify_pairing_scanned_body" formatted="false">It scanned your code. Open OneConnect to add it.</string>
     <string name="notify_background" formatted="false">OneConnect is still running</string>
+    <string name="notify_ringing">%1$s is ringing this device</string>
+    <string name="notify_ringing_body">Stop it here or on %1$s.</string>
+    <string name="notify_stop" formatted="false">Stop</string>
     <string name="notify_background_body" formatted="false">Files and messages keep arriving. Open OneConnect from your app launcher to see them.</string>
     <string name="settings_shortcuts" formatted="false">Shortcuts</string>
     <string name="settings_global_shortcut" formatted="false">Send clipboard with Ctrl+Alt+V from any app</string>
@@ -656,6 +684,8 @@
     <string name="phone_notify_receiving" formatted="false">Receiving file</string>
     <string name="phone_notify_stopping" formatted="false">Stopping transfers</string>
     <string name="phone_notify_in_progress" formatted="false">Transfer in progress</string>
+    <string name="phone_channel_ring" formatted="false">Ringing</string>
+    <string name="phone_ringing">%1$s is ringing this phone</string>
     <string name="phone_file_saved" formatted="false">File saved</string>
     <string name="phone_save_failed" formatted="false">Couldn’t save the file.</string>
     <string name="phone_open_failed" formatted="false">Couldn’t open the file.</string>

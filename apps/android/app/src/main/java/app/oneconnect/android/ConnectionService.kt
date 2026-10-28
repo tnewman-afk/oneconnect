@@ -35,6 +35,7 @@ class ConnectionService : Service() {
     private var destroyed = false
     private var activityNotifications: ActivityNotifications? = null
     private var lastConnected: List<String>? = null
+    private var ringer: Ringer? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -42,6 +43,7 @@ class ConnectionService : Service() {
         manager.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.phone_channel_connections), NotificationManager.IMPORTANCE_LOW))
         manager.createNotificationChannel(NotificationChannel(ALERT_CHANNEL, getString(R.string.phone_channel_items), NotificationManager.IMPORTANCE_DEFAULT))
         manager.createNotificationChannel(NotificationChannel(PAIRING_CHANNEL, getString(R.string.phone_channel_pairing), NotificationManager.IMPORTANCE_HIGH))
+        ringer = Ringer(this) { peer -> scope.launch { ConnectionRepository.stopAction(peer, "ring") } }
         activityNotifications = ActivityNotifications(this) { media, action, position ->
             scope.launch { ConnectionRepository.command("mediaCommand", "peerId" to media.peerId, "sessionId" to media.status.sessionId,
                 "command" to action, "positionMs" to position.toString()) }
@@ -52,6 +54,10 @@ class ConnectionService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             STOP_QUEUE -> { ConnectionRepository.cancelFileQueue(); return START_NOT_STICKY }
+            STOP_RING -> {
+                intent.getStringExtra("peerId")?.let { peer -> scope.launch { ConnectionRepository.stopAction(peer, "ring") } }
+                return START_NOT_STICKY
+            }
             CANCEL_TRANSFER -> { intent.getStringExtra("transferId")?.let { id -> scope.launch { ConnectionRepository.command("cancelTransfer", "transferId" to id) } }; return START_NOT_STICKY }
             ANSWER_OFFER -> {
                 val offer = intent.getStringExtra("offerId").orEmpty()
@@ -104,6 +110,7 @@ class ConnectionService : Service() {
                     launch { ConnectionRepository.pumpEvents() }
                     watchNetwork()
                     ConnectionRepository.state.map { it.snapshot to it.sendQueue }.distinctUntilChanged().collect { (snapshot, _) ->
+                        ringer?.update(snapshot)
                         val pairing = snapshot.pairingRequests.firstOrNull()
                         if (pairing != null && pairing.id != lastPairingId) {
                             notifyAlert(2, getString(R.string.notify_pairing, pairing.peerName), getString(R.string.phone_review_code), action = getString(R.string.action_review), channel = PAIRING_CHANNEL)
@@ -252,6 +259,7 @@ class ConnectionService : Service() {
         networkCallback?.let { callback -> runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback) } }
         networkCallback = null
         activityNotifications?.close()
+        ringer?.close()
         activityNotifications = null
         batteryObserver?.close()
         batteryObserver = null
@@ -264,6 +272,7 @@ class ConnectionService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
     companion object {
         const val STOP_QUEUE = "app.oneconnect.android.STOP_QUEUE"
+        const val STOP_RING = "app.oneconnect.android.STOP_RING"
         const val CANCEL_TRANSFER = "app.oneconnect.android.CANCEL_TRANSFER"
         const val MEDIA_ACTION = "app.oneconnect.android.MEDIA_ACTION"
         const val STOP = "app.oneconnect.android.STOP"

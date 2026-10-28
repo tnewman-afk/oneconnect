@@ -59,7 +59,7 @@ fn dispatch(
                 .unwrap_or(1),
             bind_address: string(request, "bindAddress")?.to_owned(),
             // Android shares its battery; media and clipboard stay app-driven.
-            extra_features: vec!["battery.share".into()],
+            extra_features: vec!["battery.share".into(), "ring".into()],
         };
         let (certificate, key) =
             identity.context("Device identity must be unlocked by Android Keystore")?;
@@ -120,6 +120,22 @@ fn dispatch(
             string(request, "text")?,
             request["kind"].as_str().unwrap_or("text")
         )?)),
+        "requestAction" => {
+            engine.request_action(
+                string(request, "peerId")?,
+                string(request, "kind")?,
+                // Commands from the app arrive as strings.
+                request["active"]
+                    .as_bool()
+                    .or_else(|| request["active"].as_str().map(|v| v == "true"))
+                    .unwrap_or(true),
+            )?;
+            Ok(Value::Null)
+        }
+        "stopAction" => {
+            engine.stop_action(string(request, "peerId")?, string(request, "kind")?);
+            Ok(Value::Null)
+        }
         "mediaCommand" => {
             engine.send_media_command(
                 string(request, "peerId")?,

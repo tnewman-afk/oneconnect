@@ -80,6 +80,32 @@ class InterfaceTest {
         compose.onNodeWithText("Add").assertDoesNotExist()
     }
 
+    @Test fun ringsLocksAndStopsARing() {
+        val pc = Peer("pc", "Work PC", platform = "windows", deviceType = "desktop", paired = true, online = true,
+            capabilities = mapOf("ring" to 1, "lock" to 1, "awake" to 1), grantsFromPeer = listOf("files", "text", "ring", "lock"))
+        val state = mutableStateOf(AppState(snapshot = Snapshot(peers = listOf(pc)), running = true))
+        val actions = mutableListOf<Pair<String, Map<String, String>>>()
+        compose.setContent { OneConnectTheme { ScreenFixture(state.value) { action, fields -> actions += action to fields.toMap() } } }
+        compose.onNodeWithText("Work PC").performClick()
+        compose.onNode(hasText("Ring") and hasClickAction()).performScrollTo().performClick()
+        assertEquals("requestAction" to mapOf("peerId" to "pc", "kind" to "ring", "active" to "true"), actions.last())
+        compose.onNode(hasText("Lock") and hasClickAction()).performClick()
+        assertEquals("requestAction" to mapOf("peerId" to "pc", "kind" to "lock", "active" to "true"), actions.last())
+        // Keep awake isn't allowed by the PC, so it isn't offered.
+        compose.onNodeWithText("Keep awake").assertDoesNotExist()
+        compose.runOnIdle { state.value = state.value.copy(snapshot = state.value.snapshot.copy(actions = listOf(
+            DeviceAction("out:pc:ring", "pc", "ring", incoming = false),
+            DeviceAction("out:pc:lock", "pc", "lock", incoming = false, error = "Not allowed")))) }
+        compose.onNode(hasText("Stop ringing") and hasClickAction()).performClick()
+        assertEquals("requestAction" to mapOf("peerId" to "pc", "kind" to "ring", "active" to "false"), actions.last())
+        compose.onNodeWithText("Work PC didn’t do that: Not allowed").assertExists()
+        // The PC rings this phone: Stop is offered at once.
+        compose.runOnIdle { state.value = state.value.copy(snapshot = state.value.snapshot.copy(actions = listOf(DeviceAction("in:pc:ring", "pc", "ring", incoming = true)))) }
+        compose.onNodeWithText("Work PC is ringing this phone").assertIsDisplayed()
+        compose.onNodeWithText("Stop").performClick()
+        assertEquals("stopAction" to mapOf("peerId" to "pc", "kind" to "ring"), actions.last())
+    }
+
     @Test fun emptyDevicesNeverClaimsAConnection() {
         compose.setContent { OneConnectTheme { ScreenFixture(AppState(running = true)) { _, _ -> } } }
         compose.onNodeWithText("No devices connected").assertExists()

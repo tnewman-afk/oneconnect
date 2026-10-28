@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: GPL-3.0-only
+use super::*;
+
+fn engine(root: &Path, name: &str, features: &[&str]) -> Arc<Engine> {
+    Engine::start(EngineConfig {
+        storage_dir: root.join(name).join("state"),
+        receive_dir: root.join(name).join("received"),
+        name: name.into(),
+        bind_address: "127.0.0.1".into(),
+        port: 0,
+        extra_features: features.iter().map(|f| (*f).to_owned()).collect(),
+        ..Default::default()
+    })
+    .unwrap()
+}
+fn until(mut predicate: impl FnMut() -> bool) {
+    let started = Instant::now();
+    while !predicate() {
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "State did not settle"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+fn pair(a: &Arc<Engine>, b: &Arc<Engine>) -> (String, String) {
+    a.connect(&format!("127.0.0.1:{}", b.snapshot().local_device.port))
+        .unwrap();
+    until(|| a.snapshot().pairing_requests.len() == 1 && b.snapshot().pairing_requests.len() == 1);
+    a.approve_pairing(&a.snapshot().pairing_requests[0].id)
+        .unwrap();
+    b.approve_pairing(&b.snapshot().pairing_requests[0].id)
+        .unwrap();
+    until(|| {
+        [a, b].iter().all(|e| {
+            e.snapshot().peers.iter().any(|p| {
+                p.paired && p.online && p.capabilities.is_some() && p.grants_from_peer.is_some()
+            })
+        })
+    });
+    (a.snapshot().local_device.id, b.snapshot().local_device.id)
+}
+fn grants(engine: &Engine, of: &str) -> Vec<String> {
+    engine
+        .snapshot()
+        .peers
+        .into_iter()
+        .find(|p| p.id == of)
+        .and_then(|p| p.grants_from_peer)
+        .unwrap_or_default()
+}
+
+#[test]
+fn a_device_rings_only_while_it_allows_it_and_either_side_can_stop() {
+    let root = tempfile::tempdir().unwrap();
+    let phone = engine(root.path(), "Phone", &["ring"]);
+    let pc = engine(root.path(), "PC", &["ring", "lock", "awake"]);
+    let (phone_id, pc_id) = pair(&phone, &pc);
+    // Off until the ringing device allows it.
+    assert!(phone.request_action(&pc_id, "ring", true).is_err());
+    pc.set_permission(&phone_id, "ring", "allow").unwrap();
+    until(|| grants(&phone, &pc_id).iter().any(|g| g == "ring"));
+    phone.request_action(&pc_id, "ring", true).unwrap();
+    until(|| {
+        pc.snapshot()
+            .actions
+            .iter()
+            .any(|a| a.incoming && a.kind == "ring" && a.peer_id == phone_id)
+    });
+    assert!(phone
+        .snapshot()
+        .actions
+        .iter()
+        .any(|a| !a.incoming && a.kind == "ring" && a.error.is_none()));
+    assert!(pc.action_allowed(&phone_id, "ring"));
+    // Stopped on the ringing device: the asking device sees it end.
+    pc.stop_action(&phone_id, "ring");
+    until(|| phone.snapshot().actions.is_empty() && pc.snapshot().actions.is_empty());
+    // Turning the grant off ends a ring in progress.
+    phone.request_action(&pc_id, "ring", true).unwrap();
+    until(|| pc.snapshot().actions.iter().any(|a| a.kind == "ring"));
+    pc.set_permission(&phone_id, "ring", "block").unwrap();
+    until(|| phone.snapshot().actions.is_empty() && pc.snapshot().actions.is_empty());
+    assert!(!pc.action_allowed(&phone_id, "ring"));
+    phone.stop();
+    pc.stop();
+}
+
+#[test]
+fn lock_is_queued_once_for_the_platform_and_keep_awake_ends_when_the_device_leaves() {
+    let root = tempfile::tempdir().unwrap();
+    let phone = engine(root.path(), "Phone", &["ring"]);
+    let pc = engine(root.path(), "PC", &["ring", "lock", "awake"]);
+    let (phone_id, pc_id) = pair(&phone, &pc);
+    pc.set_permission(&phone_id, "lock", "allow").unwrap();
+    pc.set_permission(&phone_id, "awake", "allow").unwrap();
+    until(|| {
+        let g = grants(&phone, &pc_id);
+        g.iter().any(|f| f == "lock") && g.iter().any(|f| f == "awake")
+    });
+    assert!(phone.request_action(&pc_id, "lock", false).is_err());
+    phone.request_action(&pc_id, "lock", true).unwrap();
+    phone.request_action(&pc_id, "lock", true).unwrap();
+    let mut locks = vec![];
+    until(|| {
+        locks.extend(pc.take_lock_requests());
+        !locks.is_empty()
+    });
+    std::thread::sleep(Duration::from_millis(100));
+    locks.extend(pc.take_lock_requests());
+    assert!(!locks.is_empty() && locks.iter().all(|p| p == &phone_id));
+    // Lock leaves nothing running on either side.
+    assert!(phone.snapshot().actions.is_empty());
+
+    phone.request_action(&pc_id, "awake", true).unwrap();
+    until(|| {
+        pc.snapshot()
+            .actions
+            .iter()
+            .any(|a| a.incoming && a.kind == "awake")
+    });
+    phone.stop();
+    until(|| pc.snapshot().actions.is_empty());
+    pc.stop();
+}
+
+#[test]
+fn older_builds_are_never_sent_actions_or_asked_for_them() {
+    let root = tempfile::tempdir().unwrap();
+    let phone = engine(root.path(), "Phone", &["ring"]);
+    let old = engine(root.path(), "Old", &[]);
+    let (_, old_id) = pair(&phone, &old);
+    let error = phone.request_action(&old_id, "ring", true).unwrap_err();
+    assert!(error.to_string().contains("Update OneConnect"));
+    assert!(phone.request_grant(&old_id, "ring").is_err());
+    // The session survives: ordinary sharing still works.
+    phone.send_text(&old_id, "still connected", "text").unwrap();
+    until(|| !old.snapshot().received_messages().is_empty());
+    phone.stop();
+    old.stop();
+}
+
+#[test]
+fn trust_saved_before_actions_existed_keeps_them_off() {
+    let legacy: PeerPermissions =
+        serde_json::from_str(r#"{"receiveFiles":true,"receiveText":true,"shareBattery":true}"#)
+            .unwrap();
+    assert!(!legacy.ring_device && !legacy.lock_device && !legacy.keep_awake);
+    assert!(granted(&legacy)
+        .iter()
+        .all(|g| !ACTIONS.contains(&g.as_str())));
+}

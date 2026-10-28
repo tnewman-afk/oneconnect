@@ -361,12 +361,17 @@ describe('choose what to share after adding a device', () => {
     expect(screen.getByRole('radio', { name: 'Yes, it’s mine' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'See your battery' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'Browse your shared files' })).not.toBeChecked();
+    // Ringing your own device is on; locking and keeping it awake are separate choices.
+    expect(screen.getByRole('checkbox', { name: 'Ring this device' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Lock this PC' })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Keep this PC awake' })).not.toBeChecked();
     await user.click(screen.getByRole('checkbox', { name: 'Control your media' }));
     await user.click(screen.getByRole('button', { name: 'Done' }));
-    // Files and text were already allowed; battery and clipboard are new; media was unticked.
+    // Files and text were already allowed; battery, clipboard and ring are new; media was unticked.
     expect(run.mock.calls.slice(1).map(([action]) => action)).toEqual([
       { action: 'set_permission', peerId: peer.id, permission: 'battery', value: 'allow' },
       { action: 'set_permission', peerId: peer.id, permission: 'clipboard', value: 'allow' },
+      { action: 'set_permission', peerId: peer.id, permission: 'ring', value: 'allow' },
     ]);
     expect(onClose).toHaveBeenCalledTimes(1);
   });

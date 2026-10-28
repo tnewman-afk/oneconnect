@@ -36,9 +36,9 @@ Reference: [31 plugin directories at `98afc345`](https://github.com/KDE/kdeconne
 | connectivity-report | Planned | Phone signal/network provider; stale/denied status test. |
 | contacts | Planned | Scoped Android contact access; search/share and denied permission. |
 | digitizer | Planned | Pressure/input provider, Linux backend and supported Windows input path. |
-| findmyphone | Planned | User-initiated ring with cancellation, duration/volume limits. |
+| findmyphone | Done | **Ring** both ways: a grant on the device that rings (on by default for your own device), alarm on Windows (`PlaySound`) and Linux (`paplay`/`canberra-gtk-play`), stop from either side or the notification, 30 s limit. |
 | findthisdevice | Planned | Receive ring requests and stop them locally. |
-| lockdevice | Planned | Native desktop lock/state; platform-specific capability probing. |
+| lockdevice | Done | **Lock** phone → PC behind a "Lock this PC" grant (off by default); Windows `LockWorkStation`, Linux `loginctl lock-session` or `xdg-screensaver lock`; refusals reported to the asking device. Lock state display remains. |
 | mmtelephony | Planned | Linux ModemManager adapter and call events. |
 | mousepad | Planned | Consent-gated pointer/keyboard receiving; Windows input boundaries/Wayland portals. |
 | mpriscontrol | Partial | Windows media-session provider and Linux playerctl/MPRIS with per-peer consent; broader player coverage remains. |
@@ -52,7 +52,7 @@ Reference: [31 plugin directories at `98afc345`](https://github.com/KDE/kdeconne
 | remotekeyboard | Planned | Keyboard sender; layouts, Unicode and modifier-release checks. |
 | remotesystemvolume | Planned | Peer volume UI and validated range/device selection. |
 | runcommand | Planned | Opt-in configured desktop commands; never arbitrary peer shell text. |
-| screensaver-inhibit | Planned | Linux D-Bus/portal and Windows power request; release on disconnect. |
+| screensaver-inhibit | Done | **Keep awake** behind a grant (off by default); Windows execution state on a held thread, Linux `systemd-inhibit`; released on Let it sleep, grant revocation or disconnect. Automations (while presenting or playing) remain. |
 | sendnotifications | Planned | Native notification capture with app filters and consent. |
 | sftp | Planned | Approved remote file roots/browsing; traversal/link/symlink/rename tests. |
 | share | Partial | Files/text/links and up to 32 selected files in a process-owned queue; folders, persistent queues and shell/browser integration remain. |
@@ -74,7 +74,7 @@ Reference: [24 implementations at `7bd17a75`](https://github.com/KDE/kdeconnect-
 | connectivityreport | Planned | Telephony/network status with permission/redaction handling. |
 | contacts | Planned | Contacts permission, opt-in scope and denied access. |
 | digitizer | Planned | Drawing surface pressure data and peer capability. |
-| findmyphone | Planned | Ring receipt, local stop and bounded duration. |
+| findmyphone | Done | The phone rings on the alarm stream (heard in silent mode), with a Stop notification and in-app dialog, and stops after 30 s. Ring a PC or phone from the device screen. |
 | findremotedevice | Planned | Send ring and show remote availability. |
 | inputdevicesreceiver | Planned | Explicit enabled input receiver and session boundary. |
 | mousepad | Planned | Touchpad/keyboard sender to granted desktop. |

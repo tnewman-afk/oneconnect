@@ -66,6 +66,43 @@ describe('device-first desktop shell', () => {
     expect(screen.queryByRole('tab', { name: 'Browse files' })).not.toBeInTheDocument();
     expect(screen.getByText('Browse files: Pixel 9 hasn’t shared any files with you.')).toBeVisible();
   });
+  it('rings and locks a device that allows it, and shows a ring in progress', async () => {
+    const user = userEvent.setup();
+    const pc = { ...phone, capabilities: { ring: 1, lock: 1, awake: 1 }, grantsFromPeer: ['files', 'text', 'ring', 'lock'] };
+    start({ ...data, peers: [pc] });
+    vi.mocked(service.perform).mockResolvedValue({ ok: true, revision: 2 });
+    const view = render(<App />);
+    const actions = await screen.findByRole('toolbar', { name: 'Do something on Pixel 9' });
+    // Keep awake isn't allowed yet: no button, one Ask row instead.
+    expect(within(actions).queryByRole('button', { name: 'Keep awake' })).not.toBeInTheDocument();
+    expect(screen.getByText('Keep awake: Pixel 9 hasn’t allowed this.')).toBeVisible();
+    await user.click(within(actions).getByRole('button', { name: 'Ring' }));
+    expect(service.perform).toHaveBeenCalledWith({ action: 'request_action', peerId: 'phone', kind: 'ring', active: true });
+    await user.click(within(actions).getByRole('button', { name: 'Lock' }));
+    expect(service.perform).toHaveBeenCalledWith({ action: 'request_action', peerId: 'phone', kind: 'lock', active: true });
+    view.unmount();
+    start({ ...data, peers: [pc], actions: [{ id: 'out:phone:ring', peerId: 'phone', kind: 'ring', incoming: false, since: now }] });
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'Stop ringing' }));
+    expect(service.perform).toHaveBeenCalledWith({ action: 'request_action', peerId: 'phone', kind: 'ring', active: false });
+    expect(screen.getByText('Ringing Pixel 9…')).toBeVisible();
+  });
+  it('never offers Ring or Lock to a device that can’t do them', async () => {
+    start({ ...data, peers: [{ ...phone, grantsFromPeer: ['files', 'text', 'ring', 'lock'] }] });
+    render(<App />);
+    await screen.findByRole('toolbar', { name: 'Quick actions' });
+    expect(screen.queryByRole('toolbar', { name: 'Do something on Pixel 9' })).not.toBeInTheDocument();
+  });
+  it('shows who is ringing this PC everywhere, with Stop', async () => {
+    const user = userEvent.setup();
+    start({ ...data, peers: [phone], actions: [{ id: 'in:phone:ring', peerId: 'phone', kind: 'ring', incoming: true, since: now }] });
+    vi.mocked(service.perform).mockResolvedValue({ ok: true, revision: 2 });
+    render(<App />);
+    const banner = await screen.findByRole('alert');
+    expect(banner).toHaveTextContent('Pixel 9 is ringing this PC');
+    await user.click(within(banner).getByRole('button', { name: 'Stop' }));
+    expect(service.perform).toHaveBeenCalledWith({ action: 'stop_action', peerId: 'phone', kind: 'ring' });
+  });
   it('reads the clipboard only when Send clipboard is chosen, and sends it in one click', async () => {
     const user = userEvent.setup();
     start({ ...data, peers: [phone] });

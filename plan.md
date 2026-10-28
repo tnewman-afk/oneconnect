@@ -1280,6 +1280,16 @@ Ring, Lock, Media both ways with Volume, Pause media during calls, Notifications
 
 **Gate:** each feature has its direction-specific integration test and permission-denial test in the ledger; physical-device checks per `docs/VALIDATION.md` practice.
 
+#### Phase 3 progress
+
+| Item | Status |
+| --- | --- |
+| Device actions (engine) | Done: `Action`/`ActionState` protocol messages, sent only to devices that list the action as a capability, so older builds never see them; grants `ring`, `lock`, `awake` owned by the device that acts; rings and keep-awakes in the snapshot on both sides; everything ends on stop from either side, grant revocation or disconnect. Grant requests for features a peer doesn't list are refused locally, and unknown requests from newer builds are ignored instead of ending the session. |
+| Ring | Done, both ways. Default on for "My device". Desktop: Ring / Stop ringing quick action, app-wide banner and native notification with Stop; the daemon plays the system alarm and stops at 30 s. Android: alarm-stream ring through silent mode, Stop in the notification and an in-app dialog, 30 s limit. Verified on two real Windows daemons (ring, auto-stop, both sides clear) and the Android emulator suite. |
+| Lock | Done, phone → PC, default off. Verified by engine tests and the daemon build on Windows and Linux; not locked live (it would lock the test session). |
+| Keep awake | Done, phone → PC, default off. Verified on Windows: display-required is set while kept awake and cleared on Let it sleep and when the asking device disconnects. |
+| Remaining | Media both ways with Volume, Pause media during calls, Notifications, Quick actions, Touchpad and Keyboard, Presenter, Shared folders, Photos and Recent photos, Instant screenshots, Signal and phone status, Clipboard images and history, Proximity lock, Open on device, Widgets. |
+
 ### Phase 4 — Advanced parity (XL)
 
 Messages, Calls and Contacts (Play policy review), Drawing tablet, Shared mouse & keyboard, PC → phone keyboard, Remote control (TV layout), Bluetooth connection, Device groups, Automations, Guest sharing, Focus sync, KDE compatibility adapter, resumable folder transfers (if not completed earlier).

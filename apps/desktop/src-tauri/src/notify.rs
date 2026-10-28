@@ -15,6 +15,7 @@ fn activated(app: &AppHandle, target: &str, action: Option<&str>) {
     match action.and_then(|action| action.split_once(':')) {
         Some(("accept", offer)) => crate::answer_file_offer_now(app, offer, true),
         Some(("decline", offer)) => crate::answer_file_offer_now(app, offer, false),
+        Some(("stopring", peer)) => crate::stop_ringing_now(app, peer),
         Some(("link", message)) => {
             if crate::open_message_link(app, message).is_err() {
                 host::open_target(app, target);

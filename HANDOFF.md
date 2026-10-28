@@ -31,6 +31,12 @@ For the next agent picking up this work. Read this first, then `plan.md` → "Ph
 - People: the usability round (6–8 participants, SUS ≥ 80), observed step counts and timings, and manual TalkBack, NVDA, Narrator and Orca passes. None of this can be automated.
 - The API 37 emulator image crash-loops on this machine (surfaceflinger aborts in every GPU mode), so the Android 17 local-network prompt, Tailscale ranges under it and the Pause tile still need an Android 17 device or a working image. Windows toast clicks and Linux notification buttons were built and tested in code, not clicked by hand; a desktop GNOME/KDE session is still needed for them and the no-tray notice.
 
+## Phase 3 (started)
+
+See `plan.md` → "Phase 3 progress". Done: Ring (both ways), Lock and Keep awake (phone → PC), built on one engine path in `crates/core/src/actions.rs`; the PC side is `crates/daemon/src/actions.rs`, the phone side `Ringer.kt`. New features that another device triggers should reuse it: add the kind to `ACTIONS`, a permission field, a capability in the daemon or Android `extra_features`, and a provider. Send nothing new to a peer unless its capabilities list it.
+
+Live Windows check without the UI: `scratchpad`-style driver that starts two release daemons with their own `--storage-dir` and ports and talks to their pipes with `scripts/lib/fixture-ipc.mjs` (pipe name: `oneconnect-` + first 24 hex of SHA-256 of the lower-cased storage path). Computer control was not available in this session, so toast clicks and the desktop UI were not clicked live.
+
 ## How to work in this repo (learned the hard way)
 
 - Shared text and colours: edit `packages/strings/en.json` / `packages/design-tokens/tokens.json`, then run `node scripts/generate-shared.mjs`. No `=0` plural branches (Android can't express them). Desktop TSX must use `t()`. On Android every Kotlin file is checked: composables use `stringResource`, other code returns `UiText` (`UiText.kt`) or resolves resources; mark a deliberate literal `// not interface text`. Host Rust strings come from keys under `notify.`, `tray.` and a few others (`HOST_PREFIXES`).

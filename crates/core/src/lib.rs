@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! OneConnect's local device engine. Unknown TLS identities can only pair.
+mod actions;
 #[cfg(test)]
 mod battery_tests;
 #[cfg(test)]
@@ -9,6 +10,7 @@ mod history;
 #[cfg(test)]
 mod history_tests;
 mod invitation;
+pub use actions::ACTIONS;
 #[cfg(any(target_os = "linux", test))]
 mod keyring;
 mod library;
@@ -220,7 +222,17 @@ fn liveness_interval(local: &str, peer: &str) -> Duration {
     }
 }
 /// Feature ids exchanged in grants, one per local permission switch.
-const GRANT_FEATURES: [&str; 6] = ["files", "text", "battery", "clipboard", "library", "media"];
+const GRANT_FEATURES: [&str; 9] = [
+    "files",
+    "text",
+    "battery",
+    "clipboard",
+    "library",
+    "media",
+    "ring",
+    "lock",
+    "awake",
+];
 fn granted(permissions: &PeerPermissions) -> Vec<String> {
     [
         ("files", permissions.receive_files),
@@ -229,6 +241,9 @@ fn granted(permissions: &PeerPermissions) -> Vec<String> {
         ("clipboard", permissions.sync_clipboard),
         ("library", permissions.share_library),
         ("media", permissions.share_media),
+        ("ring", permissions.ring_device),
+        ("lock", permissions.lock_device),
+        ("awake", permissions.keep_awake),
     ]
     .into_iter()
     .filter(|(_, allowed)| *allowed)
@@ -434,6 +449,8 @@ struct State {
     local_battery_received: Option<Instant>,
     local_media: Option<MediaStatus>,
     media_commands: Vec<MediaCommand>,
+    /// Devices that asked to lock this computer; see actions.rs.
+    lock_requests: Vec<String>,
     /// Monotonic across restarts: receivers ignore an older profile.
     profile_revision: u64,
     /// Advances on every visible change; see StateLock.
@@ -461,6 +478,7 @@ pub struct Engine {
     reconnect_now: Arc<tokio::sync::Notify>,
     beacon_now: Arc<tokio::sync::Notify>,
     media_commands_ready: Arc<tokio::sync::Notify>,
+    actions_ready: Arc<tokio::sync::Notify>,
     trust_changed: Arc<tokio::sync::Notify>,
     trust_dirty: AtomicBool,
     /// What was last written to the Activity history file.
@@ -562,6 +580,7 @@ impl Engine {
             discovery_running: false,
             receive_directory: config.receive_dir.display().to_string(),
             local_battery: None,
+            actions: vec![],
             shared_items: vec![],
             libraries: vec![],
             media: vec![],
@@ -581,6 +600,7 @@ impl Engine {
                 local_battery_received: None,
                 local_media: None,
                 media_commands: vec![],
+                lock_requests: vec![],
                 profile_revision: now_millis(),
                 revision: 0,
                 grants_revision: now_millis(),
@@ -597,6 +617,7 @@ impl Engine {
             reconnect_now: Arc::new(tokio::sync::Notify::new()),
             beacon_now: Arc::new(tokio::sync::Notify::new()),
             media_commands_ready: Arc::new(tokio::sync::Notify::new()),
+            actions_ready: Arc::new(tokio::sync::Notify::new()),
             trust_changed: Arc::new(tokio::sync::Notify::new()),
             trust_dirty: AtomicBool::new(false),
             history_saved: Mutex::new(stored_history),
@@ -1188,7 +1209,7 @@ impl Engine {
     /// active transfers unchanged; callers receive an error and may retry.
     pub fn set_permission(&self, peer: &str, permission: &str, value: &str) -> Result<()> {
         ensure!(
-            ["files", "text", "battery", "clipboard", "library", "media"].contains(&permission),
+            GRANT_FEATURES.contains(&permission),
             "Unknown sharing permission"
         );
         let allowed = match value {
@@ -1215,6 +1236,9 @@ impl Engine {
                 "clipboard" => paired.permissions.sync_clipboard = allowed,
                 "library" => paired.permissions.share_library = allowed,
                 "media" => paired.permissions.share_media = allowed,
+                "ring" => paired.permissions.ring_device = allowed,
+                "lock" => paired.permissions.lock_device = allowed,
+                "awake" => paired.permissions.keep_awake = allowed,
                 _ => unreachable!(),
             }
             let permissions = paired.permissions.clone();
@@ -1248,6 +1272,9 @@ impl Engine {
         }
         if let Some(session) = &session {
             self.send_grants(peer, session);
+        }
+        if !allowed && ACTIONS.contains(&permission) {
+            self.end_actions(peer, permission);
         }
         if let Some(session) = session {
             if permission == "media" && !allowed {
@@ -1775,6 +1802,8 @@ impl Engine {
     /// Per-session state that does not survive the session.
     fn close_replaced(s: &mut State, peer: &str) {
         s.media_commands.retain(|c| c.peer_id != peer);
+        s.lock_requests.retain(|p| p != peer);
+        s.snapshot.actions.retain(|a| a.peer_id != peer);
         s.snapshot.media.retain(|m| m.peer_id != peer);
         s.snapshot.libraries.retain(|m| m.peer_id != peer);
         s.battery_received.remove(peer);
@@ -2391,6 +2420,16 @@ impl Engine {
                     match frame {
                         Frame::Control(Control::Grants { allowed, revision }) => {
                             self.receive_grants(peer, &session, allowed, revision)?;
+                        }
+                        Frame::Control(Control::Action { kind, active }) => {
+                            self.receive_action(peer, &session, &kind, active)?;
+                        }
+                        Frame::Control(Control::ActionState {
+                            kind,
+                            active,
+                            error,
+                        }) => {
+                            self.receive_action_state(peer, &kind, active, error)?;
                         }
                         Frame::Control(Control::GrantRequest { feature }) => {
                             self.receive_grant_request(peer, &session, &feature)?;

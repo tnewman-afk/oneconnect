@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Activity as ActivityIcon, ArrowLeft, CirclePlay, ClipboardPaste, FileUp, Folder, Images, LoaderCircle, Pause, Play, RefreshCw, Settings2, SkipBack, SkipForward, Wifi } from 'lucide-react';
+import { Activity as ActivityIcon, ArrowLeft, BellRing, CirclePlay, ClipboardPaste, Coffee, FileUp, Folder, Images, LoaderCircle, Lock, Pause, Play, RefreshCw, Settings2, SkipBack, SkipForward, Wifi } from 'lucide-react';
 import { DeviceIcon, EmptyState, QuickAction, StatusDot, deviceTypeLabel, presenceOf } from './components';
 import BatteryStatus from './BatteryStatus';
 import Composer from './Composer';
 import Library from './Library';
 import { ActivityList } from './Activity';
 import type { ActivityHandlers } from './Activity';
-import { activityOf, canQueue, canSend, deviceStatus, peerAllows } from './model';
-import type { Feature, Peer, RemoteMedia, Snapshot } from './model';
+import { activityOf, canQueue, canSend, deviceStatus, peerAllows, peerSupports } from './model';
+import type { ActionKind, Feature, Peer, RemoteMedia, Snapshot } from './model';
 import { actionKey } from './use-service';
 import type { ServiceState } from './use-service';
 import { t } from './i18n';
@@ -50,7 +50,16 @@ export default function DevicePage({ peer, data, available, service, handlers, f
     { id: 'media', feature: 'media', label: t('tab.media'), icon: CirclePlay },
   ];
   const visible = allowedTabs.filter((item) => !item.feature || peerAllows(peer, item.feature) !== false);
-  const missing = (['library', 'media'] as const).filter((feature) => peerAllows(peer, feature) === false);
+  const missing = (['library', 'media', 'ring', 'lock', 'awake'] as const).filter((feature) => peerSupports(peer, feature) && peerAllows(peer, feature) === false);
+  /** Ring, Lock and Keep awake show once the device can do them and allows this PC. */
+  const can = (kind: ActionKind) => peerSupports(peer, kind) && peerAllows(peer, kind) === true;
+  const outgoing = (kind: ActionKind) => data.actions?.find((a) => !a.incoming && a.peerId === peer.id && a.kind === kind);
+  const ringing = outgoing('ring');
+  const awake = outgoing('awake');
+  const refused = (data.actions ?? []).find((a) => !a.incoming && a.peerId === peer.id && a.error);
+  const actionKeyFor = (kind: ActionKind) => `device-action:${peer.id}:${kind}`;
+  const act = (kind: ActionKind, active: boolean) => void service.run({ action: 'request_action', peerId: peer.id, kind, active }, actionKeyFor(kind));
+  const actionError = (['ring', 'lock', 'awake'] as const).map((kind) => service.errorFor(actionKeyFor(kind))).find(Boolean);
   useEffect(() => { if (!visible.some((item) => item.id === tab)) setTab('activity'); }, [visible, tab]);
   useEffect(() => { setTab('activity'); }, [peer.id]);
   // New items keep the newest part of the thread in view.
@@ -71,7 +80,15 @@ export default function DevicePage({ peer, data, available, service, handlers, f
       <QuickAction icon={clipboardPending ? <LoaderCircle size={18} className="spin" /> : <ClipboardPaste size={18} />} label={t('action.sendClipboard')} disabled={!sendAllowed} reason={offlineReason} pending={clipboardPending} onClick={onSendClipboard} />
       <QuickAction icon={service.pending(testKey) ? <LoaderCircle size={18} className="spin" /> : <Wifi size={18} />} label={t('action.testConnection')} disabled={!sendAllowed} reason={offlineReason} pending={service.pending(testKey)} onClick={() => void service.run({ action: 'test_connection', peerId: peer.id })} />
     </div>
-    {(clipboardError || service.errorFor(testKey)) && <p className="error-text inline" role="alert">{clipboardError || service.errorFor(testKey)}</p>}
+    {(can('ring') || can('lock') || can('awake')) && <div className="quick-actions" role="toolbar" aria-label={t('device.remoteActions', { device: peer.name })}>
+      {can('ring') && <QuickAction icon={<BellRing size={18} />} label={ringing && !ringing.error ? t('action.stopRinging') : t('action.ring')} disabled={!sendAllowed} reason={offlineReason} pending={service.pending(actionKeyFor('ring'))} onClick={() => act('ring', !(ringing && !ringing.error))} />}
+      {can('lock') && <QuickAction icon={<Lock size={18} />} label={t('action.lock')} disabled={!sendAllowed} reason={offlineReason} pending={service.pending(actionKeyFor('lock'))} onClick={() => act('lock', true)} />}
+      {can('awake') && <QuickAction icon={<Coffee size={18} />} label={awake && !awake.error ? t('action.letSleep') : t('action.keepAwake')} disabled={!sendAllowed} reason={offlineReason} pending={service.pending(actionKeyFor('awake'))} onClick={() => act('awake', !(awake && !awake.error))} />}
+    </div>}
+    {(ringing && !ringing.error) && <p className="small-muted" role="status">{t('device.ringing', { device: peer.name })}</p>}
+    {(awake && !awake.error) && <p className="small-muted" role="status">{t('device.keepingAwake', { device: peer.name })}</p>}
+    {refused?.error && <p className="error-text inline" role="alert">{t('device.actionRefused', { device: peer.name, reason: refused.error })}</p>}
+    {(clipboardError || service.errorFor(testKey) || actionError) && <p className="error-text inline" role="alert">{clipboardError || service.errorFor(testKey) || actionError}</p>}
     {visible.length > 1 && <div className="tabs" role="tablist" aria-label={t('device.sections', { device: peer.name })}>{visible.map(({ id, label, icon: Icon }) => <button key={id} role="tab" id={`tab-${id}`} aria-controls={`panel-${id}`} aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} className={`tab ${tab === id ? 'active' : ''}`} onClick={() => setTab(id)} onKeyDown={(event) => {
       const index = visible.findIndex((item) => item.id === id);
       const next = event.key === 'ArrowRight' ? visible[(index + 1) % visible.length] : event.key === 'ArrowLeft' ? visible[(index - 1 + visible.length) % visible.length] : undefined;
@@ -79,7 +96,7 @@ export default function DevicePage({ peer, data, available, service, handlers, f
     }}><Icon size={16} />{label}</button>)}</div>}
     {missing.length > 0 && tab === 'activity' && <ul className="missing-features">{missing.map((feature) => {
       const key = actionKey({ action: 'request_grant', peerId: peer.id, feature });
-      return <li key={feature}><span>{feature === 'library' ? t('device.noFilesShared', { device: peer.name }) : t('device.noMediaShared', { device: peer.name })}</span><button className="text-button" disabled={!sendAllowed} aria-busy={service.pending(key) || undefined} onClick={() => void service.run({ action: 'request_grant', peerId: peer.id, feature })}>{t('action.askDevice', { device: peer.name })}</button>{service.errorFor(key) && <span className="error-text inline" role="alert">{service.errorFor(key)}</span>}</li>;
+      return <li key={feature}><span>{feature === 'library' ? t('device.noFilesShared', { device: peer.name }) : feature === 'media' ? t('device.noMediaShared', { device: peer.name }) : t('device.notAllowed', { device: peer.name, feature: t(feature === 'ring' ? 'action.ring' : feature === 'lock' ? 'action.lock' : 'action.keepAwake') })}</span><button className="text-button" disabled={!sendAllowed} aria-busy={service.pending(key) || undefined} onClick={() => void service.run({ action: 'request_grant', peerId: peer.id, feature })}>{t('action.askDevice', { device: peer.name })}</button>{service.errorFor(key) && <span className="error-text inline" role="alert">{service.errorFor(key)}</span>}</li>;
     })}</ul>}
 
     <section id={`panel-${tab}`} role={visible.length > 1 ? 'tabpanel' : undefined} aria-labelledby={visible.length > 1 ? `tab-${tab}` : undefined} className="device-panel">

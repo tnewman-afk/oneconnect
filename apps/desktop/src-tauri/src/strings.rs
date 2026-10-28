@@ -32,6 +32,9 @@ pub fn text(key: &str, args: &[(&str, &str)]) -> String {
         "notify.openLink" => &[Part::Text("Open link")],
         "notify.pairingScannedBody" => &[Part::Text("It scanned your code. Open OneConnect to add it.")],
         "notify.background" => &[Part::Text("OneConnect is still running")],
+        "notify.ringing" => &[Part::Arg("device"), Part::Text(" is ringing this device")],
+        "notify.ringingBody" => &[Part::Text("Stop it here or on "), Part::Arg("device"), Part::Text(".")],
+        "notify.stop" => &[Part::Text("Stop")],
         "notify.backgroundBody" => &[Part::Text("Files and messages keep arriving. Open OneConnect from your app launcher to see them.")],
         _ => return key.to_owned(),
     };

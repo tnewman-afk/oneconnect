@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Same-user IPC for the desktop background process. No TCP control endpoint.
+pub mod actions;
 pub mod battery;
 pub mod clipboard;
 pub mod device;
@@ -252,6 +253,14 @@ pub fn dispatch(engine: &Arc<Engine>, request: Value) -> Value {
                     field(&request, "text")?,
                     field(&request, "kind")?,
                 )?))
+            }
+            "request_action" => engine.request_action(
+                field(&request, "peerId")?,
+                field(&request, "kind")?,
+                request["active"].as_bool().unwrap_or(true),
+            )?,
+            "stop_action" => {
+                engine.stop_action(field(&request, "peerId")?, field(&request, "kind")?)
             }
             "media_command" => engine.send_media_command(
                 field(&request, "peerId")?,

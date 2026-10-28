@@ -151,6 +151,14 @@ import kotlinx.coroutines.withContext
         onUseAddress = { scanCode = false; addDevice = true },
         onCode = { payload -> scanCode = false; onScanCode(payload) },
     )
+    // Another device is ringing this phone: Stop is one tap here, in the notification, or on that device.
+    snapshot.actions.firstOrNull { it.incoming && it.kind == "ring" }?.let { ring ->
+        val name = snapshot.peers.find { it.id == ring.peerId }?.name ?: stringResource(R.string.device_fallback_name)
+        AlertDialog(onDismissRequest = { }, icon = { Icon(Icons.Outlined.NotificationsActive, null, tint = MaterialTheme.colorScheme.primary) },
+            title = { Text(stringResource(R.string.phone_ringing, name)) },
+            text = { Text(stringResource(R.string.notify_ringing_body, name)) },
+            confirmButton = { Button(onClick = { onCommand("stopAction", listOf("peerId" to ring.peerId, "kind" to "ring")) }) { Text(stringResource(R.string.action_stop)) } })
+    }
     state.pairingRequestToDisplay()?.let { request ->
         // A scanned code already proved both devices; ask once, by name, on the device that showed it.
         if (request.fromCode) AlertDialog(
@@ -489,7 +497,8 @@ private fun android.content.Context.toast(text: String) = android.widget.Toast.m
 }
 
 
-private val ACCESS = mapOf("files" to R.string.access_files, "text" to R.string.access_text, "battery" to R.string.access_battery, "clipboard" to R.string.access_clipboard, "media" to R.string.access_media, "library" to R.string.access_library)
+private val ACCESS = mapOf("files" to R.string.access_files, "text" to R.string.access_text, "battery" to R.string.access_battery, "clipboard" to R.string.access_clipboard, "media" to R.string.access_media, "library" to R.string.access_library,
+    "ring" to R.string.access_ring, "lock" to R.string.access_lock, "awake" to R.string.access_awake)
 
 /** One line per device: what it can do on this phone. */
 @Composable private fun AccessRow(peer: Peer, onOpen: () -> Unit) {

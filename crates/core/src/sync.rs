@@ -162,6 +162,16 @@ impl Engine {
     pub fn request_grant(&self, peer: &str, feature: &str) -> Result<()> {
         ensure!(GRANT_FEATURES.contains(&feature), "Unknown feature");
         let session = self.authorized_session(peer)?;
+        // Builds before actions reject requests for them, so ask only devices that list them.
+        if ACTIONS.contains(&feature) {
+            ensure!(
+                lock(&self.state).snapshot.peers.iter().any(|p| p.id == peer
+                    && p.capabilities
+                        .as_ref()
+                        .is_some_and(|c| c.contains_key(feature))),
+                "Update OneConnect on that device to use this"
+            );
+        }
         session
             .tx
             .try_send(Frame::Control(Control::GrantRequest {
@@ -176,7 +186,10 @@ impl Engine {
         session: &Session,
         feature: &str,
     ) -> Result<()> {
-        ensure!(GRANT_FEATURES.contains(&feature), "Unknown feature");
+        // A newer build may ask for a feature this one doesn't have: ignore it.
+        if !GRANT_FEATURES.contains(&feature) {
+            return Ok(());
+        }
         let mut state = lock(&self.state);
         ensure!(
             state.sessions.get(peer).is_some_and(|s| s.id == session.id),

@@ -91,6 +91,18 @@ enum FeaturePermission {
     Clipboard,
     Library,
     Media,
+    Ring,
+    Lock,
+    Awake,
+}
+
+/// Ring, Lock and Keep awake on another device.
+#[derive(Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+enum DeviceActionKind {
+    Ring,
+    Lock,
+    Awake,
 }
 
 #[derive(Deserialize, serde::Serialize)]
@@ -191,6 +203,17 @@ enum ServiceAction {
         #[serde(rename = "offerId")]
         offer_id: String,
         accept: bool,
+    },
+    RequestAction {
+        #[serde(rename = "peerId")]
+        peer_id: String,
+        kind: DeviceActionKind,
+        active: bool,
+    },
+    StopAction {
+        #[serde(rename = "peerId")]
+        peer_id: String,
+        kind: DeviceActionKind,
     },
 }
 
@@ -568,6 +591,14 @@ pub(crate) fn open_message_link(app: &tauri::AppHandle, message_id: &str) -> Res
     app.opener()
         .open_url(link, None::<&str>)
         .map_err(|_| "Couldn’t open that link.".to_owned())
+}
+
+/// Stop from a notification: this PC stops ringing for that device.
+pub(crate) fn stop_ringing_now(app: &tauri::AppHandle, peer_id: &str) {
+    let _ = app
+        .state::<ServiceState>()
+        .pool
+        .request(json!({"action":"stop_action","peerId":peer_id,"kind":"ring"}));
 }
 
 /// Accept or Decline from a notification. A stale offer is simply gone.
@@ -1079,6 +1110,24 @@ mod tests {
         )
         .is_err());
         assert!(serde_json::from_value::<ServiceAction>(json!({"action":"set_permission","peerId":"peer","permission":"commands","value":"allow"})).is_err());
+        for kind in ["ring", "lock", "awake"] {
+            assert!(serde_json::from_value::<ServiceAction>(
+                json!({"action":"set_permission","peerId":"peer","permission":kind,"value":"allow"})
+            )
+            .is_ok());
+            assert!(serde_json::from_value::<ServiceAction>(
+                json!({"action":"request_action","peerId":"peer","kind":kind,"active":true})
+            )
+            .is_ok());
+            assert!(serde_json::from_value::<ServiceAction>(
+                json!({"action":"stop_action","peerId":"peer","kind":kind})
+            )
+            .is_ok());
+        }
+        assert!(serde_json::from_value::<ServiceAction>(
+            json!({"action":"request_action","peerId":"peer","kind":"shutdown","active":true})
+        )
+        .is_err());
         assert!(serde_json::from_value::<ServiceAction>(
             json!({"action":"set_permission","peerId":"peer","permission":"text","value":"always"})
         )

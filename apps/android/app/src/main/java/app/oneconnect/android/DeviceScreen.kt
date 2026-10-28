@@ -96,7 +96,20 @@ private data class QuickAction(val icon: ImageVector, val label: String, val ena
             add(QuickAction(Icons.Outlined.PhotoLibrary, stringResource(R.string.tab_photos), online) { onSection(Section.PHOTOS) })
         }
         add(QuickAction(Icons.Outlined.NetworkCheck, stringResource(R.string.action_test_connection), online) { callbacks.command("testConnection", listOf("peerId" to peer.id)) })
+        // Ring, Lock and Keep awake appear once the device can do them and allows this phone.
+        fun running(kind: String) = state.snapshot.actions.any { !it.incoming && it.peerId == peer.id && it.kind == kind && it.error == null }
+        fun act(kind: String, active: Boolean) = callbacks.command("requestAction", listOf("peerId" to peer.id, "kind" to kind, "active" to active.toString()))
+        if (peer.supports("ring") && peer.allows("ring") == true) {
+            val ringing = running("ring")
+            add(QuickAction(Icons.Outlined.NotificationsActive, stringResource(if (ringing) R.string.action_stop_ringing else R.string.action_ring), online) { act("ring", !ringing) })
+        }
+        if (peer.supports("lock") && peer.allows("lock") == true) add(QuickAction(Icons.Outlined.Lock, stringResource(R.string.action_lock), online) { act("lock", true) })
+        if (peer.supports("awake") && peer.allows("awake") == true) {
+            val awake = running("awake")
+            add(QuickAction(Icons.Outlined.Coffee, stringResource(if (awake) R.string.action_let_sleep else R.string.action_keep_awake), online) { act("awake", !awake) })
+        }
     }
+    val refused = state.snapshot.actions.firstOrNull { !it.incoming && it.peerId == peer.id && it.error != null }
     val entries = state.snapshot.activity(peer.id)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         peer.visibleBattery()?.let { battery -> item { BatteryBadge(battery, motion) } }
@@ -116,6 +129,7 @@ private data class QuickAction(val icon: ImageVector, val label: String, val ena
                 }
             }
         }
+        refused?.error?.let { reason -> item { Text(stringResource(R.string.device_action_refused, peer.name, reason), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) } }
         if (!peer.paired) item {
             Button(onClick = { callbacks.command("connect", listOf("address" to peer.address)) }, enabled = state.running && peer.address.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.action_add)) }
         }
@@ -150,8 +164,10 @@ private data class QuickAction(val icon: ImageVector, val label: String, val ena
     }
 }
 
-private val GRANT_LABELS = mapOf("files" to R.string.grant_files, "text" to R.string.grant_text, "battery" to R.string.grant_battery, "clipboard" to R.string.grant_clipboard, "media" to R.string.grant_media, "library" to R.string.grant_library)
-private val YOU_CAN = mapOf("files" to R.string.you_can_files, "text" to R.string.you_can_text, "battery" to R.string.you_can_battery, "clipboard" to R.string.you_can_clipboard, "media" to R.string.you_can_media, "library" to R.string.you_can_library)
+private val GRANT_LABELS = mapOf("files" to R.string.grant_files, "text" to R.string.grant_text, "battery" to R.string.grant_battery, "clipboard" to R.string.grant_clipboard, "media" to R.string.grant_media, "library" to R.string.grant_library,
+    "ring" to R.string.grant_ring, "lock" to R.string.grant_lock, "awake" to R.string.grant_awake)
+private val YOU_CAN = mapOf("files" to R.string.you_can_files, "text" to R.string.you_can_text, "battery" to R.string.you_can_battery, "clipboard" to R.string.you_can_clipboard, "media" to R.string.you_can_media, "library" to R.string.you_can_library,
+    "ring" to R.string.you_can_ring, "lock" to R.string.you_can_lock, "awake" to R.string.you_can_awake)
 
 /** "Pixel 9 can…" (you control) and "You can…" (it controls), connection and Forget. */
 @Composable internal fun DeviceSettingsScreen(peer: Peer, state: AppState, motion: Boolean, onCommand: (String, List<Pair<String, String>>) -> Unit, onForgotten: () -> Unit) {
@@ -188,7 +204,7 @@ private val YOU_CAN = mapOf("files" to R.string.you_can_files, "text" to R.strin
                 }
             }
         }
-        FEATURES.filter { it != "files" }.forEach { feature ->
+        PHONE_GRANTS.filter { it != "files" }.forEach { feature ->
             item(key = "can-$feature") {
                 DevicePermissionToggle(stringResource(GRANT_LABELS.getValue(feature)), peer.permissions.allows(feature), editable, motion) { allow ->
                     onCommand("setPermission", listOf("peerId" to peer.id, "permission" to feature, "value" to if (allow) "allow" else "block"))
@@ -198,7 +214,7 @@ private val YOU_CAN = mapOf("files" to R.string.you_can_files, "text" to R.strin
         item { Text(stringResource(R.string.grant_off_note), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         item { SectionTitle(stringResource(R.string.device_settings_you_can)) }
         if (peer.grantsFromPeer == null) item { Text(stringResource(R.string.device_settings_you_can_unknown, peer.name), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        else FEATURES.forEach { feature ->
+        else FEATURES.filter { peer.supports(it) }.forEach { feature ->
             item(key = "you-$feature") {
                 val allowed = peer.allows(feature) == true
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -19,7 +19,7 @@ class ModelsTest {
         assertEquals(true, peer.allows("media"))
         assertEquals(false, peer.allows("library"))
         assertNull(Peer("old", "Old").allows("files"))
-        assertEquals(setOf("files", "text", "battery", "clipboard", "media"), trustDefaults(true).filterValues { it }.keys)
+        assertEquals(setOf("files", "text", "battery", "clipboard", "media", "ring"), trustDefaults(true).filterValues { it }.keys)
         assertEquals(setOf("files", "text"), trustDefaults(false).filterValues { it }.keys)
         assertTrue(PeerPermissions(shareMedia = true).allows("media"))
     }

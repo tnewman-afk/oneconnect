@@ -41,6 +41,8 @@ internal fun Snapshot.applyEvents(events: JsonArray): Snapshot {
             "historyRetention" -> next.copy(historyRetentionDays = text("days").toInt())
             "fileOffer" -> next.copy(fileOffers = next.fileOffers.upsert(wireJson.decodeFromJsonElement<FileOffer>(event.getValue("offer"))) { it.id })
             "fileOfferRemoved" -> next.copy(fileOffers = next.fileOffers.filterNot { it.id == text("id") })
+            "action" -> next.copy(actions = next.actions.upsert(wireJson.decodeFromJsonElement<DeviceAction>(event.getValue("action"))) { it.id })
+            "actionRemoved" -> next.copy(actions = next.actions.filterNot { it.id == text("id") })
             else -> next
         }
     }

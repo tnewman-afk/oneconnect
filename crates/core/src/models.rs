@@ -158,6 +158,10 @@ pub struct PeerPermissions {
     pub share_media: bool,
     /// With receive_files: ask the person before each file (someone else's device).
     pub ask_files: bool,
+    /// Ring this device, lock this computer, keep this computer awake.
+    pub ring_device: bool,
+    pub lock_device: bool,
+    pub keep_awake: bool,
 }
 impl Default for PeerPermissions {
     fn default() -> Self {
@@ -169,8 +173,24 @@ impl Default for PeerPermissions {
             share_library: false,
             share_media: false,
             ask_files: false,
+            ring_device: false,
+            lock_device: false,
+            keep_awake: false,
         }
     }
+}
+/// A ring or keep-awake in progress, in either direction. `incoming`: another
+/// device is doing it here. An outgoing one with `error` was refused.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceAction {
+    pub id: String,
+    pub peer_id: String,
+    pub kind: String,
+    pub incoming: bool,
+    pub since: u64,
+    #[serde(default)]
+    pub error: Option<String>,
 }
 /// "Pixel 9 wants to send report.pdf": waiting for Accept or Decline.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -283,6 +303,8 @@ pub struct Snapshot {
     pub grant_requests: Vec<GrantRequest>,
     #[serde(default)]
     pub file_offers: Vec<FileOffer>,
+    #[serde(default)]
+    pub actions: Vec<DeviceAction>,
     /// How long Activity is kept: 0 (until restart), 7 or 30 days.
     #[serde(default = "default_retention")]
     pub history_retention_days: u32,

@@ -22,6 +22,22 @@ class EngineEventsTest {
         assertTrue(asked.applyEvents(events("""[{"type":"fileOfferRemoved","id":"o"}]""")).fileOffers.isEmpty())
     }
 
+    @Test fun ringsAndKeepAwakesFollowTheEngineAndCapabilitiesDecide() {
+        val ringing = base.applyEvents(events("""[
+            {"type":"action","action":{"id":"in:pc:ring","peerId":"pc","kind":"ring","incoming":true,"since":3}},
+            {"type":"peer","peer":{"id":"pc","name":"Laptop","paired":true,"capabilities":{"ring":1,"lock":1},"permissions":{"ringDevice":true}}}
+        ]"""))
+        assertEquals("ring", ringing.actions.single().kind)
+        assertTrue(ringing.actions.single().incoming)
+        val pc = ringing.peers.single()
+        assertTrue(pc.permissions.ringDevice && pc.supports("ring") && pc.supports("lock") && !pc.supports("awake"))
+        assertTrue(pc.supports("files"))
+        assertTrue(ringing.applyEvents(events("""[{"type":"actionRemoved","id":"in:pc:ring"}]""")).actions.isEmpty())
+        // A phone can be rung, but never locked or kept awake.
+        assertEquals(listOf("files", "text", "battery", "clipboard", "media", "library", "ring"), PHONE_GRANTS)
+        assertTrue(trustDefaults(mine = true).getValue("ring") && !trustDefaults(mine = false).getValue("ring"))
+    }
+
     @Test fun eventsUpsertAndRemoveByKeyInOrder() {
         val next = base.applyEvents(events("""[
             {"type":"peer","peer":{"id":"pc","name":"Thomas's ThinkPad","paired":true,"online":true,"presence":"connected","rttMs":4}},

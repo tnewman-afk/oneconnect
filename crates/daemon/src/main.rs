@@ -27,9 +27,16 @@ fn main() -> Result<()> {
             _ => anyhow::bail!("Unknown argument"),
         }
     }
-    config.extra_features = ["battery.share", "media.share", "clipboard.sync"]
-        .map(String::from)
-        .to_vec();
+    config.extra_features = [
+        "battery.share",
+        "media.share",
+        "clipboard.sync",
+        "ring",
+        "lock",
+        "awake",
+    ]
+    .map(String::from)
+    .to_vec();
     config.name = name.unwrap_or_else(oneconnect_daemon::device::friendly_name);
     config.device_type =
         device_type.unwrap_or_else(|| oneconnect_daemon::device::device_type().into());
@@ -74,6 +81,9 @@ fn main() -> Result<()> {
         let battery = tokio::spawn(oneconnect_daemon::battery::monitor(
             std::sync::Arc::downgrade(&engine),
         ));
+        let actions = tokio::spawn(oneconnect_daemon::actions::monitor(
+            std::sync::Arc::downgrade(&engine),
+        ));
         let result = tokio::select! {
             result = oneconnect_daemon::serve(engine.clone(), &storage) => result,
             _ = tokio::signal::ctrl_c() => Ok(()),
@@ -82,6 +92,8 @@ fn main() -> Result<()> {
         let _ = media.await;
         battery.abort();
         let _ = battery.await;
+        actions.abort();
+        let _ = actions.await;
         result
     });
     engine.stop();

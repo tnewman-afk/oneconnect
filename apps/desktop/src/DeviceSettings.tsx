@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowLeft, Check, Copy, LoaderCircle, Minus, Plus, Unplug, Wifi } from 'lucide-react';
 import { DeviceIcon, PermissionSwitch, deviceTypeLabel } from './components';
-import { FEATURES, PERMISSION_FIELD, canSend, deviceStatus, peerAllows } from './model';
+import { FEATURES, PERMISSION_FIELD, canSend, deviceStatus, peerAllows, peerSupports } from './model';
 import type { Action, Feature, LocalBattery, Peer, Snapshot } from './model';
 import * as native from './service';
 import { actionKey } from './use-service';
@@ -32,10 +32,13 @@ const CAN: Record<Feature, { label: PlainKey; description?: PlainKey }> = {
   clipboard: { label: 'grant.clipboard' },
   media: { label: 'grant.media', description: 'grant.mediaDescription' },
   library: { label: 'grant.library', description: 'grant.libraryDescription' },
+  ring: { label: 'grant.ring', description: 'grant.ringDescription' },
+  lock: { label: 'grant.lock' },
+  awake: { label: 'grant.awake', description: 'grant.awakeDescription' },
 };
 /** "You can…": what the device lets this PC do. */
-const YOU_CAN: Record<Feature, PlainKey> = { files: 'youCan.files', text: 'youCan.text', battery: 'youCan.battery', clipboard: 'youCan.clipboard', media: 'youCan.media', library: 'youCan.library' };
-const ORDER: Feature[] = ['files', 'text', 'battery', 'clipboard', 'media', 'library'];
+const YOU_CAN: Record<Feature, PlainKey> = { files: 'youCan.files', text: 'youCan.text', battery: 'youCan.battery', clipboard: 'youCan.clipboard', media: 'youCan.media', library: 'youCan.library', ring: 'youCan.ring', lock: 'youCan.lock', awake: 'youCan.awake' };
+const ORDER: Feature[] = ['files', 'text', 'battery', 'clipboard', 'media', 'library', 'ring', 'lock', 'awake'];
 
 export default function DeviceSettings({ peer, data, localBattery, available, service, nickname, onNickname, onBack, onForgotten, onCopy }: Props) {
   const [forget, setForget] = useState(false);
@@ -91,7 +94,7 @@ export default function DeviceSettings({ peer, data, localBattery, available, se
 
     <section className="settings-section" aria-labelledby="you-can"><h2 id="you-can">{t('deviceSettings.youCan')}</h2>
       <p className="muted-text">{t('deviceSettings.youCanHelp', { device: peer.name })}</p>
-      {peer.grantsFromPeer == null ? <p className="small-muted">{t('deviceSettings.youCanUnknown', { device: peer.name })}</p> : <ul className="you-can-list">{ORDER.map((feature) => {
+      {peer.grantsFromPeer == null ? <p className="small-muted">{t('deviceSettings.youCanUnknown', { device: peer.name })}</p> : <ul className="you-can-list">{ORDER.filter((feature) => peerSupports(peer, feature)).map((feature) => {
         const allowed = peerAllows(peer, feature) === true;
         const key = actionKey({ action: 'request_grant', peerId: peer.id, feature });
         return <li key={feature}><span className={`grant-mark ${allowed ? 'on' : ''}`} aria-hidden="true">{allowed ? <Check size={14} /> : <Minus size={14} />}</span><span className="grant-label">{t(YOU_CAN[feature])}<span className="visually-hidden">{allowed ? t('grant.allowedSuffix') : t('grant.notAllowedSuffix')}</span></span>

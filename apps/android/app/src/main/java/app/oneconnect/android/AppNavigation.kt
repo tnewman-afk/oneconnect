@@ -259,7 +259,8 @@ class NavigationCallbacks(
 @Composable internal fun ShareSetupDialog(peer: Peer, onDone: (choices: Map<String, Boolean>, mine: Boolean) -> Unit) {
     var mine by rememberSaveable { mutableStateOf(true) }
     var choices by remember { mutableStateOf(trustDefaults(true)) }
-    val labels = mapOf("files" to R.string.grant_files, "text" to R.string.grant_text, "battery" to R.string.grant_battery, "clipboard" to R.string.grant_clipboard_setup, "media" to R.string.grant_media, "library" to R.string.grant_library)
+    val labels = mapOf("files" to R.string.grant_files, "text" to R.string.grant_text, "battery" to R.string.grant_battery, "clipboard" to R.string.grant_clipboard_setup, "media" to R.string.grant_media, "library" to R.string.grant_library,
+        "ring" to R.string.grant_ring)
     AlertDialog(onDismissRequest = { }, title = { Text(stringResource(R.string.setup_title, peer.name)) },
         text = {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -271,7 +272,7 @@ class NavigationCallbacks(
                     }
                 }
                 item { Text(stringResource(R.string.device_settings_device_can, peer.name), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
-                items(FEATURES, key = { it }) { feature ->
+                items(PHONE_GRANTS, key = { it }) { feature ->
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(choices[feature] == true, role = Role.Checkbox) { choices = choices + (feature to it) }, verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = choices[feature] == true, onCheckedChange = null)
                         Text(stringResource(labels.getValue(feature)), modifier = Modifier.padding(start = 12.dp))

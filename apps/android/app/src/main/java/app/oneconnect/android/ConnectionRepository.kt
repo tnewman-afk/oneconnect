@@ -296,6 +296,11 @@ object ConnectionRepository {
         if (action == "connect") { connect(fields.firstOrNull { it.first == "address" }?.second.orEmpty()); return }
         execute {
             call(action, fields.associate { it.first to JsonPrimitive(it.second) })
+            if (action == "requestAction" && fields.any { it == "kind" to "lock" }) {
+                val peer = fields.firstOrNull { it.first == "peerId" }?.second
+                val name = mutable.value.snapshot.peers.find { it.id == peer }?.name.orEmpty()
+                mutable.update { it.copy(notice = uiText(R.string.device_lock_sent, name)) }
+            }
             if (action == "rejectPairing") {
                 val rejected = fields.firstOrNull { it.first == "requestId" }?.second
                 mutable.update { state -> state.copy(
@@ -315,6 +320,22 @@ object ConnectionRepository {
             context.getSharedPreferences("oneconnect", Context.MODE_PRIVATE).edit().remove("device_name").apply()
             refresh()
         }
+    }
+
+    /** Ring, lock or keep awake another device (`active`), or stop. */
+    suspend fun requestAction(peerId: String, kind: String, active: Boolean) = execute {
+        call("requestAction", mapOf("peerId" to JsonPrimitive(peerId), "kind" to JsonPrimitive(kind), "active" to JsonPrimitive(active)))
+        if (kind == "lock") {
+            val name = mutable.value.snapshot.peers.find { it.id == peerId }?.name.orEmpty()
+            mutable.update { it.copy(notice = uiText(R.string.device_lock_sent, name)) }
+        }
+        refresh()
+    }
+
+    /** Stop a ring or keep-awake that another device started here. */
+    suspend fun stopAction(peerId: String, kind: String) = execute {
+        call("stopAction", mapOf("peerId" to JsonPrimitive(peerId), "kind" to JsonPrimitive(kind)))
+        refresh()
     }
 
     suspend fun sendText(peerId: String, text: String, kind: String = "text") = execute {

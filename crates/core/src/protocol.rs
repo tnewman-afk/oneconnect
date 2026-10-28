@@ -129,6 +129,16 @@ pub(crate) enum Control {
     Bye {
         reason: String,
     },
+    /// Ring, lock or keep awake (see actions.rs); only to devices that list `kind`.
+    Action {
+        kind: String,
+        active: bool,
+    },
+    ActionState {
+        kind: String,
+        active: bool,
+        error: Option<String>,
+    },
     /// Receipts for text, links and clipboard.
     Delivered {
         id: String,

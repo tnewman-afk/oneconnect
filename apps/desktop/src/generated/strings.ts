@@ -45,6 +45,14 @@ export interface StringParams {
   "action.show": undefined;
   "action.showInFolder": undefined;
   "action.testConnection": undefined;
+  "action.ring": undefined;
+  "action.stopRinging": undefined;
+  "action.lock": undefined;
+  "action.keepAwake": undefined;
+  "action.letSleep": undefined;
+  "action.stop": undefined;
+  "banner.ringing": { "device": string | number };
+  "banner.awake": { "device": string | number };
   "action.tryAgain": undefined;
   "action.pause": undefined;
   "action.resume": undefined;
@@ -68,11 +76,17 @@ export interface StringParams {
   "device.unread": { "count": number };
   "device.settingsNamed": { "device": string | number };
   "device.quickActions": undefined;
+  "device.remoteActions": { "device": string | number };
   "device.sections": { "device": string | number };
   "device.activityWith": { "device": string | number };
   "device.offlineReason": { "device": string | number };
   "device.noFilesShared": { "device": string | number };
   "device.noMediaShared": { "device": string | number };
+  "device.notAllowed": { "feature": string | number; "device": string | number };
+  "device.ringing": { "device": string | number };
+  "device.keepingAwake": { "device": string | number };
+  "device.actionRefused": { "device": string | number; "reason": string | number };
+  "device.lockSent": { "device": string | number };
   "deviceType.phone": undefined;
   "deviceType.tablet": undefined;
   "deviceType.laptop": undefined;
@@ -210,6 +224,11 @@ export interface StringParams {
   "grant.mediaDescription": undefined;
   "grant.library": undefined;
   "grant.libraryDescription": undefined;
+  "grant.ring": undefined;
+  "grant.ringDescription": undefined;
+  "grant.lock": undefined;
+  "grant.awake": undefined;
+  "grant.awakeDescription": undefined;
   "grant.offNote": undefined;
   "grant.allowedSuffix": undefined;
   "grant.notAllowedSuffix": undefined;
@@ -219,6 +238,9 @@ export interface StringParams {
   "youCan.clipboard": undefined;
   "youCan.media": undefined;
   "youCan.library": undefined;
+  "youCan.ring": undefined;
+  "youCan.lock": undefined;
+  "youCan.awake": undefined;
   "ask.incoming": { "device": string | number; "feature": string | number };
   "ask.namedFeature": { "device": string | number; "feature": string | number };
   "access.files": undefined;
@@ -227,6 +249,9 @@ export interface StringParams {
   "access.clipboard": undefined;
   "access.media": undefined;
   "access.library": undefined;
+  "access.ring": undefined;
+  "access.lock": undefined;
+  "access.awake": undefined;
   "access.summary": { "device": string | number; "list": string | number };
   "access.nothing": { "device": string | number };
   "forget.question": { "device": string | number };
@@ -511,6 +536,9 @@ export interface StringParams {
   "notify.openLink": undefined;
   "notify.pairingScannedBody": undefined;
   "notify.background": undefined;
+  "notify.ringing": { "device": string | number };
+  "notify.ringingBody": { "device": string | number };
+  "notify.stop": undefined;
   "notify.backgroundBody": undefined;
   "settings.shortcuts": undefined;
   "settings.globalShortcut": undefined;
@@ -621,6 +649,8 @@ export interface StringParams {
   "phone.notifyReceiving": undefined;
   "phone.notifyStopping": undefined;
   "phone.notifyInProgress": undefined;
+  "phone.channelRing": undefined;
+  "phone.ringing": { "device": string | number };
   "phone.fileSaved": undefined;
   "phone.saveFailed": undefined;
   "phone.openFailed": undefined;
@@ -786,6 +816,38 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   "action.testConnection": [
     "Test connection"
   ],
+  "action.ring": [
+    "Ring"
+  ],
+  "action.stopRinging": [
+    "Stop ringing"
+  ],
+  "action.lock": [
+    "Lock"
+  ],
+  "action.keepAwake": [
+    "Keep awake"
+  ],
+  "action.letSleep": [
+    "Let it sleep"
+  ],
+  "action.stop": [
+    "Stop"
+  ],
+  "banner.ringing": [
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " is ringing this PC"
+  ],
+  "banner.awake": [
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " is keeping this PC awake"
+  ],
   "action.tryAgain": [
     "Try again"
   ],
@@ -883,6 +945,13 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   "device.quickActions": [
     "Quick actions"
   ],
+  "device.remoteActions": [
+    "Do something on ",
+    {
+      "type": "arg",
+      "name": "device"
+    }
+  ],
   "device.sections": [
     {
       "type": "arg",
@@ -919,6 +988,53 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
       "name": "device"
     },
     " doesn’t let you control its media."
+  ],
+  "device.notAllowed": [
+    {
+      "type": "arg",
+      "name": "feature"
+    },
+    ": ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " hasn’t allowed this."
+  ],
+  "device.ringing": [
+    "Ringing ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    "…"
+  ],
+  "device.keepingAwake": [
+    "Keeping ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " awake"
+  ],
+  "device.actionRefused": [
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " didn’t do that: ",
+    {
+      "type": "arg",
+      "name": "reason"
+    }
+  ],
+  "device.lockSent": [
+    "Asked ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " to lock"
   ],
   "deviceType.phone": [
     "phone"
@@ -1606,6 +1722,21 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   "grant.libraryDescription": [
     "Only files you add under Settings › Shared files."
   ],
+  "grant.ring": [
+    "Ring this device"
+  ],
+  "grant.ringDescription": [
+    "Plays an alarm for up to 30 seconds, so you can find it."
+  ],
+  "grant.lock": [
+    "Lock this PC"
+  ],
+  "grant.awake": [
+    "Keep this PC awake"
+  ],
+  "grant.awakeDescription": [
+    "Stops sleep and the screen turning off until it lets go or disconnects."
+  ],
   "grant.offNote": [
     "Turning something off stops new items. Items you already received stay in Activity."
   ],
@@ -1632,6 +1763,15 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "youCan.library": [
     "Browse its shared files"
+  ],
+  "youCan.ring": [
+    "Ring it"
+  ],
+  "youCan.lock": [
+    "Lock it"
+  ],
+  "youCan.awake": [
+    "Keep it awake"
   ],
   "ask.incoming": [
     {
@@ -1673,6 +1813,15 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "access.library": [
     "browse your shared files"
+  ],
+  "access.ring": [
+    "ring this device"
+  ],
+  "access.lock": [
+    "lock this PC"
+  ],
+  "access.awake": [
+    "keep this PC awake"
   ],
   "access.summary": [
     {
@@ -2949,6 +3098,24 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   "notify.background": [
     "OneConnect is still running"
   ],
+  "notify.ringing": [
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " is ringing this device"
+  ],
+  "notify.ringingBody": [
+    "Stop it here or on ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    "."
+  ],
+  "notify.stop": [
+    "Stop"
+  ],
   "notify.backgroundBody": [
     "Files and messages keep arriving. Open OneConnect from your app launcher to see them."
   ],
@@ -3312,6 +3479,16 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "phone.notifyInProgress": [
     "Transfer in progress"
+  ],
+  "phone.channelRing": [
+    "Ringing"
+  ],
+  "phone.ringing": [
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " is ringing this phone"
   ],
   "phone.fileSaved": [
     "File saved"
