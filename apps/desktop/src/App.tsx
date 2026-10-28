@@ -6,6 +6,7 @@ import type { View } from './Sidebar';
 import DevicePage from './DevicePage';
 import DeviceSettings from './DeviceSettings';
 import Settings from './Settings';
+import ClipboardHistory from './ClipboardHistory';
 import type { HostSettings } from './Settings';
 import CommandPalette from './CommandPalette';
 import type { Command } from './CommandPalette';
@@ -219,7 +220,7 @@ export default function App() {
         <DevicePage key={selected.id} peer={{ ...selected, name: nameOf(selected) }} data={data} available={available} service={state} handlers={handlers} filesBusy={fileQueue.busy} onBack={back} onSettings={() => setView({ kind: 'device', id: selected.id, settings: true })} onSendFiles={() => void sendFiles(selected)} onSendClipboard={() => void sendClipboard(selected)} onPaste={paste} onHelp={() => setDialog('help')} clipboardPending={pending(`clipboard:${selected.id}`)} clipboardError={errorFor(`clipboard:${selected.id}`)} />
       </div>}
       {selected && data && deviceView?.settings && <DeviceSettings key={selected.id} peer={selected} data={data} localBattery={data.localBattery} available={available} service={state} nickname={preferences.nicknames[selected.id] ?? ''} onNickname={(nickname) => update((current) => { const nicknames = { ...current.nicknames }; if (nickname) nicknames[selected.id] = nickname; else delete nicknames[selected.id]; return { nicknames }; })} onBack={() => setView({ kind: 'device', id: selected.id })} onForgotten={() => { setView({ kind: 'home' }); setToast(t('toast.forgotten', { device: selected.name })); }} onCopy={(text) => void copy(text)} />}
-      {view.kind === 'activity' && <ActivityView data={data} handlers={handlers} batch={batch} cancelling={fileQueue.cancelling} onCancelBatch={() => void fileQueue.cancel()} onBack={back} />}
+      {view.kind === 'activity' && <ActivityView data={data} handlers={handlers} batch={batch} cancelling={fileQueue.cancelling} onCancelBatch={() => void fileQueue.cancel()} onBack={back} onCopy={(text) => void copy(text)} />}
       {view.kind === 'settings' && <><Settings data={data} available={available} service={state} preferences={preferences} onPreferences={update} host={host} onHost={(change) => void changeHost(change)} hostError={hostError} onCopy={copy} onOpenReceived={() => service.openReceiveFolder().catch((failure) => setToast(friendlyError(failure)))} onOpenDevice={(peer) => setView({ kind: 'device', id: peer.id, settings: true })} onHelp={() => setDialog('help')} onShortcuts={() => setDialog('shortcuts')} onQuit={() => void service.quitApp().catch((failure) => setToast(friendlyError(failure)))} />{back && <button className="text-button back-link" onClick={back}>{t('action.backToDevices')}</button>}</>}
     </main>}
     {drop && <div className="drop-overlay" aria-hidden="true"><Upload size={32} /><strong>{dropTarget ? t('drop.to', { device: nameOf(dropTarget) }) : t('drop.chooseDevice')}</strong></div>}
@@ -233,7 +234,7 @@ export default function App() {
   </div>;
 }
 
-function ActivityView({ data, handlers, batch, cancelling, onCancelBatch, onBack }: { data?: Snapshot; handlers: ActivityHandlers; batch: FileBatch | null; cancelling: boolean; onCancelBatch: () => void; onBack?: () => void }) {
+function ActivityView({ data, handlers, batch, cancelling, onCancelBatch, onBack, onCopy }: { data?: Snapshot; handlers: ActivityHandlers; batch: FileBatch | null; cancelling: boolean; onCancelBatch: () => void; onBack?: () => void; onCopy: (text: string) => void }) {
   const [filter, setFilter] = useState('all');
   const peers = data?.peers ?? [];
   const entries = activityOf(data, filter === 'all' ? undefined : filter).slice().reverse();
@@ -241,6 +242,7 @@ function ActivityView({ data, handlers, batch, cancelling, onCancelBatch, onBack
     <header className="page-heading">{onBack && <button className="icon-button back-button" onClick={onBack} aria-label={t('action.backToDevices')}><ArrowLeft size={20} /></button>}<h1>{t('nav.activity')}</h1>
       <label className="source-field"><span>{t('activity.show')}</span><select value={filter} onChange={(event) => setFilter(event.target.value)}><option value="all">{t('activity.allDevices')}</option>{peers.filter((peer) => peer.paired).map((peer) => <option key={peer.id} value={peer.id}>{peer.name}</option>)}</select></label></header>
     {batch && <BatchPanel batch={batch} cancelling={cancelling} onCancel={onCancelBatch} />}
+    <ClipboardHistory data={data} onCopy={onCopy} onOpenReceived={(id) => { const transfer = data?.transfers.find((tr) => tr.id === id); if (transfer) handlers.onOpenFile(transfer, false); }} />
     {entries.length ? <ActivityList entries={entries} peers={peers} showPeer handlers={handlers} label={t('nav.activity')} /> : <EmptyState icon={<History size={28} />} title={t('activity.emptyTitle')} description={t('activity.emptyAll')} />}
     {data?.receiveDirectory && <p className="small-muted receive-location">{t('activity.savedTo', { path: data.receiveDirectory })}</p>}
   </div>;

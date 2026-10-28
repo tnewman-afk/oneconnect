@@ -123,6 +123,18 @@ describe('device-first desktop shell', () => {
     await user.click(screen.getByRole('button', { name: 'Don’t share Chat' }));
     expect(service.perform).toHaveBeenCalledWith({ action: 'channel_send', peerId: 'phone', channel: 'notifications', key: 'mute', body: { app: 'com.chat' } });
   });
+  it('keeps a clipboard history to copy from again', async () => {
+    const user = userEvent.setup();
+    start({ ...data, peers: [phone], messages: [{ id: 'c1', peerId: 'phone', text: 'Wi-Fi code 4417', kind: 'clipboardSync', receivedAt: now, direction: 'receive' }],
+      transfers: [{ id: 'img', peerId: 'phone', fileName: 'clipboard-1700000000.png', totalBytes: 10, transferredBytes: 10, direction: 'receive', status: 'complete', startedAt: now - 5 }] });
+    vi.mocked(service.writeClipboard).mockResolvedValue(undefined);
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'Activity' }));
+    await user.click(screen.getByText('Clipboard history'));
+    expect(screen.getByText('Image from Pixel 9')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Copy again: Wi-Fi code 4417' }));
+    expect(service.writeClipboard).toHaveBeenCalledWith('Wi-Fi code 4417');
+  });
   it('changes the volume of a device that lets this PC control its media', async () => {
     const user = userEvent.setup();
     start({ ...data, peers: [{ ...phone, grantsFromPeer: ['files', 'text', 'media'] }], channels: [{ id: 'phone/volume/output', peerId: 'phone', channel: 'volume', key: 'output', body: { level: 40, muted: false }, updatedAt: now }] });

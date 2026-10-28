@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// Each channel and the grant that allows it.
-pub const CHANNELS: [(&str, &str); 7] = [
+pub const CHANNELS: [(&str, &str); 8] = [
     ("volume", "media"),
     ("calls", "media"),
     ("notifications", "notifications"),
@@ -27,6 +27,7 @@ pub const CHANNELS: [(&str, &str); 7] = [
     ("commands", "commands"),
     ("folders", "library"),
     ("photos", "photos"),
+    ("clipboard", "clipboard"),
 ];
 const MAX_BODY: usize = 48 * 1024;
 const MAX_KEY: usize = 200;

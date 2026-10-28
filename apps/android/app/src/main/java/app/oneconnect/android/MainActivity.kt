@@ -202,7 +202,20 @@ class MainActivity : ComponentActivity() {
     private fun shareClipboard() {
         val snapshot = ConnectionRepository.state.value.snapshot
         if (snapshot.peers.none { it.paired && it.online && it.permissions.syncClipboard }) { ClipboardSync.changed("", emptyList()); return }
-        val text = runCatching { getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString() }.getOrNull().orEmpty()
+        val item = runCatching { getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0) }.getOrNull()
+        val image = item?.uri?.takeIf { item.text.isNullOrEmpty() && contentResolver.getType(it)?.startsWith("image/") == true }
+        // A copied image goes as a file to devices with shared clipboard, announced so they paste it.
+        if (image != null) {
+            ClipboardSync.changed(image.toString(), snapshot.peers).forEach { peer ->
+                lifecycleScope.launch {
+                    val name = runCatching { contentResolver.query(image, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } }.getOrNull()
+                    if (name != null && ConnectionRepository.channelSend(peer, "clipboard", "image", kotlinx.serialization.json.buildJsonObject { put("name", kotlinx.serialization.json.JsonPrimitive(name)) }))
+                        ConnectionRepository.sendFile(this@MainActivity, peer, image)
+                }
+            }
+            return
+        }
+        val text = item?.text?.toString().orEmpty()
         // Respect Android's sensitive-content flag, set by password managers.
         val sensitive = runCatching { getSystemService(ClipboardManager::class.java).primaryClipDescription?.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true }.getOrDefault(false)
         if (sensitive) return

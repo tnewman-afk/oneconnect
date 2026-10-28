@@ -4,11 +4,50 @@
 //! one (Windows) or, where it cannot, by a check that runs only while a
 //! device has clipboard sharing on.
 use oneconnect_core::{Engine, Snapshot};
+use sha2::{Digest, Sha256};
 use std::{
     collections::HashSet,
+    path::{Path, PathBuf},
     sync::{mpsc, Arc, Mutex, Weak},
-    time::Duration,
+    time::{Duration, Instant},
 };
+
+/// Copied images larger than this (as pixels) stay on this computer.
+const MAX_IMAGE_BYTES: usize = 64 * 1024 * 1024;
+/// How long an announced image may take to arrive.
+const IMAGE_WAIT: Duration = Duration::from_secs(120);
+/// Images a device said it is sending to this clipboard: (device, file name, when).
+static EXPECTED: Mutex<Vec<(String, String, Instant)>> = Mutex::new(Vec::new());
+
+/// A device allowed to use this clipboard is sending a copied image as `name`.
+pub fn expect_image(peer: &str, name: &str) {
+    if oneconnect_core::validate_file_name(name).is_err() {
+        return;
+    }
+    let mut expected = EXPECTED.lock().unwrap_or_else(|p| p.into_inner());
+    expected.retain(|(_, _, at)| at.elapsed() < IMAGE_WAIT);
+    if expected.len() < 8 {
+        expected.push((peer.to_owned(), name.to_owned(), Instant::now()));
+    }
+}
+/// A received file that was announced as a clipboard image, once.
+fn arrived_image(snapshot: &Snapshot) -> Option<PathBuf> {
+    let mut expected = EXPECTED.lock().unwrap_or_else(|p| p.into_inner());
+    let index = expected.iter().position(|(peer, name, at)| {
+        at.elapsed() < IMAGE_WAIT
+            && snapshot.transfers.iter().any(|t| {
+                &t.peer_id == peer
+                    && &t.file_name == name
+                    && t.direction == "receive"
+                    && t.status == "complete"
+            })
+    })?;
+    let (_, name, _) = expected.remove(index);
+    Some(Path::new(&snapshot.receive_directory).join(name))
+}
+fn image_hash(image: &arboard::ImageData<'_>) -> String {
+    hex::encode(Sha256::digest(&image.bytes))
+}
 
 const FALLBACK_CHECK: Duration = Duration::from_millis(750);
 
@@ -16,6 +55,8 @@ const FALLBACK_CHECK: Duration = Duration::from_millis(750);
 struct Shared {
     /// The text we last set or sent; an echo of it is not a new copy.
     previous: Mutex<Option<String>>,
+    /// The same for images, by hash.
+    previous_image: Mutex<Option<String>>,
     /// Online devices with shared clipboard on, on this side.
     peers: Mutex<HashSet<String>>,
 }
@@ -91,6 +132,24 @@ fn incoming(engine: Weak<Engine>, shared: Arc<Shared>, wake_outgoing: mpsc::Send
                     let _ = clipboard.set_text(&message.text);
                 }
             }
+            if let Some(path) = arrived_image(&snapshot) {
+                if clipboard.is_none() {
+                    clipboard = arboard::Clipboard::new().ok();
+                }
+                let decoded = image::open(&path).ok().map(|i| i.to_rgba8());
+                if let (Some(clipboard), Some(rgba)) = (clipboard.as_mut(), decoded) {
+                    let data = arboard::ImageData {
+                        width: rgba.width() as usize,
+                        height: rgba.height() as usize,
+                        bytes: rgba.into_raw().into(),
+                    };
+                    *shared
+                        .previous_image
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner()) = Some(image_hash(&data));
+                    let _ = clipboard.set_image(data);
+                }
+            }
             seen = snapshot.messages.iter().map(|m| m.id.clone()).collect();
             if runtime.block_on(changes.changed()).is_err() {
                 break;
@@ -138,6 +197,10 @@ fn outgoing(engine: Weak<Engine>, shared: Arc<Shared>, copies: mpsc::Receiver<()
                 clipboard = arboard::Clipboard::new().ok();
             }
             let Some(text) = clipboard.as_mut().and_then(|c| c.get_text().ok()) else {
+                // Not text: perhaps an image, sent as a file to devices that take clipboard images.
+                if let Some(image) = clipboard.as_mut().and_then(|c| c.get_image().ok()) {
+                    send_image(&engine, &shared, &peers, &mut announced, image);
+                }
                 continue;
             };
             let mut previous = shared.previous.lock().unwrap_or_else(|p| p.into_inner());
@@ -163,6 +226,64 @@ fn outgoing(engine: Weak<Engine>, shared: Arc<Shared>, copies: mpsc::Receiver<()
     });
 }
 
+fn send_image(
+    engine: &Arc<Engine>,
+    shared: &Shared,
+    peers: &HashSet<String>,
+    announced: &mut HashSet<String>,
+    image: arboard::ImageData<'_>,
+) {
+    let hash = image_hash(&image);
+    let mut previous = shared
+        .previous_image
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
+    let fresh = previous.as_ref().is_some_and(|old| old != &hash);
+    let first = previous.is_none();
+    *previous = Some(hash);
+    drop(previous);
+    let targets: Vec<String> = peers.intersection(announced).cloned().collect();
+    *announced = peers.clone();
+    if first
+        || !fresh
+        || image.bytes.len() > MAX_IMAGE_BYTES
+        || crate::system::clipboard_is_sensitive()
+    {
+        return;
+    }
+    let Some(rgba) = image::RgbaImage::from_raw(
+        image.width as u32,
+        image.height as u32,
+        image.bytes.into_owned(),
+    ) else {
+        return;
+    };
+    let dir = std::env::temp_dir().join("oneconnect-clipboard");
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let name = format!("clipboard-{seconds}.png");
+    let path = dir.join(&name);
+    if std::fs::create_dir_all(&dir).is_err() || rgba.save(&path).is_err() {
+        return;
+    }
+    for peer in targets {
+        // Announce first, so the device puts it on its clipboard when it arrives.
+        if engine
+            .channel_send(
+                &peer,
+                "clipboard",
+                "image",
+                serde_json::json!({ "name": name }),
+            )
+            .is_ok()
+        {
+            let _ = engine.send_file(&peer, &path);
+        }
+    }
+}
+
 fn sync_peers(snapshot: &Snapshot) -> HashSet<String> {
     snapshot
         .peers
@@ -170,4 +291,33 @@ fn sync_peers(snapshot: &Snapshot) -> HashSet<String> {
         .filter(|p| p.paired && p.online && p.permissions.sync_clipboard)
         .map(|p| p.id.clone())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_an_announced_image_from_that_device_goes_on_the_clipboard_once() {
+        let snapshot = |peer: &str, name: &str| -> Snapshot {
+            serde_json::from_value(serde_json::json!({
+                "localDevice": {"id": "pc", "name": "PC", "platform": "windows", "deviceType": "desktop", "port": 1},
+                "peers": [], "pairingRequests": [], "messages": [], "discoveryRunning": false,
+                "receiveDirectory": "/received",
+                "transfers": [{"id": "t", "peerId": peer, "fileName": name, "totalBytes": 1, "transferredBytes": 1,
+                    "direction": "receive", "status": "complete", "error": null}]
+            }))
+            .unwrap()
+        };
+        assert!(arrived_image(&snapshot("phone", "clipboard-1.png")).is_none());
+        expect_image("phone", "clipboard-1.png");
+        expect_image("phone", "../escape.png");
+        assert!(arrived_image(&snapshot("other", "clipboard-1.png")).is_none());
+        assert_eq!(
+            arrived_image(&snapshot("phone", "clipboard-1.png")),
+            Some(Path::new("/received").join("clipboard-1.png"))
+        );
+        assert!(arrived_image(&snapshot("phone", "clipboard-1.png")).is_none());
+        assert!(arrived_image(&snapshot("phone", "../escape.png")).is_none());
+    }
 }

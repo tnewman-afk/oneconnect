@@ -13,7 +13,8 @@ tokio.workspace = true
 sha2.workspace = true
 hex.workspace = true
 fs2 = "0.4"
-arboard = { version = "3.6", default-features = false }
+arboard = { version = "3.6", default-features = false, features = ["image-data"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

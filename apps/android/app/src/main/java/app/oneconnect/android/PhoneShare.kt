@@ -88,6 +88,10 @@ internal class PhoneShare(private val context: Context, private val scope: Corou
                 val app = (body["app"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.length <= 200 } ?: return
                 withContext(Dispatchers.Main) { PhoneListener.setMuted(context, app, true) }
             }
+            "clipboard" to "image" -> {
+                val name = (body["name"] as? JsonPrimitive)?.contentOrNull ?: return
+                withContext(Dispatchers.Main) { ClipboardSync.expectImage(message.peerId, name) }
+            }
             "photos" to "get" -> {
                 val id = (body["id"] as? JsonPrimitive)?.longOrNull ?: return
                 ConnectionRepository.sendFile(context, message.peerId, ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id))

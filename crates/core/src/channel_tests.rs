@@ -50,7 +50,7 @@ fn grants(engine: &Engine, of: &str) -> Vec<String> {
         .and_then(|p| p.grants_from_peer)
         .unwrap_or_default()
 }
-const ALL: [&str; 7] = [
+const ALL: [&str; 8] = [
     "volume",
     "calls",
     "notifications",
@@ -58,6 +58,7 @@ const ALL: [&str; 7] = [
     "commands",
     "folders",
     "photos",
+    "clipboard",
 ];
 
 #[test]

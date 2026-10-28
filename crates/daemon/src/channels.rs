@@ -213,6 +213,11 @@ async fn handle(
             let outcome = run_command(&id).await;
             reply("result", json!({ "id": id, "error": outcome.err() }));
         }
+        ("clipboard", "image") => {
+            if let Some(name) = body["name"].as_str() {
+                crate::clipboard::expect_image(&peer_id, name);
+            }
+        }
         ("folders", "list") => {
             let request = body["request"].as_str().unwrap_or_default();
             let root = body["root"].as_str().unwrap_or_default();

@@ -3,13 +3,24 @@ package app.oneconnect.android
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.core.content.FileProvider
+import java.io.File
 
 /** Process-owned so activity recreation cannot replay clipboard history. Call on Main. */
 object ClipboardSync {
     private val seen = linkedSetOf<String>()
     private val changes = ClipboardChanges()
+    /** Images a device allowed to use this clipboard said it is sending: (device, file name, when). */
+    private val expected = mutableListOf<Triple<String, String, Long>>()
+
+    fun expectImage(peer: String, name: String) {
+        val now = System.currentTimeMillis()
+        expected.removeAll { now - it.third > IMAGE_WAIT_MS }
+        if (expected.size < 8 && name.isNotBlank() && name.none { it == '/' || it == '\\' }) expected += Triple(peer, name, now)
+    }
 
     fun receive(context: Context, snapshot: Snapshot) {
+        receiveImage(context, snapshot)
         val incoming = snapshot.received.filter { it.id !in seen }
         seen.addAll(snapshot.messages.map { it.id })
         while (seen.size > 400) seen.remove(seen.first())
@@ -25,7 +36,22 @@ object ClipboardSync {
         }
     }
 
+    /** An announced image that arrived goes on the clipboard, once. */
+    private fun receiveImage(context: Context, snapshot: Snapshot) {
+        val arrived = expected.firstOrNull { (peer, name, _) ->
+            snapshot.transfers.any { it.peerId == peer && it.fileName == name && it.direction == "receive" && it.status == "complete" }
+        } ?: return
+        expected.remove(arrived)
+        runCatching {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", File(snapshot.receiveDirectory, arrived.second))
+            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newUri(context.contentResolver, "OneConnect", uri))
+            changes.received(uri.toString())
+        }
+    }
+
     fun changed(text: String, peers: List<Peer>): List<String> = changes.changed(text, peers)
+
+    private const val IMAGE_WAIT_MS = 120_000L
 }
 
 internal class ClipboardChanges {

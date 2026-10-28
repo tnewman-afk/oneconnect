@@ -44,6 +44,7 @@ fn main() -> Result<()> {
         "photos",
         "input.share",
         "commands.share",
+        "clipboard",
     ]
     .map(String::from)
     .to_vec();

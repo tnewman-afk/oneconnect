@@ -79,6 +79,7 @@ fn dispatch(
                 "commands",
                 "folders",
                 "photos",
+                "clipboard",
                 "notifications.share",
                 "photos.share",
                 "calls.share",
