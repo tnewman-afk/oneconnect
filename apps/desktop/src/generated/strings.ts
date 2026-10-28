@@ -99,6 +99,70 @@ export interface StringParams {
   "status.normal": undefined;
   "status.vibrate": undefined;
   "status.silent": undefined;
+  "input.padHelp": undefined;
+  "input.pad": { "device": string | number };
+  "input.leftClick": undefined;
+  "input.rightClick": undefined;
+  "input.type": { "device": string | number };
+  "input.sendText": undefined;
+  "key.escape": undefined;
+  "key.tab": undefined;
+  "key.enter": undefined;
+  "key.backspace": undefined;
+  "key.left": undefined;
+  "key.right": undefined;
+  "key.up": undefined;
+  "key.down": undefined;
+  "presenter.next": undefined;
+  "presenter.previous": undefined;
+  "presenter.start": undefined;
+  "presenter.end": undefined;
+  "presenter.black": undefined;
+  "presenter.help": undefined;
+  "command.lock": undefined;
+  "command.sleep": undefined;
+  "command.shutdown": undefined;
+  "command.mute": undefined;
+  "command.confirm": { "action": string | number; "device": string | number };
+  "command.run": undefined;
+  "command.failed": { "action": string | number; "reason": string | number };
+  "command.done": { "action": string | number; "device": string | number };
+  "device.commands": { "device": string | number };
+  "volume.label": undefined;
+  "volume.level": { "level": string | number };
+  "volume.mute": undefined;
+  "volume.unmute": undefined;
+  "folders.title": undefined;
+  "folders.none": { "device": string | number };
+  "folders.empty": undefined;
+  "folders.up": undefined;
+  "folders.download": { "name": string | number };
+  "folders.loading": undefined;
+  "folders.sending": { "name": string | number };
+  "notifications.none": { "device": string | number };
+  "notifications.reply": undefined;
+  "notifications.replyTo": { "title": string | number };
+  "notifications.send": undefined;
+  "notifications.dismiss": undefined;
+  "notifications.access": undefined;
+  "notifications.accessHelp": undefined;
+  "notifications.mute": { "app": string | number };
+  "notifications.unmute": { "app": string | number };
+  "notifications.muted": undefined;
+  "photos.recent": undefined;
+  "photos.copy": { "name": string | number };
+  "photos.access": undefined;
+  "photos.accessHelp": undefined;
+  "photos.none": { "device": string | number };
+  "clipboard.history": undefined;
+  "clipboard.historyEmpty": undefined;
+  "clipboard.copyAgain": undefined;
+  "clipboard.image": { "device": string | number };
+  "clipboard.imageCopied": { "device": string | number };
+  "widget.name": undefined;
+  "widget.description": undefined;
+  "widget.none": undefined;
+  "widget.offline": undefined;
   "deviceType.phone": undefined;
   "deviceType.tablet": undefined;
   "deviceType.laptop": undefined;
@@ -136,6 +200,9 @@ export interface StringParams {
   "tab.browseFiles": undefined;
   "tab.photos": undefined;
   "tab.media": undefined;
+  "tab.notifications": undefined;
+  "tab.touchpad": undefined;
+  "tab.presenter": undefined;
   "time.today": undefined;
   "time.yesterday": undefined;
   "time.earlier": undefined;
@@ -221,6 +288,10 @@ export interface StringParams {
   "deviceSettings.whenAway": { "device": string | number };
   "deviceSettings.lockWhenAway": undefined;
   "deviceSettings.lockWhenAwayHelp": { "device": string | number };
+  "deviceSettings.pauseForCalls": undefined;
+  "deviceSettings.pauseForCallsHelp": undefined;
+  "deviceSettings.sendScreenshots": undefined;
+  "deviceSettings.sendScreenshotsHelp": { "device": string | number };
   "deviceSettings.sharedCount": { "count": number };
   "deviceSettings.connection": undefined;
   "deviceSettings.status": undefined;
@@ -248,6 +319,14 @@ export interface StringParams {
   "grant.openDescription": undefined;
   "grant.status": undefined;
   "grant.statusDescription": undefined;
+  "grant.notifications": undefined;
+  "grant.notificationsDescription": undefined;
+  "grant.photos": undefined;
+  "grant.photosDescription": undefined;
+  "grant.input": undefined;
+  "grant.inputDescription": undefined;
+  "grant.commands": undefined;
+  "grant.commandsDescription": undefined;
   "grant.offNote": undefined;
   "grant.allowedSuffix": undefined;
   "grant.notAllowedSuffix": undefined;
@@ -262,6 +341,10 @@ export interface StringParams {
   "youCan.awake": undefined;
   "youCan.open": undefined;
   "youCan.status": undefined;
+  "youCan.notifications": undefined;
+  "youCan.photos": undefined;
+  "youCan.input": undefined;
+  "youCan.commands": undefined;
   "ask.incoming": { "device": string | number; "feature": string | number };
   "ask.namedFeature": { "device": string | number; "feature": string | number };
   "access.files": undefined;
@@ -275,6 +358,10 @@ export interface StringParams {
   "access.awake": undefined;
   "access.open": undefined;
   "access.status": undefined;
+  "access.notifications": undefined;
+  "access.photos": undefined;
+  "access.input": undefined;
+  "access.commands": undefined;
   "access.summary": { "device": string | number; "list": string | number };
   "access.nothing": { "device": string | number };
   "forget.question": { "device": string | number };
@@ -566,6 +653,17 @@ export interface StringParams {
   "settings.shortcuts": undefined;
   "settings.globalShortcut": undefined;
   "settings.globalShortcutHelp": undefined;
+  "settings.quickActions": undefined;
+  "settings.quickActionsHelp": undefined;
+  "settings.commandName": undefined;
+  "settings.commandLine": undefined;
+  "settings.addCommand": undefined;
+  "settings.removeCommand": { "name": string | number };
+  "settings.sharedFolders": undefined;
+  "settings.sharedFoldersHelp": undefined;
+  "settings.addFolder": undefined;
+  "settings.removeFolder": { "name": string | number };
+  "settings.noFolders": undefined;
   "shortcut.globalClipboard": undefined;
   "scan.title": undefined;
   "scan.help": undefined;
@@ -1116,6 +1214,289 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   "status.silent": [
     "Silent"
   ],
+  "input.padHelp": [
+    "Drag to move. Tap to click. Two fingers to scroll. Hold for right-click."
+  ],
+  "input.pad": [
+    "Touchpad for ",
+    {
+      "type": "arg",
+      "name": "device"
+    }
+  ],
+  "input.leftClick": [
+    "Left click"
+  ],
+  "input.rightClick": [
+    "Right click"
+  ],
+  "input.type": [
+    "Type on ",
+    {
+      "type": "arg",
+      "name": "device"
+    }
+  ],
+  "input.sendText": [
+    "Type it"
+  ],
+  "key.escape": [
+    "Esc"
+  ],
+  "key.tab": [
+    "Tab"
+  ],
+  "key.enter": [
+    "Enter"
+  ],
+  "key.backspace": [
+    "Backspace"
+  ],
+  "key.left": [
+    "Left"
+  ],
+  "key.right": [
+    "Right"
+  ],
+  "key.up": [
+    "Up"
+  ],
+  "key.down": [
+    "Down"
+  ],
+  "presenter.next": [
+    "Next"
+  ],
+  "presenter.previous": [
+    "Back"
+  ],
+  "presenter.start": [
+    "Start show"
+  ],
+  "presenter.end": [
+    "End show"
+  ],
+  "presenter.black": [
+    "Black screen"
+  ],
+  "presenter.help": [
+    "Volume keys change slides too."
+  ],
+  "command.lock": [
+    "Lock"
+  ],
+  "command.sleep": [
+    "Sleep"
+  ],
+  "command.shutdown": [
+    "Shut down"
+  ],
+  "command.mute": [
+    "Mute or unmute"
+  ],
+  "command.confirm": [
+    {
+      "type": "arg",
+      "name": "action"
+    },
+    " on ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    "?"
+  ],
+  "command.run": [
+    "Run"
+  ],
+  "command.failed": [
+    {
+      "type": "arg",
+      "name": "action"
+    },
+    " didn’t run: ",
+    {
+      "type": "arg",
+      "name": "reason"
+    }
+  ],
+  "command.done": [
+    {
+      "type": "arg",
+      "name": "action"
+    },
+    " ran on ",
+    {
+      "type": "arg",
+      "name": "device"
+    }
+  ],
+  "device.commands": [
+    "Quick actions on ",
+    {
+      "type": "arg",
+      "name": "device"
+    }
+  ],
+  "volume.label": [
+    "Volume"
+  ],
+  "volume.level": [
+    "Volume ",
+    {
+      "type": "arg",
+      "name": "level"
+    },
+    "%"
+  ],
+  "volume.mute": [
+    "Mute"
+  ],
+  "volume.unmute": [
+    "Unmute"
+  ],
+  "folders.title": [
+    "Shared folders"
+  ],
+  "folders.none": [
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " hasn’t shared any folders."
+  ],
+  "folders.empty": [
+    "This folder is empty."
+  ],
+  "folders.up": [
+    "Up one folder"
+  ],
+  "folders.download": [
+    "Download ",
+    {
+      "type": "arg",
+      "name": "name"
+    }
+  ],
+  "folders.loading": [
+    "Loading…"
+  ],
+  "folders.sending": [
+    {
+      "type": "arg",
+      "name": "name"
+    },
+    " is on its way"
+  ],
+  "notifications.none": [
+    "No notifications from ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " right now."
+  ],
+  "notifications.reply": [
+    "Reply"
+  ],
+  "notifications.replyTo": [
+    "Reply to ",
+    {
+      "type": "arg",
+      "name": "title"
+    }
+  ],
+  "notifications.send": [
+    "Send reply"
+  ],
+  "notifications.dismiss": [
+    "Dismiss"
+  ],
+  "notifications.access": [
+    "Allow notification access"
+  ],
+  "notifications.accessHelp": [
+    "Needed to share notifications and what’s playing. OneConnect only sends them to devices you allow."
+  ],
+  "notifications.mute": [
+    "Don’t share ",
+    {
+      "type": "arg",
+      "name": "app"
+    }
+  ],
+  "notifications.unmute": [
+    "Share ",
+    {
+      "type": "arg",
+      "name": "app"
+    },
+    " again"
+  ],
+  "notifications.muted": [
+    "Not shared"
+  ],
+  "photos.recent": [
+    "Recent photos"
+  ],
+  "photos.copy": [
+    "Copy ",
+    {
+      "type": "arg",
+      "name": "name"
+    },
+    " to this PC"
+  ],
+  "photos.access": [
+    "Allow photo access"
+  ],
+  "photos.accessHelp": [
+    "Needed to share recent photos and send new screenshots."
+  ],
+  "photos.none": [
+    "No recent photos from ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    "."
+  ],
+  "clipboard.history": [
+    "Clipboard history"
+  ],
+  "clipboard.historyEmpty": [
+    "Nothing copied between your devices yet."
+  ],
+  "clipboard.copyAgain": [
+    "Copy again"
+  ],
+  "clipboard.image": [
+    "Image from ",
+    {
+      "type": "arg",
+      "name": "device"
+    }
+  ],
+  "clipboard.imageCopied": [
+    "Image from ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " copied"
+  ],
+  "widget.name": [
+    "OneConnect device"
+  ],
+  "widget.description": [
+    "Battery and quick actions for your first device"
+  ],
+  "widget.none": [
+    "Add a device in OneConnect"
+  ],
+  "widget.offline": [
+    "Offline"
+  ],
   "deviceType.phone": [
     "phone"
   ],
@@ -1315,6 +1696,15 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "tab.media": [
     "Media"
+  ],
+  "tab.notifications": [
+    "Notifications"
+  ],
+  "tab.touchpad": [
+    "Touchpad"
+  ],
+  "tab.presenter": [
+    "Presenter"
   ],
   "time.today": [
     "Today"
@@ -1733,6 +2123,23 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
     },
     " disconnects, unless you paused it there. Unlocking is always up to you."
   ],
+  "deviceSettings.pauseForCalls": [
+    "Pause media during its calls"
+  ],
+  "deviceSettings.pauseForCallsHelp": [
+    "Plays again when the call ends."
+  ],
+  "deviceSettings.sendScreenshots": [
+    "Send new screenshots"
+  ],
+  "deviceSettings.sendScreenshotsHelp": [
+    "Screenshots you take go to ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " straight away."
+  ],
   "deviceSettings.sharedCount": [
     {
       "type": "plural",
@@ -1848,6 +2255,30 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   "grant.statusDescription": [
     "Signal, network, free storage and ringer mode."
   ],
+  "grant.notifications": [
+    "See your notifications"
+  ],
+  "grant.notificationsDescription": [
+    "Reply, run their actions and dismiss them from the PC."
+  ],
+  "grant.photos": [
+    "See your recent photos"
+  ],
+  "grant.photosDescription": [
+    "Your newest photos and screenshots, to copy to the PC."
+  ],
+  "grant.input": [
+    "Use the touchpad and keyboard"
+  ],
+  "grant.inputDescription": [
+    "Move the pointer, click, scroll, type and present slides."
+  ],
+  "grant.commands": [
+    "Run quick actions"
+  ],
+  "grant.commandsDescription": [
+    "Lock, sleep, shut down, mute and the actions you add in Settings."
+  ],
   "grant.offNote": [
     "Turning something off stops new items. Items you already received stay in Activity."
   ],
@@ -1889,6 +2320,18 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "youCan.status": [
     "See its status"
+  ],
+  "youCan.notifications": [
+    "See its notifications"
+  ],
+  "youCan.photos": [
+    "See its recent photos"
+  ],
+  "youCan.input": [
+    "Use it as a touchpad and keyboard"
+  ],
+  "youCan.commands": [
+    "Run its quick actions"
   ],
   "ask.incoming": [
     {
@@ -1945,6 +2388,18 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "access.status": [
     "see your phone status"
+  ],
+  "access.notifications": [
+    "see your notifications"
+  ],
+  "access.photos": [
+    "see your recent photos"
+  ],
+  "access.input": [
+    "use the touchpad and keyboard"
+  ],
+  "access.commands": [
+    "run quick actions"
   ],
   "access.summary": [
     {
@@ -3250,6 +3705,47 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "settings.globalShortcutHelp": [
     "Sends to your connected device. With several connected, it opens OneConnect so you can choose."
+  ],
+  "settings.quickActions": [
+    "Quick actions"
+  ],
+  "settings.quickActionsHelp": [
+    "Devices you allow to run quick actions can run these. They run as you, without a window."
+  ],
+  "settings.commandName": [
+    "Action name"
+  ],
+  "settings.commandLine": [
+    "Command"
+  ],
+  "settings.addCommand": [
+    "Add action"
+  ],
+  "settings.removeCommand": [
+    "Remove ",
+    {
+      "type": "arg",
+      "name": "name"
+    }
+  ],
+  "settings.sharedFolders": [
+    "Shared folders"
+  ],
+  "settings.sharedFoldersHelp": [
+    "Devices you allow to browse your shared files can open these folders and download from them."
+  ],
+  "settings.addFolder": [
+    "Add folder"
+  ],
+  "settings.removeFolder": [
+    "Stop sharing ",
+    {
+      "type": "arg",
+      "name": "name"
+    }
+  ],
+  "settings.noFolders": [
+    "No folders shared."
   ],
   "shortcut.globalClipboard": [
     "Send clipboard from any app (when turned on in Settings)"

@@ -67,7 +67,24 @@ fn dispatch(
                 .unwrap_or(1),
             bind_address: string(request, "bindAddress")?.to_owned(),
             // Android shares its battery; media and clipboard stay app-driven.
-            extra_features: vec!["battery.share".into(), "ring".into(), "status.share".into()],
+            extra_features: [
+                "battery.share",
+                "ring",
+                "status.share",
+                // Channels this app understands, and what this phone shares over them.
+                "volume",
+                "calls",
+                "notifications",
+                "input",
+                "commands",
+                "folders",
+                "photos",
+                "notifications.share",
+                "photos.share",
+                "calls.share",
+            ]
+            .map(String::from)
+            .to_vec(),
         };
         let (certificate, key) =
             identity.context("Device identity must be unlocked by Android Keystore")?;

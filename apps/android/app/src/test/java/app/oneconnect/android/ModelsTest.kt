@@ -26,6 +26,18 @@ class ModelsTest {
         assertTrue(Peer("p", "Phone", capabilities = mapOf("status.share" to 1)).supports("status"))
         assertFalse(Peer("pc", "PC", capabilities = mapOf("status" to 1)).supports("status"))
         assertTrue("status" in PHONE_GRANTS)
+        // A PC offers its touchpad and quick actions; a phone never does.
+        val pc = Peer("pc", "PC", capabilities = mapOf("input" to 1, "input.share" to 1, "commands.share" to 1))
+        assertTrue(pc.supports("input") && pc.supports("commands"))
+        assertFalse(Peer("p", "Phone", capabilities = mapOf("input" to 1)).supports("input"))
+        assertFalse("input" in PHONE_GRANTS || "commands" in PHONE_GRANTS)
+    }
+    @Test fun aPcsQuickActionsAndSharedStateAreRead() {
+        val body = kotlinx.serialization.json.Json.parseToJsonElement("""{"items":[{"id":"lock","confirm":false},{"id":"custom:0","name":"Backup","confirm":true}]}""")
+        val snapshot = Snapshot(channels = listOf(ChannelState("pc/commands/list", "pc", "commands", "list", body)))
+        assertEquals(listOf(PcCommand("lock", null, false), PcCommand("custom:0", "Backup", true)), snapshot.pcCommands("pc"))
+        assertEquals(UiText.Raw("Backup"), commandLabel(snapshot, "pc", "custom:0"))
+        assertTrue(snapshot.pcCommands("other").isEmpty())
     }
     @Test fun linksAreDetectedNotChosen() {
         assertTrue(isLink(" https://example.com/a?b "))

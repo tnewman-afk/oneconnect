@@ -37,10 +37,16 @@ const CAN: Record<Feature, { label: PlainKey; description?: PlainKey }> = {
   awake: { label: 'grant.awake', description: 'grant.awakeDescription' },
   open: { label: 'grant.open', description: 'grant.openDescription' },
   status: { label: 'grant.status', description: 'grant.statusDescription' },
+  notifications: { label: 'grant.notifications', description: 'grant.notificationsDescription' },
+  photos: { label: 'grant.photos', description: 'grant.photosDescription' },
+  input: { label: 'grant.input', description: 'grant.inputDescription' },
+  commands: { label: 'grant.commands', description: 'grant.commandsDescription' },
 };
 /** "You can…": what the device lets this PC do. */
-const YOU_CAN: Record<Feature, PlainKey> = { files: 'youCan.files', text: 'youCan.text', battery: 'youCan.battery', clipboard: 'youCan.clipboard', media: 'youCan.media', library: 'youCan.library', ring: 'youCan.ring', lock: 'youCan.lock', awake: 'youCan.awake', open: 'youCan.open', status: 'youCan.status' };
-const ORDER: Feature[] = ['files', 'text', 'battery', 'clipboard', 'media', 'library', 'ring', 'lock', 'awake', 'open'];
+const YOU_CAN: Record<Feature, PlainKey> = { files: 'youCan.files', text: 'youCan.text', battery: 'youCan.battery', clipboard: 'youCan.clipboard', media: 'youCan.media', library: 'youCan.library', ring: 'youCan.ring', lock: 'youCan.lock', awake: 'youCan.awake', open: 'youCan.open', status: 'youCan.status', notifications: 'youCan.notifications', photos: 'youCan.photos', input: 'youCan.input', commands: 'youCan.commands' };
+const ORDER: Feature[] = ['files', 'text', 'battery', 'clipboard', 'media', 'library', 'ring', 'lock', 'awake', 'open', 'input', 'commands'];
+/** What only a phone shares: never on this PC's list, but asked of the phone. */
+const PHONE_ONLY: Feature[] = ['status', 'notifications', 'photos'];
 
 export default function DeviceSettings({ peer, data, localBattery, available, service, nickname, onNickname, onBack, onForgotten, onCopy }: Props) {
   const [forget, setForget] = useState(false);
@@ -96,7 +102,7 @@ export default function DeviceSettings({ peer, data, localBattery, available, se
 
     <section className="settings-section" aria-labelledby="you-can"><h2 id="you-can">{t('deviceSettings.youCan')}</h2>
       <p className="muted-text">{t('deviceSettings.youCanHelp', { device: peer.name })}</p>
-      {peer.grantsFromPeer == null ? <p className="small-muted">{t('deviceSettings.youCanUnknown', { device: peer.name })}</p> : <ul className="you-can-list">{[...ORDER, 'status' as const].filter((feature) => peerSupports(peer, feature)).map((feature) => {
+      {peer.grantsFromPeer == null ? <p className="small-muted">{t('deviceSettings.youCanUnknown', { device: peer.name })}</p> : <ul className="you-can-list">{[...ORDER, ...PHONE_ONLY].filter((feature) => peerSupports(peer, feature)).map((feature) => {
         const allowed = peerAllows(peer, feature) === true;
         const key = actionKey({ action: 'request_grant', peerId: peer.id, feature });
         return <li key={feature}><span className={`grant-mark ${allowed ? 'on' : ''}`} aria-hidden="true">{allowed ? <Check size={14} /> : <Minus size={14} />}</span><span className="grant-label">{t(YOU_CAN[feature])}<span className="visually-hidden">{allowed ? t('grant.allowedSuffix') : t('grant.notAllowedSuffix')}</span></span>
@@ -111,6 +117,12 @@ export default function DeviceSettings({ peer, data, localBattery, available, se
         const action: Action = { action: 'set_permission', peerId: peer.id, permission: 'proximity', value: on ? 'block' : 'allow' };
         return <PermissionSwitch label={t('deviceSettings.lockWhenAway')} description={t('deviceSettings.lockWhenAwayHelp', { device: peer.name })} allowed={on} disabled={!editable} pending={service.pending(actionKey(action))} error={service.errorFor(actionKey(action))} onChange={() => void service.run(action)} />;
       })()}
+      {peer.capabilities?.['calls.share'] ? (() => {
+        // Needs "Control your media and volume" for this device, which pausing uses.
+        const on = peer.permissions?.pauseForCalls === true;
+        const action: Action = { action: 'set_permission', peerId: peer.id, permission: 'calls', value: on ? 'block' : 'allow' };
+        return <PermissionSwitch label={t('deviceSettings.pauseForCalls')} description={t('deviceSettings.pauseForCallsHelp')} allowed={on} disabled={!editable || peer.permissions?.shareMedia !== true} pending={service.pending(actionKey(action))} error={service.errorFor(actionKey(action))} onChange={() => void service.run(action)} />;
+      })() : null}
     </section>
 
     <section className="settings-section" aria-labelledby="connection"><h2 id="connection">{t('deviceSettings.connection')}</h2>

@@ -25,6 +25,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /** Everything a device screen can ask the activity to do. */
 class DeviceCallbacks(
@@ -39,7 +41,7 @@ class DeviceCallbacks(
     val savedToDownloads: (Transfer) -> Boolean,
 )
 
-private enum class Section { ACTIVITY, FILES, PHOTOS, MEDIA, SETTINGS }
+private enum class Section { ACTIVITY, FILES, PHOTOS, MEDIA, FOLDERS, TOUCHPAD, PRESENTER, SETTINGS }
 
 /**
  * The device screen pushed over the device list: header, quick actions,
@@ -78,6 +80,9 @@ private enum class Section { ACTIVITY, FILES, PHOTOS, MEDIA, SETTINGS }
                 Section.ACTIVITY -> DeviceActivity(peer, state, motion, online, callbacks) { section = it }
                 Section.FILES, Section.PHOTOS -> LibraryPage(peer, state, section == Section.PHOTOS, callbacks.command, callbacks.publish)
                 Section.MEDIA -> MediaPage(peer, state, callbacks.command)
+                Section.FOLDERS -> FoldersPage(peer, state)
+                Section.TOUCHPAD -> TouchpadPage(peer, state)
+                Section.PRESENTER -> PresenterPage(peer, state)
                 Section.SETTINGS -> DeviceSettingsScreen(peer, state, motion, callbacks.command, onForgotten = { onBack?.invoke() })
             }
         }
@@ -88,6 +93,7 @@ private data class QuickAction(val icon: ImageVector, val label: String, val ena
 
 @Composable private fun DeviceActivity(peer: Peer, state: AppState, motion: Boolean, online: Boolean, callbacks: DeviceCallbacks, onSection: (Section) -> Unit) {
     val offline = stringResource(R.string.device_offline_reason, peer.name)
+    var confirming by remember { mutableStateOf<PcCommand?>(null) }
     val actions = buildList {
         add(QuickAction(Icons.Outlined.UploadFile, stringResource(R.string.action_send_files), state.running && peer.paired && !state.sendQueue.active) { callbacks.pickFiles(peer.id) })
         add(QuickAction(Icons.Outlined.ContentPasteGo, stringResource(R.string.action_send_clipboard), online) { callbacks.sendClipboard(peer) })
@@ -109,7 +115,23 @@ private data class QuickAction(val icon: ImageVector, val label: String, val ena
             val awake = running("awake")
             add(QuickAction(Icons.Outlined.Coffee, stringResource(if (awake) R.string.action_let_sleep else R.string.action_keep_awake), online) { act("awake", !awake) })
         }
+        if (peer.supports("input") && peer.allows("input") == true) {
+            add(QuickAction(Icons.Outlined.TouchApp, stringResource(R.string.tab_touchpad), online) { onSection(Section.TOUCHPAD) })
+            add(QuickAction(Icons.Outlined.Slideshow, stringResource(R.string.tab_presenter), online) { onSection(Section.PRESENTER) })
+        }
+        if (state.snapshot.channel(peer.id, "folders", "roots") != null && peer.allows("library") == true)
+            add(QuickAction(Icons.Outlined.FolderShared, stringResource(R.string.folders_title), online) { onSection(Section.FOLDERS) })
+        if (peer.supports("commands") && peer.allows("commands") == true) {
+            // Lock is already here when the PC allows it as an action.
+            val lockShown = peer.supports("lock") && peer.allows("lock") == true
+            state.snapshot.pcCommands(peer.id).filterNot { it.id == "lock" && lockShown }.forEach { command ->
+                add(QuickAction(commandIcon(command.id), commandLabel(state.snapshot, peer.id, command.id).text(), online) {
+                    if (command.confirm) confirming = command else channelSend(peer, "commands", "run", buildJsonObject { put("id", command.id) })
+                })
+            }
+        }
     }
+    ConfirmCommand(peer, state, confirming) { confirming = null }
     val refused = state.snapshot.actions.firstOrNull { !it.incoming && it.peerId == peer.id && it.error != null }
     val entries = state.snapshot.activity(peer.id)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -166,9 +188,11 @@ private data class QuickAction(val icon: ImageVector, val label: String, val ena
 }
 
 private val GRANT_LABELS = mapOf("files" to R.string.grant_files, "text" to R.string.grant_text, "battery" to R.string.grant_battery, "clipboard" to R.string.grant_clipboard, "media" to R.string.grant_media, "library" to R.string.grant_library,
-    "ring" to R.string.grant_ring, "lock" to R.string.grant_lock, "awake" to R.string.grant_awake, "open" to R.string.grant_open, "status" to R.string.grant_status)
+    "ring" to R.string.grant_ring, "lock" to R.string.grant_lock, "awake" to R.string.grant_awake, "open" to R.string.grant_open, "status" to R.string.grant_status,
+    "notifications" to R.string.grant_notifications, "photos" to R.string.grant_photos, "input" to R.string.grant_input, "commands" to R.string.grant_commands)
 private val YOU_CAN = mapOf("files" to R.string.you_can_files, "text" to R.string.you_can_text, "battery" to R.string.you_can_battery, "clipboard" to R.string.you_can_clipboard, "media" to R.string.you_can_media, "library" to R.string.you_can_library,
-    "ring" to R.string.you_can_ring, "lock" to R.string.you_can_lock, "awake" to R.string.you_can_awake, "open" to R.string.you_can_open, "status" to R.string.you_can_status)
+    "ring" to R.string.you_can_ring, "lock" to R.string.you_can_lock, "awake" to R.string.you_can_awake, "open" to R.string.you_can_open, "status" to R.string.you_can_status,
+    "notifications" to R.string.you_can_notifications, "photos" to R.string.you_can_photos, "input" to R.string.you_can_input, "commands" to R.string.you_can_commands)
 
 /** "Pixel 9 can…" (you control) and "You can…" (it controls), connection and Forget. */
 @Composable internal fun DeviceSettingsScreen(peer: Peer, state: AppState, motion: Boolean, onCommand: (String, List<Pair<String, String>>) -> Unit, onForgotten: () -> Unit) {

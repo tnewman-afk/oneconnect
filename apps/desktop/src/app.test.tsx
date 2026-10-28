@@ -262,6 +262,19 @@ describe('device-first desktop shell', () => {
     expect(service.perform).toHaveBeenCalledWith({ action: 'rename_local', name: 'Studio PC' });
     await waitFor(() => expect(field).toHaveValue('Studio PC'));
   });
+  it('adds quick actions and shares folders from Settings', async () => {
+    const user = userEvent.setup();
+    vi.mocked(service.pcSettings).mockResolvedValue({ commands: [], folders: ['C:\\Users\\me\\Music'] });
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'Settings' }));
+    expect(await screen.findByText('Music')).toBeVisible();
+    await user.type(screen.getByRole('textbox', { name: 'Action name' }), 'Backup');
+    await user.type(screen.getByRole('textbox', { name: 'Command' }), 'backup.cmd');
+    await user.click(screen.getByRole('button', { name: 'Add action' }));
+    expect(service.setPcSettings).toHaveBeenCalledWith({ commands: [{ name: 'Backup', command: 'backup.cmd' }], folders: ['C:\\Users\\me\\Music'] });
+    await user.click(await screen.findByRole('button', { name: 'Stop sharing Music' }));
+    expect(service.setPcSettings).toHaveBeenLastCalledWith({ commands: [{ name: 'Backup', command: 'backup.cmd' }], folders: [] });
+  });
   it('renames from the sidebar with Enter, and Escape cancels', async () => {
     const user = userEvent.setup();
     vi.mocked(service.perform).mockResolvedValue({ ok: true, revision: 2 });

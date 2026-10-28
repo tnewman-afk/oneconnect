@@ -38,6 +38,9 @@ export function serviceMock() {
     createPairingCode: vi.fn(),
     revokePairingCode: vi.fn(),
     publishLibraryFiles: vi.fn(),
+    pcSettings: vi.fn(async () => ({ commands: [], folders: [] })),
+    setPcSettings: vi.fn(async (settings: unknown) => settings),
+    addSharedFolder: vi.fn(async () => ({ commands: [], folders: [] })),
     libraryPreview: vi.fn(),
   };
 }

@@ -498,7 +498,8 @@ private fun android.content.Context.toast(text: String) = android.widget.Toast.m
 
 
 private val ACCESS = mapOf("files" to R.string.access_files, "text" to R.string.access_text, "battery" to R.string.access_battery, "clipboard" to R.string.access_clipboard, "media" to R.string.access_media, "library" to R.string.access_library,
-    "ring" to R.string.access_ring, "lock" to R.string.access_lock, "awake" to R.string.access_awake, "open" to R.string.access_open, "status" to R.string.access_status)
+    "ring" to R.string.access_ring, "lock" to R.string.access_lock, "awake" to R.string.access_awake, "open" to R.string.access_open, "status" to R.string.access_status,
+    "notifications" to R.string.access_notifications, "photos" to R.string.access_photos, "input" to R.string.access_input, "commands" to R.string.access_commands)
 
 /** One line per device: what it can do on this phone. */
 @Composable private fun AccessRow(peer: Peer, onOpen: () -> Unit) {

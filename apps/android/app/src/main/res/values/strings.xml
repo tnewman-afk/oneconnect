@@ -101,6 +101,70 @@
     <string name="status_normal" formatted="false">Ringer on</string>
     <string name="status_vibrate" formatted="false">Vibrate</string>
     <string name="status_silent" formatted="false">Silent</string>
+    <string name="input_pad_help" formatted="false">Drag to move. Tap to click. Two fingers to scroll. Hold for right-click.</string>
+    <string name="input_pad">Touchpad for %1$s</string>
+    <string name="input_left_click" formatted="false">Left click</string>
+    <string name="input_right_click" formatted="false">Right click</string>
+    <string name="input_type">Type on %1$s</string>
+    <string name="input_send_text" formatted="false">Type it</string>
+    <string name="key_escape" formatted="false">Esc</string>
+    <string name="key_tab" formatted="false">Tab</string>
+    <string name="key_enter" formatted="false">Enter</string>
+    <string name="key_backspace" formatted="false">Backspace</string>
+    <string name="key_left" formatted="false">Left</string>
+    <string name="key_right" formatted="false">Right</string>
+    <string name="key_up" formatted="false">Up</string>
+    <string name="key_down" formatted="false">Down</string>
+    <string name="presenter_next" formatted="false">Next</string>
+    <string name="presenter_previous" formatted="false">Back</string>
+    <string name="presenter_start" formatted="false">Start show</string>
+    <string name="presenter_end" formatted="false">End show</string>
+    <string name="presenter_black" formatted="false">Black screen</string>
+    <string name="presenter_help" formatted="false">Volume keys change slides too.</string>
+    <string name="command_lock" formatted="false">Lock</string>
+    <string name="command_sleep" formatted="false">Sleep</string>
+    <string name="command_shutdown" formatted="false">Shut down</string>
+    <string name="command_mute" formatted="false">Mute or unmute</string>
+    <string name="command_confirm">%1$s on %2$s\?</string>
+    <string name="command_run" formatted="false">Run</string>
+    <string name="command_failed">%1$s didn’t run: %2$s</string>
+    <string name="command_done">%1$s ran on %2$s</string>
+    <string name="device_commands">Quick actions on %1$s</string>
+    <string name="volume_label" formatted="false">Volume</string>
+    <string name="volume_level">Volume %1$s%%</string>
+    <string name="volume_mute" formatted="false">Mute</string>
+    <string name="volume_unmute" formatted="false">Unmute</string>
+    <string name="folders_title" formatted="false">Shared folders</string>
+    <string name="folders_none">%1$s hasn’t shared any folders.</string>
+    <string name="folders_empty" formatted="false">This folder is empty.</string>
+    <string name="folders_up" formatted="false">Up one folder</string>
+    <string name="folders_download">Download %1$s</string>
+    <string name="folders_loading" formatted="false">Loading…</string>
+    <string name="folders_sending">%1$s is on its way</string>
+    <string name="notifications_none">No notifications from %1$s right now.</string>
+    <string name="notifications_reply" formatted="false">Reply</string>
+    <string name="notifications_reply_to">Reply to %1$s</string>
+    <string name="notifications_send" formatted="false">Send reply</string>
+    <string name="notifications_dismiss" formatted="false">Dismiss</string>
+    <string name="notifications_access" formatted="false">Allow notification access</string>
+    <string name="notifications_access_help" formatted="false">Needed to share notifications and what’s playing. OneConnect only sends them to devices you allow.</string>
+    <string name="notifications_mute">Don’t share %1$s</string>
+    <string name="notifications_unmute">Share %1$s again</string>
+    <string name="notifications_muted" formatted="false">Not shared</string>
+    <string name="photos_recent" formatted="false">Recent photos</string>
+    <string name="photos_copy">Copy %1$s to this PC</string>
+    <string name="photos_access" formatted="false">Allow photo access</string>
+    <string name="photos_access_help" formatted="false">Needed to share recent photos and send new screenshots.</string>
+    <string name="photos_none">No recent photos from %1$s.</string>
+    <string name="clipboard_history" formatted="false">Clipboard history</string>
+    <string name="clipboard_history_empty" formatted="false">Nothing copied between your devices yet.</string>
+    <string name="clipboard_copy_again" formatted="false">Copy again</string>
+    <string name="clipboard_image">Image from %1$s</string>
+    <string name="clipboard_image_copied">Image from %1$s copied</string>
+    <string name="widget_name" formatted="false">OneConnect device</string>
+    <string name="widget_description" formatted="false">Battery and quick actions for your first device</string>
+    <string name="widget_none" formatted="false">Add a device in OneConnect</string>
+    <string name="widget_offline" formatted="false">Offline</string>
     <string name="device_type_phone" formatted="false">phone</string>
     <string name="device_type_tablet" formatted="false">tablet</string>
     <string name="device_type_laptop" formatted="false">laptop</string>
@@ -141,6 +205,9 @@
     <string name="tab_browse_files" formatted="false">Browse files</string>
     <string name="tab_photos" formatted="false">Photos</string>
     <string name="tab_media" formatted="false">Media</string>
+    <string name="tab_notifications" formatted="false">Notifications</string>
+    <string name="tab_touchpad" formatted="false">Touchpad</string>
+    <string name="tab_presenter" formatted="false">Presenter</string>
     <string name="time_today" formatted="false">Today</string>
     <string name="time_yesterday" formatted="false">Yesterday</string>
     <string name="time_earlier" formatted="false">Earlier</string>
@@ -229,6 +296,10 @@
     <string name="device_settings_when_away">When %1$s leaves</string>
     <string name="device_settings_lock_when_away" formatted="false">Lock this PC automatically</string>
     <string name="device_settings_lock_when_away_help">Locks as soon as %1$s disconnects, unless you paused it there. Unlocking is always up to you.</string>
+    <string name="device_settings_pause_for_calls" formatted="false">Pause media during its calls</string>
+    <string name="device_settings_pause_for_calls_help" formatted="false">Plays again when the call ends.</string>
+    <string name="device_settings_send_screenshots" formatted="false">Send new screenshots</string>
+    <string name="device_settings_send_screenshots_help">Screenshots you take go to %1$s straight away.</string>
     <plurals name="device_settings_shared_count">
         <item quantity="one">%1$d file shared from this PC</item>
         <item quantity="other">%1$d files shared from this PC</item>
@@ -259,6 +330,14 @@
     <string name="grant_open_description" formatted="false">Web links open in the default browser as soon as they arrive.</string>
     <string name="grant_status" formatted="false">See your phone status</string>
     <string name="grant_status_description" formatted="false">Signal, network, free storage and ringer mode.</string>
+    <string name="grant_notifications" formatted="false">See your notifications</string>
+    <string name="grant_notifications_description" formatted="false">Reply, run their actions and dismiss them from the PC.</string>
+    <string name="grant_photos" formatted="false">See your recent photos</string>
+    <string name="grant_photos_description" formatted="false">Your newest photos and screenshots, to copy to the PC.</string>
+    <string name="grant_input" formatted="false">Use the touchpad and keyboard</string>
+    <string name="grant_input_description" formatted="false">Move the pointer, click, scroll, type and present slides.</string>
+    <string name="grant_commands" formatted="false">Run quick actions</string>
+    <string name="grant_commands_description" formatted="false">Lock, sleep, shut down, mute and the actions you add in Settings.</string>
     <string name="grant_off_note" formatted="false">Turning something off stops new items. Items you already received stay in Activity.</string>
     <string name="grant_allowed_suffix" formatted="false">: allowed</string>
     <string name="grant_not_allowed_suffix" formatted="false">: not allowed</string>
@@ -273,6 +352,10 @@
     <string name="you_can_awake" formatted="false">Keep it awake</string>
     <string name="you_can_open" formatted="false">Open links on it</string>
     <string name="you_can_status" formatted="false">See its status</string>
+    <string name="you_can_notifications" formatted="false">See its notifications</string>
+    <string name="you_can_photos" formatted="false">See its recent photos</string>
+    <string name="you_can_input" formatted="false">Use it as a touchpad and keyboard</string>
+    <string name="you_can_commands" formatted="false">Run its quick actions</string>
     <string name="ask_incoming">%1$s asks to %2$s</string>
     <string name="ask_named_feature">Ask %1$s to let you %2$s</string>
     <string name="access_files" formatted="false">send you files</string>
@@ -286,6 +369,10 @@
     <string name="access_awake" formatted="false">keep this PC awake</string>
     <string name="access_open" formatted="false">open links you send</string>
     <string name="access_status" formatted="false">see your phone status</string>
+    <string name="access_notifications" formatted="false">see your notifications</string>
+    <string name="access_photos" formatted="false">see your recent photos</string>
+    <string name="access_input" formatted="false">use the touchpad and keyboard</string>
+    <string name="access_commands" formatted="false">run quick actions</string>
     <string name="access_summary">%1$s can %2$s</string>
     <string name="access_nothing">%1$s can’t do anything here yet</string>
     <string name="forget_question">Forget %1$s\? It won’t be able to connect or send you anything until you add it again.</string>
@@ -601,6 +688,17 @@
     <string name="settings_shortcuts" formatted="false">Shortcuts</string>
     <string name="settings_global_shortcut" formatted="false">Send clipboard with Ctrl+Alt+V from any app</string>
     <string name="settings_global_shortcut_help" formatted="false">Sends to your connected device. With several connected, it opens OneConnect so you can choose.</string>
+    <string name="settings_quick_actions" formatted="false">Quick actions</string>
+    <string name="settings_quick_actions_help" formatted="false">Devices you allow to run quick actions can run these. They run as you, without a window.</string>
+    <string name="settings_command_name" formatted="false">Action name</string>
+    <string name="settings_command_line" formatted="false">Command</string>
+    <string name="settings_add_command" formatted="false">Add action</string>
+    <string name="settings_remove_command">Remove %1$s</string>
+    <string name="settings_shared_folders" formatted="false">Shared folders</string>
+    <string name="settings_shared_folders_help" formatted="false">Devices you allow to browse your shared files can open these folders and download from them.</string>
+    <string name="settings_add_folder" formatted="false">Add folder</string>
+    <string name="settings_remove_folder">Stop sharing %1$s</string>
+    <string name="settings_no_folders" formatted="false">No folders shared.</string>
     <string name="shortcut_global_clipboard" formatted="false">Send clipboard from any app (when turned on in Settings)</string>
     <string name="scan_title" formatted="false">Scan a code</string>
     <string name="scan_help" formatted="false">Show a pairing code in OneConnect on your computer.</string>

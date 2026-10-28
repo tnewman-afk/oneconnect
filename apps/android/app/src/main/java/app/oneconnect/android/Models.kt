@@ -2,6 +2,8 @@ package app.oneconnect.android
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 
 internal val wireJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
@@ -11,7 +13,8 @@ internal val wireJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 @Serializable data class RemoteBattery(val level: Int, val charging: Boolean, val updatedAt: Long = 0)
 @Serializable data class PeerPermissions(val receiveFiles: Boolean = true, val receiveText: Boolean = true, val shareBattery: Boolean = false, val syncClipboard: Boolean = false, val shareLibrary: Boolean = false, val shareMedia: Boolean = false,
     val askFiles: Boolean = false, val ringDevice: Boolean = false, val lockDevice: Boolean = false, val keepAwake: Boolean = false,
-    val openLinks: Boolean = false, val shareStatus: Boolean = false)
+    val openLinks: Boolean = false, val shareStatus: Boolean = false, val shareNotifications: Boolean = false, val remoteInput: Boolean = false,
+    val runCommands: Boolean = false, val sharePhotos: Boolean = false, val pauseForCalls: Boolean = false, val sendScreenshots: Boolean = false)
 /** A ring or keep-awake in progress; [incoming] when another device is doing it here. */
 @Serializable data class DeviceAction(val id: String, val peerId: String, val kind: String, val incoming: Boolean, val since: Long = 0, val error: String? = null)
 /** "Pixel 9 wants to send report.pdf", waiting for Accept or Decline. */
@@ -36,9 +39,15 @@ internal val wireJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 /** Signal (0-4), network, storage in bytes and ringer, shared with devices this phone allows. */
 @Serializable data class PhoneStatus(val signal: Int? = null, val network: String? = null, val storageFree: Long? = null, val storageTotal: Long? = null, val ringer: String? = null)
 @Serializable data class RemoteStatus(val peerId: String, val status: PhoneStatus, val updatedAt: Long = 0)
+/** State another device shares over a channel (crates/core/src/channel.rs); [id] is "peer/channel/key". */
+@Serializable data class ChannelState(val id: String, val peerId: String, val channel: String, val key: String, val body: JsonElement = JsonNull, val updatedAt: Long = 0)
+/** A request or reply from another device; [granted] when this phone allowed the sender this channel's grant. */
+@Serializable data class ChannelMessage(val peerId: String, val channel: String, val key: String, val body: JsonElement = JsonNull, val granted: Boolean = false)
 @Serializable data class Snapshot(val localDevice: LocalDevice = LocalDevice(), val peers: List<Peer> = emptyList(), val pairingRequests: List<PairingRequest> = emptyList(), val transfers: List<Transfer> = emptyList(), val messages: List<ReceivedMessage> = emptyList(), val discoveryRunning: Boolean = false, val receiveDirectory: String = "", val localBattery: BatteryStatus? = null, val sharedItems: List<SharedItem> = emptyList(), val libraries: List<RemoteLibrary> = emptyList(), val media: List<RemoteMedia> = emptyList(),
     val grantRequests: List<GrantRequest> = emptyList(), val historyRetentionDays: Int = 7, val fileOffers: List<FileOffer> = emptyList(),
-    val actions: List<DeviceAction> = emptyList(), val statuses: List<RemoteStatus> = emptyList()) {
+    val actions: List<DeviceAction> = emptyList(), val statuses: List<RemoteStatus> = emptyList(), val channels: List<ChannelState> = emptyList()) {
+    /** One piece of state [peerId] shares over [channel]. */
+    fun channel(peerId: String, channel: String, key: String): JsonElement? = channels.find { it.peerId == peerId && it.channel == channel && it.key == key }?.body
     /** Text, links and clipboard items that arrived from other devices. */
     val received: List<ReceivedMessage> get() = messages.filter { it.direction != "send" }
 }
@@ -152,21 +161,25 @@ fun Snapshot.activity(peerId: String? = null): List<ActivityEntry> {
 }
 
 /** Grant names shared with the engine and the desktop app. */
-val FEATURES = listOf("files", "text", "battery", "clipboard", "media", "library", "status", "ring", "lock", "awake", "open")
+val FEATURES = listOf("files", "text", "battery", "clipboard", "media", "library", "status", "notifications", "photos", "input", "commands", "ring", "lock", "awake", "open")
 /** Things one device asks another to do; a phone can only be rung. */
 val ACTIONS = listOf("ring", "lock", "awake", "open")
 val PHONE_ACTIONS = listOf("ring")
 fun PeerPermissions.allows(feature: String) = when (feature) {
     "files" -> receiveFiles; "text" -> receiveText; "battery" -> shareBattery
     "clipboard" -> syncClipboard; "media" -> shareMedia; "library" -> shareLibrary
-    "ring" -> ringDevice; "lock" -> lockDevice; "awake" -> keepAwake; "open" -> openLinks; "status" -> shareStatus; else -> false
+    "ring" -> ringDevice; "lock" -> lockDevice; "awake" -> keepAwake; "open" -> openLinks; "status" -> shareStatus; "notifications" -> shareNotifications; "photos" -> sharePhotos
+    "input" -> remoteInput; "commands" -> runCommands; else -> false
 }
-/** What this phone can let another device do: everything but locking or keeping it awake. */
-val PHONE_GRANTS = FEATURES.filter { it !in ACTIONS || it in PHONE_ACTIONS }
+/** What only a PC can let another device do. */
+val PC_ONLY = listOf("input", "commands")
+/** What this phone can let another device do: everything but locking, keeping awake, input and quick actions. */
+val PHONE_GRANTS = FEATURES.filter { (it !in ACTIONS || it in PHONE_ACTIONS) && it !in PC_ONLY }
+/** Grants only the device that has the thing can offer: a phone its status, notifications and photos, a PC its input and quick actions. */
+private val SHARED_BY_OWNER = setOf("status", "notifications", "photos", "input", "commands")
 /** Whether the other device's OneConnect can do this at all (older builds and phones can't lock). */
 fun Peer.supports(feature: String) = when (feature) {
-    // Only phones share their status.
-    "status" -> capabilities?.containsKey("status.share") == true
+    in SHARED_BY_OWNER -> capabilities?.containsKey("$feature.share") == true
     else -> feature !in ACTIONS || capabilities?.containsKey(feature) == true
 }
 /** What the device last told us it allows; null when an older device hasn't said. */

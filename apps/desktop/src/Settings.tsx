@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Check, ChevronRight, FolderOpen, LoaderCircle } from 'lucide-react';
 import ConnectionAddresses from './ConnectionAddresses';
 import Library from './Library';
+import PcActions from './PcActions';
 import { DeviceIcon } from './components';
 import { FEATURES, PERMISSION_FIELD, nameProblem } from './model';
 import type { Feature, Peer, Snapshot } from './model';
@@ -32,7 +33,7 @@ interface Props {
 const RENAME = 'rename_local';
 const HISTORY = 'history-retention';
 const CLEAR = 'clear-history';
-const ACCESS: Record<Feature, PlainKey> = { files: 'access.files', text: 'access.text', battery: 'access.battery', clipboard: 'access.clipboard', media: 'access.media', library: 'access.library', ring: 'access.ring', lock: 'access.lock', awake: 'access.awake', open: 'access.open', status: 'access.status' };
+const ACCESS: Record<Feature, PlainKey> = { files: 'access.files', text: 'access.text', battery: 'access.battery', clipboard: 'access.clipboard', media: 'access.media', library: 'access.library', ring: 'access.ring', lock: 'access.lock', awake: 'access.awake', open: 'access.open', status: 'access.status', notifications: 'access.notifications', input: 'access.input', commands: 'access.commands', photos: 'access.photos' };
 
 function Choice<T extends string | number>({ legend, name, value, options, onChange }: { legend: string; name: string; value: T; options: Array<[T, string]>; onChange: (value: T) => void }) {
   return <fieldset className="choice-field"><legend className="field-label">{legend}</legend><div className="segmented">{options.map(([option, label]) => <label key={String(option)} className={value === option ? 'selected' : ''}><input type="radio" name={name} value={String(option)} checked={value === option} onChange={() => onChange(option)} />{label}</label>)}</div></fieldset>;
@@ -88,6 +89,8 @@ export default function Settings({ data, available, service, preferences, onPref
     <section className="settings-section" aria-labelledby="settings-shared"><h2 id="settings-shared">{t('settings.sharedFiles')}</h2>
       {data ? <Library photos={false} data={data} available={available} service={service} /> : <p className="small-muted">{t('settings.desktopOnly')}</p>}
     </section>
+
+    {available && <PcActions />}
 
     <section className="settings-section" aria-labelledby="settings-appearance"><h2 id="settings-appearance">{t('settings.appearance')}</h2>
       <Choice<ThemeChoice> legend={t('settings.theme')} name="theme" value={preferences.theme} options={[['system', t('choice.matchSystem')], ['light', t('choice.light')], ['dark', t('choice.dark')]]} onChange={(theme) => onPreferences({ theme })} />

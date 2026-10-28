@@ -772,6 +772,87 @@ async fn publish_library_files(app: tauri::AppHandle, photos: bool) -> Result<Va
     .map_err(|_| "Could not add shared files".to_owned())?
 }
 
+/// Quick actions of the person's own and shared folders (the daemon's pc-settings.json).
+#[derive(Deserialize, serde::Serialize)]
+struct PcSettings {
+    commands: Vec<PcCommand>,
+    folders: Vec<String>,
+}
+#[derive(Deserialize, serde::Serialize)]
+struct PcCommand {
+    name: String,
+    command: String,
+}
+fn read_pc_settings(app: &tauri::AppHandle) -> Result<Value, String> {
+    let response = app
+        .state::<ServiceState>()
+        .pool
+        .request(json!({"action":"pc_settings"}))
+        .map_err(|e| e.to_string())?;
+    let text = response["result"].as_str().ok_or_else(|| {
+        response["error"]
+            .as_str()
+            .unwrap_or("Service unavailable")
+            .to_owned()
+    })?;
+    serde_json::from_str(text).map_err(|_| "Service unavailable".to_owned())
+}
+fn write_pc_settings(app: &tauri::AppHandle, settings: Value) -> Result<Value, String> {
+    let response = app
+        .state::<ServiceState>()
+        .pool
+        .request(json!({"action":"set_pc_settings","settings":settings}))
+        .map_err(|e| e.to_string())?;
+    if response["ok"] != true {
+        return Err(response["error"]
+            .as_str()
+            .unwrap_or("Couldn't save")
+            .to_owned());
+    }
+    read_pc_settings(app)
+}
+#[tauri::command]
+async fn pc_settings(app: tauri::AppHandle) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || read_pc_settings(&app))
+        .await
+        .map_err(|_| "Service unavailable".to_owned())?
+}
+#[tauri::command]
+async fn set_pc_settings(app: tauri::AppHandle, settings: PcSettings) -> Result<Value, String> {
+    let settings = serde_json::to_value(settings).map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || write_pc_settings(&app, settings))
+        .await
+        .map_err(|_| "Couldn't save".to_owned())?
+}
+/// Choose a folder to share and add it.
+#[tauri::command]
+async fn add_shared_folder(app: tauri::AppHandle) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut settings = read_pc_settings(&app)?;
+        let Some(folder) = app
+            .dialog()
+            .file()
+            .set_title("Share a folder")
+            .blocking_pick_folder()
+        else {
+            return Ok(settings);
+        };
+        let path = folder
+            .into_path()
+            .map_err(|_| "Choose a folder on this computer")?;
+        let folders = settings["folders"]
+            .as_array_mut()
+            .ok_or("Service unavailable")?;
+        let path = Value::String(path.display().to_string());
+        if !folders.contains(&path) {
+            folders.push(path);
+        }
+        write_pc_settings(&app, settings)
+    })
+    .await
+    .map_err(|_| "Couldn't share that folder".to_owned())?
+}
+
 #[tauri::command]
 async fn library_preview(
     app: tauri::AppHandle,
@@ -1068,6 +1149,9 @@ fn main() {
             batch_snapshot,
             publish_library_files,
             library_preview,
+            pc_settings,
+            set_pc_settings,
+            add_shared_folder,
             cancel_batch,
             read_clipboard,
             write_clipboard,

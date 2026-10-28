@@ -117,6 +117,8 @@ import kotlinx.coroutines.withContext
             }
             media.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
+        // The volume shows even with nothing playing.
+        if (peer.online) VolumeControl(peer, state, enabled)
         Text(stringResource(R.string.media_notification_hint), style = MaterialTheme.typography.bodySmall)
     }
 }

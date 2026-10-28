@@ -116,6 +116,18 @@ export async function publishLibraryFiles(photos: boolean): Promise<ServiceRespo
   if (!nativeAvailable) throw desktopOnly();
   return invoke<ServiceResponse>('publish_library_files', { photos });
 }
+/** Quick actions of the person's own and shared folders, kept by the background service. */
+export interface PcSettings { commands: { name: string; command: string }[]; folders: string[] }
+export async function pcSettings(): Promise<PcSettings> {
+  if (!nativeAvailable) throw desktopOnly();
+  return invoke<PcSettings>('pc_settings');
+}
+export async function setPcSettings(settings: PcSettings): Promise<PcSettings> {
+  return invoke<PcSettings>('set_pc_settings', { settings });
+}
+export async function addSharedFolder(): Promise<PcSettings> {
+  return invoke<PcSettings>('add_shared_folder');
+}
 export async function libraryPreview(itemId?: string, transferId?: string): Promise<string> {
   return invoke<string>('library_preview', { itemId: itemId ?? null, transferId: transferId ?? null });
 }

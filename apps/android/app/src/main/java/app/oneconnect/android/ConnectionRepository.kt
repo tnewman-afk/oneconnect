@@ -8,7 +8,10 @@ import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
@@ -117,6 +120,10 @@ object ConnectionRepository {
      * changes, then publish it. Runs on its own IO thread for as long as
      * connections run; the native wait does not hold the engine gate.
      */
+    private val channelFlow = MutableSharedFlow<ChannelMessage>(extraBufferCapacity = 64)
+    /** Requests and replies from other devices over channels; see crates/core/src/channel.rs. */
+    val channelMessages: SharedFlow<ChannelMessage> = channelFlow.asSharedFlow()
+
     suspend fun pumpEvents() = withContext(Dispatchers.IO) {
         pumping = true
         try {
@@ -128,7 +135,11 @@ object ConnectionRepository {
                     delay(500)
                     continue
                 }
-                val batch = decodeBatch(response.getValue("result").jsonObject, mirror, since)
+                val result = response.getValue("result").jsonObject
+                (result["messages"] as? JsonArray)?.forEach { element ->
+                    runCatching { wireJson.decodeFromJsonElement<ChannelMessage>(element) }.getOrNull()?.let(::onChannelMessage)
+                }
+                val batch = decodeBatch(result, mirror, since)
                 if (batch == null) { mirrorRevision = -1L; continue }
                 val changed = batch.snapshot != mirror
                 mirror = batch.snapshot
@@ -190,6 +201,37 @@ object ConnectionRepository {
             if (!mutable.value.running || !connectLifecycle.isOwnedBy(serviceOwner)) return@transaction false
             runCatching { callLocked("updateStatus", mapOf("status" to wireJson.encodeToJsonElement(status))) }.isSuccess
         }
+    }
+
+    /** Work that outlives the screen that started it, such as a channel request. */
+    internal fun launch(block: suspend CoroutineScope.() -> Unit) = queueScope.launch(block = block)
+
+    /** A short message for the person, wherever they are in the app. */
+    fun notice(text: UiText) = mutable.update { it.copy(notice = text) }
+
+    private fun onChannelMessage(message: ChannelMessage) {
+        // A quick action's outcome is said here, wherever the person is.
+        if (message.channel == "commands" && message.key == "result") {
+            val body = message.body as? JsonObject
+            val id = (body?.get("id") as? JsonPrimitive)?.contentOrNull.orEmpty()
+            val error = (body?.get("error") as? JsonPrimitive)?.contentOrNull
+            val peer = mutable.value.snapshot.peers.find { it.id == message.peerId }?.name.orEmpty()
+            val name = commandLabel(mutable.value.snapshot, message.peerId, id)
+            mutable.update { it.copy(notice = if (error == null) uiText(R.string.command_done, name, peer) else uiText(R.string.command_failed, name, error)) }
+        }
+        channelFlow.tryEmit(message)
+    }
+
+    /** Share one piece of this phone's state with devices it allows; null stops sharing it. */
+    suspend fun channelSet(channel: String, key: String, body: JsonElement?): Boolean = withContext(Dispatchers.IO) {
+        if (!mutable.value.running) return@withContext false
+        runCatching { nativeGate.transaction { callLocked("channelSet", mapOf("channel" to JsonPrimitive(channel), "key" to JsonPrimitive(key), "body" to (body ?: JsonNull))) } }.isSuccess
+    }
+
+    /** A request or reply to one device; false when it isn't connected or allowed. */
+    suspend fun channelSend(peerId: String, channel: String, key: String, body: JsonElement): Boolean = withContext(Dispatchers.IO) {
+        if (!mutable.value.running) return@withContext false
+        runCatching { nativeGate.transaction { callLocked("channelSend", mapOf("peerId" to JsonPrimitive(peerId), "channel" to JsonPrimitive(channel), "key" to JsonPrimitive(key), "body" to body)) } }.isSuccess
     }
 
     /** Tell the engine the network changed so it announces and dials at once. */

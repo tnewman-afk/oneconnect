@@ -411,3 +411,9 @@ html[data-motion='reduced'] *, html[data-motion='reduced'] *::before, html[data-
   .battery-fill, .transfer-progress > span, .batch-progress > span { background: CanvasText; }
   :focus-visible { outline-color: Highlight; }
 }
+.plain-list { list-style: none; margin: 0; padding: 0; }
+.command-form { gap: 8px; flex-wrap: wrap; }
+.command-form label { display: flex; }
+.command-form label.grow { flex: 1 1 200px; }
+.command-form input { width: 100%; }
+.setting-row code { font-size: var(--type-body-s-size); overflow-wrap: anywhere; }
