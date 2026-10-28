@@ -263,6 +263,10 @@ export interface StringParams {
   "pairing.addressHelp": undefined;
   "pairing.wantsToConnect": { "device": string | number };
   "pairing.reviewHelp": undefined;
+  "pairing.addTitle": { "device": string | number; "type": string | number };
+  "pairing.scannedHelp": { "device": string | number };
+  "pairing.scannedListHint": undefined;
+  "pairing.addWaitingHelp": { "device": string | number };
   "setup.title": { "device": string | number };
   "setup.whose": { "device": string | number };
   "setup.mine": undefined;
@@ -330,6 +334,9 @@ export interface StringParams {
   "settings.privacyEmpty": undefined;
   "settings.about": undefined;
   "settings.version": undefined;
+  "settings.quit": undefined;
+  "settings.quitHelp": undefined;
+  "action.quit": undefined;
   "settings.nameRule": { "max": string | number };
   "choice.matchSystem": undefined;
   "choice.light": undefined;
@@ -498,6 +505,12 @@ export interface StringParams {
   "pick.none": undefined;
   "phone.showCodeHelp": undefined;
   "notify.clipboardSent": { "device": string | number };
+  "notify.accept": undefined;
+  "notify.decline": undefined;
+  "notify.openLink": undefined;
+  "notify.pairingScannedBody": undefined;
+  "notify.background": undefined;
+  "notify.backgroundBody": undefined;
   "settings.shortcuts": undefined;
   "settings.globalShortcut": undefined;
   "settings.globalShortcutHelp": undefined;
@@ -607,6 +620,17 @@ export interface StringParams {
   "phone.notifyReceiving": undefined;
   "phone.notifyStopping": undefined;
   "phone.notifyInProgress": undefined;
+  "phone.fileSaved": undefined;
+  "phone.saveFailed": undefined;
+  "phone.openFailed": undefined;
+  "phone.folderUnreadable": undefined;
+  "phone.fileGone": undefined;
+  "phone.downloadsUnavailable": undefined;
+  "phone.identityDamaged": undefined;
+  "phone.identityUnsupported": undefined;
+  "phone.identityFailed": undefined;
+  "phone.tileOn": undefined;
+  "phone.tilePaused": undefined;
   "media.position": { "position": string | number; "duration": string | number };
   "battery.full": undefined;
 }
@@ -1790,6 +1814,37 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   "pairing.reviewHelp": [
     "Check the code on both screens before adding it."
   ],
+  "pairing.addTitle": [
+    "Add ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " (",
+    {
+      "type": "arg",
+      "name": "type"
+    },
+    ")?"
+  ],
+  "pairing.scannedHelp": [
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " scanned your code. Add it only if you expected this."
+  ],
+  "pairing.scannedListHint": [
+    "Scanned your code"
+  ],
+  "pairing.addWaitingHelp": [
+    "Approve this device on ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " to finish adding it."
+  ],
   "setup.title": [
     "Choose what to share with ",
     {
@@ -2066,6 +2121,15 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "settings.version": [
     "Version 0.1 · Early access"
+  ],
+  "settings.quit": [
+    "Quit OneConnect"
+  ],
+  "settings.quitHelp": [
+    "This desktop shows no tray icon, so quit from here. Your devices can’t reach this PC until you open OneConnect again."
+  ],
+  "action.quit": [
+    "Quit"
   ],
   "settings.nameRule": [
     "Use a name between 1 and ",
@@ -2847,6 +2911,24 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
       "name": "device"
     }
   ],
+  "notify.accept": [
+    "Accept"
+  ],
+  "notify.decline": [
+    "Decline"
+  ],
+  "notify.openLink": [
+    "Open link"
+  ],
+  "notify.pairingScannedBody": [
+    "It scanned your code. Open OneConnect to add it."
+  ],
+  "notify.background": [
+    "OneConnect is still running"
+  ],
+  "notify.backgroundBody": [
+    "Files and messages keep arriving. Open OneConnect from your app launcher to see them."
+  ],
   "settings.shortcuts": [
     "Shortcuts"
   ],
@@ -3207,6 +3289,39 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "phone.notifyInProgress": [
     "Transfer in progress"
+  ],
+  "phone.fileSaved": [
+    "File saved"
+  ],
+  "phone.saveFailed": [
+    "Couldn’t save the file."
+  ],
+  "phone.openFailed": [
+    "Couldn’t open the file."
+  ],
+  "phone.folderUnreadable": [
+    "This folder couldn’t be opened."
+  ],
+  "phone.fileGone": [
+    "This file is no longer available."
+  ],
+  "phone.downloadsUnavailable": [
+    "Downloads is unavailable."
+  ],
+  "phone.identityDamaged": [
+    "This phone’s device identity is damaged."
+  ],
+  "phone.identityUnsupported": [
+    "This phone’s device identity is in a format OneConnect doesn’t support."
+  ],
+  "phone.identityFailed": [
+    "Couldn’t create a device identity for this phone."
+  ],
+  "phone.tileOn": [
+    "Connections on"
+  ],
+  "phone.tilePaused": [
+    "Paused"
   ],
   "media.position": [
     {

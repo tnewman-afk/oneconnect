@@ -79,10 +79,15 @@ export async function openLink(messageId: string): Promise<void> {
   if (!nativeAvailable) throw desktopOnly();
   return invoke<void>('open_link', { messageId });
 }
-export interface HostSettings { autostart: boolean; notifications: boolean; globalShortcut: boolean }
+export interface HostSettings { autostart: boolean; notifications: boolean; globalShortcut: boolean; tray?: boolean }
 export async function hostSettings(): Promise<HostSettings> {
   if (!nativeAvailable) throw desktopOnly();
   return invoke<HostSettings>('host_settings');
+}
+/** Only offered where the desktop shows no tray icon to quit from. */
+export async function quitApp(): Promise<void> {
+  if (!nativeAvailable) throw desktopOnly();
+  return invoke<void>('quit_app');
 }
 export async function setHostSettings(change: Partial<HostSettings>): Promise<HostSettings> {
   if (!nativeAvailable) throw desktopOnly();

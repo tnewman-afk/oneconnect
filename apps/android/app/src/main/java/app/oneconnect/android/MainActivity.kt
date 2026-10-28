@@ -56,12 +56,12 @@ class MainActivity : ComponentActivity() {
                                 if (count < 0) break
                                 output.write(buffer, 0, count)
                             }
-                        } ?: error("This folder could not be opened.")
+                        } ?: throw UiTextException(uiText(R.string.phone_folder_unreadable))
                     }
                 }
-                android.widget.Toast.makeText(this@MainActivity, "File saved", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(this@MainActivity, getString(R.string.phone_file_saved), android.widget.Toast.LENGTH_SHORT).show()
             } catch (error: Exception) {
-                android.widget.Toast.makeText(this@MainActivity, error.message ?: "Could not save file", android.widget.Toast.LENGTH_LONG).show()
+                android.widget.Toast.makeText(this@MainActivity, error.toUiText(R.string.phone_save_failed).resolve(resources), android.widget.Toast.LENGTH_LONG).show()
             } finally { exporting = false }
         }
     }
@@ -162,7 +162,7 @@ class MainActivity : ComponentActivity() {
                             fileToSave = receivedFile(state.snapshot, transfer)
                             val type = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(fileToSave!!.extension.lowercase()) ?: "application/octet-stream"
                             saveFilePicker.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type).putExtra(Intent.EXTRA_TITLE, transfer.fileName))
-                        }.onFailure { android.widget.Toast.makeText(this, it.message ?: "Could not open file", android.widget.Toast.LENGTH_LONG).show() }
+                        }.onFailure { android.widget.Toast.makeText(this, it.toUiText(R.string.phone_open_failed).resolve(resources), android.widget.Toast.LENGTH_LONG).show() }
                     },
                     onRename = { name -> lifecycleScope.launch { ConnectionRepository.rename(this@MainActivity, name) } },
                     onRunningChange = { if (it) startConnections() else {
@@ -224,17 +224,20 @@ class MainActivity : ComponentActivity() {
     private fun readNavigation(intent: Intent?) {
         intent?.getStringExtra(EXTRA_DEVICE)?.let { openDevice = it }
         if (intent?.action == ADD_DEVICE) openAddDevice = true
+        // The Pause tile resumes through here; a first launch starts connections anyway.
+        if (intent?.action == RESUME && !ConnectionRepository.state.value.running && LocalNetworkAccess.granted(this)) startConnections()
     }
 
     private fun startSafely(build: () -> Intent) {
         runCatching { startActivity(build()) }.onFailure {
-            android.widget.Toast.makeText(this, (it as? android.content.ActivityNotFoundException)?.let { getString(R.string.error_generic) } ?: it.message ?: getString(R.string.error_generic), android.widget.Toast.LENGTH_LONG).show()
+            android.widget.Toast.makeText(this, (it as? android.content.ActivityNotFoundException)?.let { getString(R.string.error_generic) } ?: it.toUiText(R.string.error_generic).resolve(resources), android.widget.Toast.LENGTH_LONG).show()
         }
     }
 
     companion object {
         const val EXTRA_DEVICE = "app.oneconnect.android.DEVICE"
         const val ADD_DEVICE = "app.oneconnect.android.ADD_DEVICE"
+        const val RESUME = "app.oneconnect.android.RESUME"
     }
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("file_recipient", fileRecipient)
@@ -265,6 +268,6 @@ class MainActivity : ComponentActivity() {
 
     private fun receivedFile(snapshot: Snapshot, transfer: Transfer): File {
         val directory = File(snapshot.receiveDirectory).canonicalFile
-        return File(directory, transfer.fileName).canonicalFile.also { require(it.parentFile == directory && it.isFile) { "This file is no longer available." } }
+        return File(directory, transfer.fileName).canonicalFile.also { ensure(it.parentFile == directory && it.isFile, R.string.phone_file_gone) }
     }
 }

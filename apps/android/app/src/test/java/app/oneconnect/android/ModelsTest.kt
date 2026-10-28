@@ -36,6 +36,16 @@ class ModelsTest {
         assertEquals("012345", snapshot.pairingRequests.single().verificationCode)
         assertFalse(snapshot.peers.single().paired)
         assertFalse(snapshot.peers.single().online)
+        // Older engines omit fromCode, which keeps the code comparison.
+        assertFalse(snapshot.pairingRequests.single().fromCode)
+        val scanned = wireJson.decodeFromJsonElement<PairingRequest>(wireJson.parseToJsonElement("""{"id":"r","peerId":"pc","peerName":"PC","verificationCode":"0","fromCode":true}"""))
+        assertTrue(scanned.fromCode)
+    }
+    @Test fun deviceTypesAreLabelledAsOnDesktop() {
+        assertEquals(uiText(R.string.device_type_with_platform, uiText(R.string.platform_android), uiText(R.string.device_type_phone)), deviceTypeLabel("phone", "android"))
+        assertEquals(uiText(R.string.device_type_desktop), deviceTypeLabel("desktop", ""))
+        assertEquals(uiText(R.string.platform_linux), deviceTypeLabel("unknown", "Linux"))
+        assertEquals(uiText(R.string.device_type_unknown), deviceTypeLabel(null, null))
     }
     @Test fun fileDisplayNamesCannotEscapeStagingFolder() {
         assertEquals("photo.jpg", safeFileName("../../photo.jpg"))

@@ -84,7 +84,7 @@ jobs:
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           cmdline-tools-version: '15859902'
-          packages: 'platform-tools emulator platforms;android-36 build-tools;36.0.0 ndk;28.2.13676358'
+          packages: 'platform-tools emulator platforms;android-37.0 build-tools;36.0.0 ndk;28.2.13676358'
           log-accepted-android-sdk-licenses: false
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -153,7 +153,7 @@ jobs:
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           cmdline-tools-version: '15859902'
-          packages: 'platform-tools emulator platforms;android-36 build-tools;36.0.0 ndk;28.2.13676358'
+          packages: 'platform-tools emulator platforms;android-37.0 build-tools;36.0.0 ndk;28.2.13676358'
           log-accepted-android-sdk-licenses: false
       - name: Restore shared native build cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

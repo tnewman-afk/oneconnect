@@ -222,13 +222,11 @@ async function colourProblems() {
 
 /**
  * User-facing text comes from packages/strings/en.json. On desktop this covers
- * JSX text and the attributes people read or hear. Android screens are listed
- * once they are migrated; the rest are tracked in plan.md.
+ * JSX text and the attributes people read or hear. On Android every source file
+ * is checked: composables use stringResource, and code outside composition
+ * returns UiText or resolves resources itself, so any sentence-like literal is
+ * suspect. Mark a deliberate one with "// not interface text".
  */
-const ANDROID_MIGRATED = ['AppNavigation.kt', 'DeviceScreen.kt', 'ActivityScreen.kt', 'Composer.kt', 'ScanCodeDialog.kt', 'ShowCodeDialog.kt', 'LocalNetworkAccess.kt', 'DevicePages.kt', 'OneConnectScreen.kt'];
-// Code outside composition returns UiText or resolves resources itself, so any sentence-like
-// literal is suspect. Mark a deliberate one with "// not interface text".
-const ANDROID_PLAIN = ['Models.kt', 'PairingFlow.kt', 'OutgoingFileQueue.kt', 'ConnectionRepository.kt', 'QrDecoder.kt', 'ActivityNotifications.kt'];
 async function stringProblems() {
   const problems = [];
   // The desktop package's TypeScript parses JSX exactly as the build does.
@@ -247,18 +245,14 @@ async function stringProblems() {
     };
     visit(source);
   }
-  for (const name of ANDROID_MIGRATED) {
-    const file = at('apps/android/app/src/main/java/app/oneconnect/android', name);
-    let text;
-    try { text = await readFile(file, 'utf8'); } catch { continue; }
-    for (const match of text.matchAll(/\b(Text|contentDescription\s*=|label\s*=\s*\{\s*Text)\(\s*"([^"]*[A-Za-z]{2}[^"]*)"/g)) problems.push(`${path.relative(root, file)}: text "${match[2]}"; use stringResource`);
-  }
-  for (const name of ANDROID_PLAIN) {
-    const file = at('apps/android/app/src/main/java/app/oneconnect/android', name);
+  const kotlin = (await walk(at('apps/android/app/src/main/java'), '.kt')).filter((file) => !file.endsWith('Tokens.kt'));
+  for (const file of kotlin) {
     const lines = (await readFile(file, 'utf8')).split('\n');
     lines.forEach((line, index) => {
       if (line.includes('// not interface text') || /^\s*(\/\/|\/?\*)/.test(line)) return;
-      for (const match of line.matchAll(/"([A-Z][^"]*\s[^"]*)"/g)) problems.push(`${path.relative(root, file)}:${index + 1}: text "${match[1]}"; use UiText or a string resource`);
+      const where = `${path.relative(root, file)}:${index + 1}`;
+      for (const match of line.matchAll(/\b(Text|contentDescription\s*=|label\s*=\s*\{\s*Text)\(\s*"([^"]*[A-Za-z]{2}[^"]*)"/g)) problems.push(`${where}: text "${match[2]}"; use stringResource`);
+      for (const match of line.matchAll(/"([A-Z][^"]*\s[^"]*)"/g)) problems.push(`${where}: text "${match[1]}"; use UiText or a string resource`);
     });
   }
   return problems;

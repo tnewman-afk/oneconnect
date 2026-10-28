@@ -62,6 +62,24 @@ class InterfaceTest {
         assertEquals("connect" to mapOf("address" to "192.168.1.2:45454"), actions.last())
     }
 
+    @Test fun aScannedCodeAsksOnceByNameWithoutAComparison() {
+        val peer = Peer("pc", "Work PC", platform = "windows", deviceType = "desktop")
+        val request = PairingRequest("scan-request", peer.id, peer.name, "01234 56789", fromCode = true)
+        val state = mutableStateOf(AppState(snapshot = Snapshot(peers = listOf(peer), pairingRequests = listOf(request)), running = true)
+            .selectIncomingPairing(request.id))
+        val actions = mutableListOf<Pair<String, Map<String, String>>>()
+        compose.setContent { OneConnectTheme { ScreenFixture(state.value) { action, fields -> actions += action to fields.toMap() } } }
+        compose.onNodeWithText("Add Work PC (Windows PC)?").assertIsDisplayed()
+        compose.onNodeWithText(request.verificationCode).assertDoesNotExist()
+        compose.onNodeWithText("Codes match").assertDoesNotExist()
+        compose.onNodeWithText("Add").performClick()
+        assertEquals("approvePairing" to mapOf("requestId" to request.id), actions.single())
+        // The scanning side has already consented and only waits.
+        compose.runOnIdle { state.value = state.value.copy(snapshot = state.value.snapshot.copy(pairingRequests = listOf(request.copy(approvedLocally = true)))) }
+        compose.onNodeWithText("Waiting for Work PC…").assertIsDisplayed()
+        compose.onNodeWithText("Add").assertDoesNotExist()
+    }
+
     @Test fun emptyDevicesNeverClaimsAConnection() {
         compose.setContent { OneConnectTheme { ScreenFixture(AppState(running = true)) { _, _ -> } } }
         compose.onNodeWithText("No devices connected").assertExists()

@@ -12,7 +12,7 @@ import { t } from './i18n';
 import type { PlainKey } from './i18n';
 
 type Service = Pick<ServiceState, 'run' | 'pending' | 'errorFor' | 'clearError'>;
-export interface HostSettings { autostart?: boolean; notifications?: boolean; globalShortcut?: boolean }
+export interface HostSettings { autostart?: boolean; notifications?: boolean; globalShortcut?: boolean; tray?: boolean }
 interface Props {
   data?: Snapshot;
   available: boolean;
@@ -27,6 +27,7 @@ interface Props {
   onOpenDevice: (peer: Peer) => void;
   onHelp: () => void;
   onShortcuts: () => void;
+  onQuit: () => void;
 }
 const RENAME = 'rename_local';
 const HISTORY = 'history-retention';
@@ -41,7 +42,7 @@ function HostSwitch({ label, description, checked, disabled, onChange }: { label
 }
 
 /** The same sections, in the same order, as the Android app (plan §6.9). */
-export default function Settings({ data, available, service, preferences, onPreferences, host, onHost, hostError, onCopy, onOpenReceived, onOpenDevice, onHelp, onShortcuts }: Props) {
+export default function Settings({ data, available, service, preferences, onPreferences, host, onHost, hostError, onCopy, onOpenReceived, onOpenDevice, onHelp, onShortcuts, onQuit }: Props) {
   const [draft, setDraft] = useState<string>();
   const localName = data?.localDevice.name ?? '';
   const value = draft ?? localName;
@@ -114,6 +115,7 @@ export default function Settings({ data, available, service, preferences, onPref
 
     <section className="settings-section" aria-labelledby="settings-about"><h2 id="settings-about">{t('settings.about')}</h2>
       <div className="setting-row"><div><strong>{t('app.name')}</strong><p>{t('settings.version')}</p></div></div>
+      {host.tray === false && <div className="setting-row"><div><strong>{t('settings.quit')}</strong><p>{t('settings.quitHelp')}</p></div><button className="button small secondary" onClick={onQuit}>{t('action.quit')}</button></div>}
     </section>
   </div>;
 }

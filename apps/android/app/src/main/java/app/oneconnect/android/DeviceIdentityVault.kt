@@ -50,26 +50,26 @@ object DeviceIdentityVault {
                     if (count < 0) break
                     length += count
                 }
-                require(length <= 8192) { "Device identity is damaged." }
+                ensure(length <= 8192, R.string.phone_identity_damaged)
                 buffer.copyOf(length)
             }
             DataInputStream(ByteArrayInputStream(encoded)).use { input ->
-                require(input.readInt() == MAGIC) { "Device identity format is unsupported." }
+                ensure(input.readInt() == MAGIC, R.string.phone_identity_unsupported)
                 fun readBounded(limit: Int): ByteArray {
                     val size = input.readInt()
-                    require(size in 1..limit) { "Device identity is damaged." }
+                    ensure(size in 1..limit, R.string.phone_identity_damaged)
                     return ByteArray(size).also { input.readFully(it) }
                 }
                 val certificate = readBounded(4096)
                 val iv = readBounded(32)
                 val ciphertext = readBounded(4096)
-                require(input.available() == 0) { "Device identity is damaged." }
+                ensure(input.available() == 0, R.string.phone_identity_damaged)
                 val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv)); updateAAD(certificate) }
                 return Material(certificate, cipher.doFinal(ciphertext))
             }
         }
         val generated = NativeBridge.generateIdentity()
-        require(generated.size == 2) { "Could not create device identity." }
+        ensure(generated.size == 2, R.string.phone_identity_failed)
         val material = Material(generated[0], generated[1])
         try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key); updateAAD(material.certificate) }

@@ -190,6 +190,12 @@ pub struct PairingRequest {
     pub peer_name: String,
     pub verification_code: String,
     pub approved_locally: bool,
+    /// Made by scanning a pairing code. The code pinned the issuer's identity and
+    /// proved the scanner saw its screen, so no code comparison is shown: the
+    /// scanner has already consented and the device that showed the code asks
+    /// once, by name.
+    #[serde(default)]
+    pub from_code: bool,
 }
 /// The validated live session created by one outgoing connection attempt.
 /// Pairing dialogs must use this request, rather than an unrelated discovery

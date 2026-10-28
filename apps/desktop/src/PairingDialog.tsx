@@ -46,6 +46,7 @@ export default function PairingDialog({ data, available, error = '', initialRequ
   const discovery = available && data?.discoveryRunning;
   const peers = data?.peers.filter((peer) => !peer.paired) ?? [];
   const otherName = request?.peerName ?? lastPeerName;
+  const requestPeer = request && data?.peers.find((peer) => peer.id === request.peerId);
 
   useEffect(() => { if (request) setLastPeerName(request.peerName); }, [request]);
   useEffect(() => { if (pairingComplete && completedPeer && !setupPeerId) { attempt.current += 1; setSetupPeerId(completedPeer); } }, [pairingComplete, completedPeer, setupPeerId]);
@@ -114,15 +115,22 @@ export default function PairingDialog({ data, available, error = '', initialRequ
 
   if (setupPeer) return <Modal title={t('setup.title', { device: setupPeer.name })} onClose={close}><ShareSetup peer={setupPeer} run={run} onDone={close} /></Modal>;
   const other = otherName || t('pairing.otherDevice');
-  const title = request ? t('pairing.checkTitle') : connecting ? t('pairing.connecting', { device: connecting }) : ended ? t('pairing.ended', { device: other }) : t('pairing.title');
-  const subtitle = request ? t('pairing.checkSubtitle', { device: request.peerName }) : connecting ? t('pairing.keepOpen') : ended ? t('pairing.endedHelp', { device: otherName || t('pairing.it') }) : undefined;
+  const title = request?.fromCode
+    ? request.approvedLocally ? t('pairing.waiting', { device: request.peerName }) : t('pairing.addTitle', { device: request.peerName, type: deviceTypeLabel(requestPeer?.deviceType, requestPeer?.platform) })
+    : request ? t('pairing.checkTitle') : connecting ? t('pairing.connecting', { device: connecting }) : ended ? t('pairing.ended', { device: other }) : t('pairing.title');
+  const subtitle = request?.fromCode
+    ? t(request.approvedLocally ? 'pairing.addWaitingHelp' : 'pairing.scannedHelp', { device: request.peerName })
+    : request ? t('pairing.checkSubtitle', { device: request.peerName }) : connecting ? t('pairing.keepOpen') : ended ? t('pairing.endedHelp', { device: otherName || t('pairing.it') }) : undefined;
   return <Modal title={title} subtitle={subtitle} onClose={close}>
-    {request ? <div className="verify-content"><div className="verification-code" aria-label={t('pairing.codeLabel', { code: request.verificationCode })}>{request.verificationCode}</div>
+    {request?.fromCode ? <div className="verify-content">
+      {request.approvedLocally && <div className="waiting-label" role="status"><Radio size={18} /> {t('pairing.waiting', { device: request.peerName })}</div>}
+      <div className="modal-actions"><button className="button secondary" disabled={blocked || !available} onClick={() => void decide(request, false)}>{t(request.approvedLocally ? 'action.cancel' : 'action.notNow')}</button>{!request.approvedLocally && <button className="button primary" disabled={blocked || !canApprovePairing(available, request, true)} onClick={() => void decide(request, true)}><ShieldCheck size={17} />{t('action.add')}</button>}</div>
+    </div> : request ? <div className="verify-content"><div className="verification-code" aria-label={t('pairing.codeLabel', { code: request.verificationCode })}>{request.verificationCode}</div>
       {request.approvedLocally ? <div className="waiting-label" role="status"><Radio size={18} /> {t('pairing.waiting', { device: request.peerName })}</div> : <p>{t('pairing.onlyIfMatch')}</p>}
       <div className="modal-actions"><button className="button secondary" disabled={blocked || !available} onClick={() => void decide(request, false)}>{t('action.cancel')}</button><button className="button primary" disabled={blocked || !canApprovePairing(available, request, true)} onClick={() => void decide(request, true)}><ShieldCheck size={17} />{t('action.codesMatch')}</button></div>
     </div> : connecting ? <div className="pair-connection-state" role="status"><div className="fingerprint-art"><LoaderCircle size={35} className="spin" /></div><small>{t('pairing.codeAppears')}</small></div> : ended ? <div className="pair-connection-state"><div className="fingerprint-art"><Radio size={35} /></div><button className="button primary" disabled={blocked || !available} onClick={startAgain}>{t('action.tryAgain')} <ArrowRight size={17} /></button></div> : <>
       {available ? <PairingCodeCard {...pairingCode} onRenew={() => void renew()} /> : <div className="inline-notice">{data ? t('pairing.serviceDown') : t('pairing.desktopOnly')}</div>}
-      {Boolean(data?.pairingRequests.length) && <div className="nearby-list"><div className="section-label"><span>{t('pairing.waitingToConnect')}</span></div>{data?.pairingRequests.map((incoming) => <button key={incoming.id} className="nearby-device" aria-label={t('pairing.reviewNamed', { device: incoming.peerName })} disabled={blocked || !available} onClick={() => setRequestId(incoming.id)}><ShieldCheck size={21} /><span><strong>{incoming.peerName}</strong><small>{t('pairing.checkBeforeAdding')}</small></span><ArrowRight size={18} /></button>)}</div>}
+      {Boolean(data?.pairingRequests.length) && <div className="nearby-list"><div className="section-label"><span>{t('pairing.waitingToConnect')}</span></div>{data?.pairingRequests.map((incoming) => <button key={incoming.id} className="nearby-device" aria-label={t('pairing.reviewNamed', { device: incoming.peerName })} disabled={blocked || !available} onClick={() => setRequestId(incoming.id)}><ShieldCheck size={21} /><span><strong>{incoming.peerName}</strong><small>{t(incoming.fromCode ? 'pairing.scannedListHint' : 'pairing.checkBeforeAdding')}</small></span><ArrowRight size={18} /></button>)}</div>}
       <div className="section-label"><span>{t('nearby.title')}</span><span className="scanning-label"><span className={`status-dot ${discovery ? 'connected' : ''}`} />{discovery ? t('nearby.looking') : available ? t('nearby.unavailable') : t('pairing.desktopRequired')}</span></div>
       <div className="nearby-list">{peers.length ? peers.map((peer) => <div key={peer.id} className="nearby-device"><span className="device-icon"><DeviceIcon type={peer.deviceType} platform={peer.platform} /></span><span><strong>{peer.name}</strong><small>{deviceTypeLabel(peer.deviceType, peer.platform)}</small></span><button className="button small primary" aria-label={t('nearby.addNamed', { device: peer.name, type: deviceTypeLabel(peer.deviceType, peer.platform) })} disabled={blocked || !available} onClick={() => void connect(peer.address, peer.name)}>{t('action.add')}</button></div>) : <p>{t('nearby.empty')}</p>}</div>
       <button className="text-button subtle other-ways" aria-expanded={otherWays} onClick={() => setOtherWays((open) => !open)}>{t('pairing.otherWays')} <ChevronDown size={15} /></button>

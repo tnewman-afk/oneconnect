@@ -32,7 +32,7 @@ object ReceivedFiles {
     /** The engine's verified copy, resolved inside the receive folder only. */
     fun privateFile(snapshot: Snapshot, transfer: Transfer): File {
         val directory = File(snapshot.receiveDirectory).canonicalFile
-        return File(directory, transfer.fileName).canonicalFile.also { require(it.parentFile == directory && it.isFile) { "This file is no longer available." } }
+        return File(directory, transfer.fileName).canonicalFile.also { ensure(it.parentFile == directory && it.isFile, R.string.phone_file_gone) }
     }
 
     /** Copy a finished file to Downloads/OneConnect and remember where it went. */
@@ -48,7 +48,7 @@ object ReceivedFiles {
         }
         val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return null
         try {
-            source.inputStream().use { input -> resolver.openOutputStream(uri, "w")?.use { input.copyTo(it, 64 * 1024) } ?: error("Downloads is unavailable") }
+            source.inputStream().use { input -> resolver.openOutputStream(uri, "w")?.use { input.copyTo(it, 64 * 1024) } ?: throw UiTextException(uiText(R.string.phone_downloads_unavailable)) }
             resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
         } catch (error: Exception) {
             resolver.delete(uri, null, null)

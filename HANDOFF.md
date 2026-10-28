@@ -1,29 +1,33 @@
-# Handoff: finishing redesign Phase 2
+# Handoff: redesign Phase 2
 
 For the next agent picking up this work. Read this first, then `plan.md` → "Phase 2 progress" (§14).
 
 ## Where things stand
 
-- Branch `codex/redesign-plan`, not pushed. Phase 2 commits so far: `7dcba54` (shared tokens/strings, desktop shell, host), `be1e091` (Android navigation and integrations), `eb2cc7e` (ask before receiving, send later for text, lasting Activity), then `870e7ef` (Send to, Android 17 local network, Android checks/unread/privacy), `dd129a8` (Show my code), `5c80f62` (global shortcut), `a25157a` (docs), `762fac6` (scanner strings).
-- Claude's latest commit is `4aa2957` (Media page strings). The working tree now adds send later for files on both platforms, offline share-sheet/Direct Share routing, and Settings/Library shared strings. See `docs/VALIDATION.md` for checks on this continuation.
-- Nothing has been verified on physical devices, an emulator or with users.
+- Branch `codex/redesign-plan`, not pushed. Phase 2 commits: `7dcba54` (shared tokens/strings, desktop shell, host), `be1e091` (Android navigation and integrations), `eb2cc7e` (ask before receiving, send later for text, lasting Activity), `870e7ef` (Send to, Android 17 local network, Android checks/unread/privacy), `dd129a8` (Show my code), `5c80f62` (global shortcut), `a25157a` (docs), `762fac6` and `4aa2957` (scanner and Media strings), `0f66241` (send later for files), `ed3a137` (Android text outside composition onto shared strings), then the commit that finished Phase 2's implementation items (see below).
+- Every Phase 2 implementation item is done. The **gate** is not: step counts by observation, a usability round, manual screen-reader/keyboard passes, and runs on physical devices and an emulator. Nothing has been verified on a device, an emulator or with users.
 
-## Remaining Phase 2 items (tick them off here as they land)
+## What the last Phase 2 commit added
 
-- [x] Android: move text onto shared resources. Compose screens are in `ANDROID_MIGRATED`. Code outside composition now returns `UiText` (`UiText.kt`: a resource id with arguments, a plural, joined parts, or the engine's raw words), resolved with `text()` in Compose or `resolve(resources)` elsewhere; `ensure(...)`/`UiTextException` replace `require` messages, and `Throwable.toUiText(fallback)` prefers our words, then the engine's. `Models.kt`, `PairingFlow.kt`, `OutgoingFileQueue.kt`, `ConnectionRepository.kt`, `QrDecoder.kt` and `ActivityNotifications.kt` are in `ANDROID_PLAIN`, which rejects any sentence-like literal unless the line says `// not interface text`. Queue receipts now use the desktop batch words ("1 delivered · 1 failed · 1 remaining"). Not yet checked: `MainActivity.kt` toasts, `ReceivedFiles.kt`, `ConnectionService.kt`/`DeviceShortcuts.kt`/`BatteryObserver.kt` labels and `DeviceIdentityVault.kt`/`StopReply.kt` exception text.
-- [x] Android: unread counts on device cards, Connection help and Privacy overview in Settings.
-- [x] Android: "Show my code" (`ShowCodeDialog.kt`; bridge `createInvitation`/`revokeInvitation` return only drawing modules and an ID). The scanning device still goes through the code check; the plan's one-tap "Add Pixel 9?" after a QR scan is not built on either platform.
-- [x] Android 17 local-network permission flow (`LocalNetworkAccess.kt`; only active once target SDK is 37).
-- [x] Desktop: file-manager "Send to": `oneconnect-desktop --send <files>` (Windows SendTo shortcut from `windows/hooks.nsh`, Dolphin service menu in `src-tauri/linux/`), then a device picker. Nautilus/Nemo/Thunar actions not added.
-- [x] Desktop: opt-in global shortcut Ctrl+Alt+V sends the clipboard (Settings › Shortcuts). [ ] Opening the right screen from a notification click is NOT done: tauri-plugin-notification has no click/action callbacks on desktop; would need a WinRT toast activator (Windows) and a D-Bus ActionInvoked listener (Linux).
-- [x] Send later for files, within the current app session. Desktop native selections/drops/Send to/tray and Android SAF/share-sheet/Direct Share selections accept offline paired devices. The queues wait before reading/staging the next source, send on reconnect, and expire all unsent items seven days after selection. Android retains available SAF read grants and releases only grants acquired for that selection on completion/cancellation. Unpairing or stopping the service ends the queue; an uncertain dispatched transfer is never automatically retried. UI explains waiting, expiry and clearing on process exit; cancellation stays available. Tests cover reconnect, expiry, trust loss, idle polling and cancellation before dispatch. Provider/lifecycle tests on a device remain; queues do not survive process exit/reboot.
-- [x] `plan.md` Phase 2 progress and `docs/FEATURES.md` updated through commit `a25157a` (keep them current as items land).
+- **One-tap add after a QR scan** (both platforms). `PairingRequest.fromCode` marks requests made from a scanned code. The scanner approves its own side in `connect_invitation` once the issuer acknowledges the secret over the identity pinned in the code; the device that showed the code asks "Add Pixel 9 (Android phone)? Not now / Add". Tests: `invitation_tests.rs` (only the scanner consents; revoking or replacing the code before the showing device answers ends it), `connection.test.tsx`, `InterfaceTest.aScannedCodeAsksOnceByNameWithoutAComparison`. The plan asks for a security review of this before release.
+- **Desktop notification clicks and buttons** (`src-tauri/src/notify.rs`). Clicks open the device or pairing request via the existing `oneconnect://` navigation; file offers get Accept/Decline, links Open link. Windows uses `tauri-winrt-notification`'s in-process `on_activated`; Linux uses `notify-rust` D-Bus actions on a thread per notification. A click after OneConnect quit only launches it (no COM activator).
+- **No tray host** (GNOME without AppIndicator): `host::tray_host_available` checks for `org.kde.StatusNotifierWatcher`; closing the window then shows a one-time "still running" notification, and Settings › About shows Quit (`quit_app` command, `allow-quit` permission).
+- **File managers**: Nemo action, Thunar Send To entry and a Nautilus Python extension in `src-tauri/linux/`, installed by the deb and rpm bundles next to the Dolphin menu.
+- **Linux Secret Service** (`crates/core/src/keyring.rs`): `identity.key` is sealed with ChaCha20-Poly1305 under a random key kept in the Secret Service; plain keys migrate on start; no Secret Service keeps the private file.
+- **Android**: Pause connections Quick Settings tile (`PauseTileService` in `DeviceShortcuts.kt`; resuming opens the app with `MainActivity.RESUME`), target/compile SDK 37 (CI installs `platforms;android-37.0`), every Kotlin file checked for hard-coded text.
+- **Automated WCAG checks**: `apps/desktop/src/accessibility.test.tsx` runs axe-core over the five main screens.
+
+## Not done, on purpose or for lack of a device
+
+- `NavigationSuiteScaffold`/`ListDetailPaneScaffold` were not adopted: the hand-built breakpoints behave the same and the swap could not be checked without an emulator.
+- The Linux-only code (keyring, notify-rust actions, tray detection) was type-checked and clippy-checked on Windows by temporarily widening its `cfg`, not built or run on Linux. Check it on GNOME and KDE.
+- Windows toast clicks were not clicked by hand; the Pause tile, the SDK 37 permission flow and Tailscale ranges need an Android 17 device.
 
 ## How to work in this repo (learned the hard way)
 
-- Shared text and colours: edit `packages/strings/en.json` / `packages/design-tokens/tokens.json`, then run `node scripts/generate-shared.mjs`. No `=0` plural branches (Android can't express them). Desktop TSX must use `t()`; CI rejects hard-coded text and raw hex colours.
+- Shared text and colours: edit `packages/strings/en.json` / `packages/design-tokens/tokens.json`, then run `node scripts/generate-shared.mjs`. No `=0` plural branches (Android can't express them). Desktop TSX must use `t()`. On Android every Kotlin file is checked: composables use `stringResource`, other code returns `UiText` (`UiText.kt`) or resolves resources; mark a deliberate literal `// not interface text`. Host Rust strings come from keys under `notify.`, `tray.` and a few others (`HOST_PREFIXES`).
 - Android Gradle needs JDK 21: `JAVA_HOME="/c/Program Files/Microsoft/jdk-21.0.12.101-hotspot" ANDROID_HOME="$LOCALAPPDATA/Android/Sdk" ./gradlew.bat :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin :app:lintDebug --offline`. `assembleDebug` needs native libs that aren't built locally. Lint rejects `LocalContext.current.getString` in composables; hoist `stringResource` instead.
 - Long inline Python heredocs in the Bash tool sometimes fail to parse; write edit scripts to the scratchpad and run them by path.
-- The desktop host (`apps/desktop/src-tauri`) is excluded from CI clippy but included in `cargo fmt --check`; `src/strings.rs` is generated and marked `#[rustfmt::skip]`.
-- To view the desktop UI without Tauri, a fixture page that fakes `window.__TAURI_INTERNALS__` works (see git history of this session; not committed).
-- `sync_tests::a_goodbye_shows_why_a_device_left_within_a_second` can fail under heavy CPU load (1 s budget); it passes on its own.
+- The desktop host (`apps/desktop/src-tauri`) is excluded from CI clippy but included in `cargo fmt --check`; `src/strings.rs` is generated and marked `#[rustfmt::skip]`. If a dev build of the app is running, its daemon locks `target/debug`; build with `CARGO_TARGET_DIR=target/phase2`.
+- To view the desktop UI without Tauri, a fixture page that fakes `window.__TAURI_INTERNALS__` works (see git history; not committed).
+- `sync_tests::a_goodbye_shows_why_a_device_left_within_a_second` and `permissions_tests::late_acceptance_and_success_after_cancellation_do_not_break_other_jobs` can fail under heavy CPU load; they pass on their own.

@@ -270,9 +270,18 @@ impl Engine {
         while let Some(result) = candidates.join_next().await {
             if let Ok(Ok((stream, address))) = result {
                 candidates.abort_all();
-                return self
+                let receipt = self
+                    .clone()
                     .register_connection(stream, address, deadline, Some(invitation.claim()))
-                    .await;
+                    .await?;
+                // The receipt exists only after the issuer acknowledged the
+                // one-time secret over a connection pinned to the identity in
+                // the code, so scanning it is this side's consent. The device
+                // that showed the code still approves the named device.
+                if let Some(request) = &receipt.pairing_request_id {
+                    self.approve_pairing(request)?;
+                }
+                return Ok(receipt);
             }
         }
         bail!("Couldn’t reach the device in this code. Keep both devices connected and try a new code.")

@@ -152,7 +152,23 @@ import kotlinx.coroutines.withContext
         onCode = { payload -> scanCode = false; onScanCode(payload) },
     )
     state.pairingRequestToDisplay()?.let { request ->
-        AlertDialog(
+        // A scanned code already proved both devices; ask once, by name, on the device that showed it.
+        if (request.fromCode) AlertDialog(
+            onDismissRequest = { }, icon = { Icon(Icons.Outlined.VerifiedUser, null, tint = MaterialTheme.colorScheme.primary) },
+            title = {
+                val peer = snapshot.peers.find { it.id == request.peerId }
+                Text(if (request.approvedLocally) stringResource(R.string.pairing_waiting, request.peerName)
+                    else stringResource(R.string.pairing_add_title, request.peerName, deviceTypeLabel(peer?.deviceType, peer?.platform).text()))
+            },
+            text = { Text(stringResource(if (request.approvedLocally) R.string.pairing_add_waiting_help else R.string.pairing_scanned_help, request.peerName)) },
+            confirmButton = {
+                if (request.approvedLocally) TextButton(enabled = !state.busy, onClick = { onCommand("rejectPairing", listOf("requestId" to request.id)) }) { Text(stringResource(R.string.action_cancel)) }
+                else Button(enabled = !state.busy, onClick = { onCommand("approvePairing", listOf("requestId" to request.id)) }) { Text(stringResource(R.string.action_add)) }
+            },
+            dismissButton = if (request.approvedLocally) null else {
+                { TextButton(enabled = !state.busy, onClick = { onCommand("rejectPairing", listOf("requestId" to request.id)) }) { Text(stringResource(R.string.action_not_now)) } }
+            },
+        ) else AlertDialog(
             onDismissRequest = { }, icon = { Icon(Icons.Outlined.VerifiedUser, null, tint = MaterialTheme.colorScheme.primary) },
             title = { Text(stringResource(R.string.pairing_check_title)) },
             text = {

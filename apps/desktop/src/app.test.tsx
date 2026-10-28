@@ -234,6 +234,20 @@ describe('device-first desktop shell', () => {
     expect(service.setHostSettings).toHaveBeenCalledWith({ autostart: false });
     expect(toggle).not.toBeChecked();
   });
+  it('offers Quit in Settings only when the desktop shows no tray icon', async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'Settings' }));
+    await screen.findByRole('switch', { name: 'Start OneConnect when I sign in' });
+    expect(screen.queryByRole('button', { name: 'Quit' })).not.toBeInTheDocument();
+    unmount();
+    vi.mocked(service.hostSettings).mockResolvedValue({ autostart: true, notifications: true, globalShortcut: false, tray: false });
+    vi.mocked(service.quitApp).mockResolvedValue(undefined);
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'Settings' }));
+    await user.click(await screen.findByRole('button', { name: 'Quit' }));
+    expect(service.quitApp).toHaveBeenCalled();
+  });
   it('runs connection checks and explains a public Windows network', async () => {
     const user = userEvent.setup();
     vi.mocked(service.networkReport).mockResolvedValue({ networkProfile: 'public', firewallRule: true, tailscale: false });

@@ -102,6 +102,9 @@ pub struct HostState {
     snapshot: Mutex<Option<Snapshot>>,
     drops: Mutex<VecDeque<(String, Instant, Vec<PathBuf>)>>,
     quitting: AtomicBool,
+    /// False when no tray can show the icon (GNOME without AppIndicator).
+    pub tray_visible: AtomicBool,
+    background_noted: AtomicBool,
 }
 impl HostState {
     /// Returns the state and whether this is the first run on this account.
@@ -117,6 +120,8 @@ impl HostState {
             snapshot: Mutex::new(None),
             drops: Mutex::new(VecDeque::new()),
             quitting: AtomicBool::new(false),
+            tray_visible: AtomicBool::new(true),
+            background_noted: AtomicBool::new(false),
         };
         if first_run {
             state.save();
@@ -241,6 +246,55 @@ pub fn handle_args(app: &AppHandle, args: &[String]) {
     }
 }
 
+/// Show the window on a screen named by [`navigation_target`]; empty keeps the current one.
+pub fn open_target(app: &AppHandle, target: &str) {
+    show_main(app);
+    if !target.is_empty() {
+        navigate(app, target.to_owned());
+    }
+}
+
+/// Whether a tray can show OneConnect's icon. Linux trays are StatusNotifierItem
+/// hosts; GNOME has none unless the AppIndicator extension is installed.
+#[cfg(target_os = "linux")]
+pub fn tray_host_available() -> bool {
+    let Ok(connection) = zbus::blocking::Connection::session() else {
+        return false;
+    };
+    let Ok(bus) = zbus::blocking::fdo::DBusProxy::new(&connection) else {
+        return false;
+    };
+    zbus::names::BusName::try_from("org.kde.StatusNotifierWatcher")
+        .ok()
+        .and_then(|name| bus.name_has_owner(name).ok())
+        .unwrap_or(false)
+}
+#[cfg(not(target_os = "linux"))]
+pub fn tray_host_available() -> bool {
+    true
+}
+
+/// With no tray to show it is still running, say so once when the window
+/// closes. The launcher opens it again; Settings offers Quit.
+pub fn window_closed(app: &AppHandle) {
+    let state = app.state::<HostState>();
+    if state.quitting()
+        || state.tray_visible.load(Ordering::SeqCst)
+        || state.background_noted.swap(true, Ordering::SeqCst)
+    {
+        return;
+    }
+    crate::notify::show(
+        app,
+        Note {
+            title: text("notify.background", &[]),
+            body: Some(text("notify.backgroundBody", &[])),
+            target: String::new(),
+            buttons: vec![],
+        },
+    );
+}
+
 fn navigate(app: &AppHandle, target: String) {
     emit_when_ready(app, "oneconnect://navigate", json!(target));
 }
@@ -335,12 +389,8 @@ fn accept(app: &AppHandle, frame: Value) {
         .and_then(|window| window.is_focused().ok())
         .unwrap_or(false);
     if enabled && !focused {
-        for (title, body) in notes {
-            let mut builder = app.notification().builder().title(title);
-            if let Some(body) = body {
-                builder = builder.body(body);
-            }
-            let _ = builder.show();
+        for note in notes {
+            crate::notify::show(app, note);
         }
     }
 }
@@ -364,8 +414,18 @@ fn short(value: &str, limit: usize) -> String {
     out
 }
 
+/// One notification: what it says, the screen a click opens (a
+/// [`navigation_target`]) and its buttons as (label, action).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Note {
+    pub title: String,
+    pub body: Option<String>,
+    pub target: String,
+    pub buttons: Vec<(String, String)>,
+}
+
 /// What a batch of events means for someone away from the window.
-pub fn notifications(before: &Snapshot, list: &[EngineEvent]) -> Vec<(String, Option<String>)> {
+pub fn notifications(before: &Snapshot, list: &[EngineEvent]) -> Vec<Note> {
     let mut notes = vec![];
     for event in list {
         match event {
@@ -382,7 +442,16 @@ pub fn notifications(before: &Snapshot, list: &[EngineEvent]) -> Vec<(String, Op
                     short(&message.text, 120)
                 };
                 let key = if link { "notify.link" } else { "notify.text" };
-                notes.push((text(key, &[("device", &device), ("text", &shown)]), None));
+                notes.push(Note {
+                    title: text(key, &[("device", &device), ("text", &shown)]),
+                    body: None,
+                    target: format!("device/{}", message.peer_id),
+                    buttons: if link {
+                        vec![(text("notify.openLink", &[]), format!("link:{}", message.id))]
+                    } else {
+                        vec![]
+                    },
+                });
             }
             EngineEvent::Transfer { transfer }
                 if transfer.direction == "receive"
@@ -393,33 +462,47 @@ pub fn notifications(before: &Snapshot, list: &[EngineEvent]) -> Vec<(String, Op
                         .any(|t| t.id == transfer.id && t.status == "complete") =>
             {
                 let device = peer_name(before, &transfer.peer_id);
-                notes.push((
-                    text(
+                notes.push(Note {
+                    title: text(
                         "notify.file",
                         &[("file", &transfer.file_name), ("device", &device)],
                     ),
-                    None,
-                ));
+                    body: None,
+                    target: format!("device/{}", transfer.peer_id),
+                    buttons: vec![],
+                });
             }
             EngineEvent::FileOffer { offer }
                 if !before.file_offers.iter().any(|o| o.id == offer.id) =>
             {
                 let device = peer_name(before, &offer.peer_id);
-                notes.push((
-                    text(
+                notes.push(Note {
+                    title: text(
                         "notify.offer",
                         &[("device", &device), ("file", &offer.file_name)],
                     ),
-                    Some(text("notify.offerBody", &[])),
-                ));
+                    body: Some(text("notify.offerBody", &[])),
+                    target: format!("device/{}", offer.peer_id),
+                    buttons: vec![
+                        (text("notify.accept", &[]), format!("accept:{}", offer.id)),
+                        (text("notify.decline", &[]), format!("decline:{}", offer.id)),
+                    ],
+                });
             }
             EngineEvent::PairingRequest { request }
                 if !before.pairing_requests.iter().any(|r| r.id == request.id) =>
             {
-                notes.push((
-                    text("notify.pairing", &[("device", &request.peer_name)]),
-                    Some(text("notify.pairingBody", &[])),
-                ));
+                let body = if request.from_code {
+                    "notify.pairingScannedBody"
+                } else {
+                    "notify.pairingBody"
+                };
+                notes.push(Note {
+                    title: text("notify.pairing", &[("device", &request.peer_name)]),
+                    body: Some(text(body, &[])),
+                    target: format!("pairing/{}", request.id),
+                    buttons: vec![],
+                });
             }
             _ => {}
         }
@@ -763,7 +846,7 @@ mod tests {
         assert_eq!(
             notes
                 .iter()
-                .map(|(title, _)| title.as_str())
+                .map(|note| note.title.as_str())
                 .collect::<Vec<_>>(),
             [
                 "Pixel 9: Meeting moved to 4",
@@ -774,8 +857,49 @@ mod tests {
         assert!(notifications(&before, &list).is_empty());
         let done: EngineEvent = serde_json::from_value(json!({"type":"transfer","transfer":{"id":"t","peerId":"p","fileName":"report.pdf","totalBytes":1,"transferredBytes":1,"direction":"receive","status":"complete","error":null}})).unwrap();
         assert_eq!(
-            notifications(&before, &[done])[0].0,
+            notifications(&before, &[done])[0].title,
             "report.pdf from Pixel 9"
         );
+        assert_eq!(notes[0].target, "device/p");
+        assert!(notes[0].buttons.is_empty());
+        assert_eq!(
+            notes[1].buttons,
+            [("Open link".to_owned(), "link:2".to_owned())]
+        );
+    }
+
+    #[test]
+    fn offers_get_accept_and_decline_and_requests_open_their_pairing_screen() {
+        let before: Snapshot = serde_json::from_value(json!({
+            "localDevice": {"id":"me","name":"PC","platform":"windows","deviceType":"desktop","port":45454},
+            "peers": [{"id":"p","name":"Pixel 9","platform":"android","address":"","paired":true,"online":true,"lastSeen":0}],
+            "pairingRequests": [], "transfers": [], "messages": [], "discoveryRunning": true, "receiveDirectory": ""
+        }))
+        .unwrap();
+        let list: Vec<EngineEvent> = serde_json::from_value(json!([
+            {"type":"fileOffer","offer":{"id":"o1","peerId":"p","fileName":"report.pdf","size":2,"offeredAt":1}},
+            {"type":"pairingRequest","request":{"id":"r1","peerId":"x","peerName":"Tablet","verificationCode":"1","approvedLocally":false,"fromCode":true}}
+        ]))
+        .unwrap();
+        let notes = notifications(&before, &list);
+        assert_eq!(notes[0].target, "device/p");
+        assert_eq!(
+            notes[0].buttons,
+            [
+                ("Accept".to_owned(), "accept:o1".to_owned()),
+                ("Decline".to_owned(), "decline:o1".to_owned())
+            ]
+        );
+        assert_eq!(notes[1].target, "pairing/r1");
+        assert_eq!(
+            notes[1].body.as_deref(),
+            Some("It scanned your code. Open OneConnect to add it.")
+        );
+        // Every target is one the deep-link parser accepts.
+        assert!(notes.iter().all(|note| navigation_target(&format!(
+            "oneconnect://{}",
+            note.target
+        ))
+        .is_some()));
     }
 }

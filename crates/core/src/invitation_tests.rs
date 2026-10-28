@@ -162,7 +162,7 @@ fn codes_replace_revoke_and_expire_without_appearing_in_snapshots() {
 }
 
 #[test]
-fn invitation_receipt_binds_the_exact_peer_but_never_approves_either_device() {
+fn invitation_receipt_binds_the_exact_peer_and_only_the_scanner_consents() {
     let mut fixture = Fixture::new();
     let issuer = fixture.engine("issuer");
     let client = fixture.engine("client");
@@ -174,21 +174,19 @@ fn invitation_receipt_binds_the_exact_peer_but_never_approves_either_device() {
     assert_eq!(matched.session_id, receipt.session_id);
     assert_eq!(receipt.peer_id, issuer.identity.id);
     assert!(!receipt.paired);
-    assert!(issuer
-        .snapshot()
-        .pairing_requests
-        .iter()
-        .all(|r| !r.approved_locally));
+    // Both requests say they came from a code, so neither shows a comparison.
+    let shown = issuer.snapshot().pairing_requests;
+    assert!(shown.len() == 1 && shown[0].from_code && !shown[0].approved_locally);
+    let scanned = client.snapshot().pairing_requests;
+    assert!(scanned.len() == 1 && scanned[0].from_code && scanned[0].approved_locally);
+    assert_eq!(Some(&scanned[0].id), receipt.pairing_request_id.as_ref());
+    // The scanner's consent alone never pairs: the showing device must approve.
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(issuer.snapshot().peers.iter().all(|p| !p.paired));
     assert!(client
         .send_text(&receipt.peer_id, "blocked", "text")
         .is_err());
     issuer.approve_pairing(&matched.session_id).unwrap();
-    assert!(client
-        .send_text(&receipt.peer_id, "still blocked", "text")
-        .is_err());
-    client
-        .approve_pairing(receipt.pairing_request_id.as_ref().unwrap())
-        .unwrap();
     until(|| {
         issuer.snapshot().peers.iter().any(|p| p.paired)
             && client.snapshot().peers.iter().any(|p| p.paired)
@@ -242,13 +240,15 @@ fn replacing_or_closing_a_claim_cancels_pending_consent_and_prevents_replay() {
         let code = create(&issuer);
         let receipt = connect(&client, routed(&code.payload, &issuer)).unwrap();
         let session = lock(&issuer.state).sessions[&client.identity.id].clone();
-        issuer.approve_pairing(&session.id).unwrap();
+        // The scanner consents on its own; the showing device has not answered yet.
+        until(|| session.remote_approved.load(Ordering::SeqCst));
         if replace {
             create(&issuer);
         } else {
             issuer.revoke_pairing_invitation(&code.id);
         }
-        session.remote_approved.store(true, Ordering::SeqCst);
+        assert!(issuer.approve_pairing(&session.id).is_err());
+        session.local_approved.store(true, Ordering::SeqCst);
         assert!(issuer
             .complete_pairing(&client.identity.id, &session)
             .is_err());

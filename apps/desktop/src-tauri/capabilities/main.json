@@ -21,6 +21,7 @@
     "allow-open-received",
     "allow-open-link",
     "allow-network-report",
-    "allow-host-settings"
+    "allow-host-settings",
+    "allow-quit"
   ]
 }

@@ -34,6 +34,8 @@ export interface PairingRequest {
   peerName: string;
   verificationCode: string;
   approvedLocally: boolean;
+  /** Made by scanning a code: one "Add …?" question replaces the comparison. */
+  fromCode?: boolean;
 }
 export interface Transfer {
   id: string;

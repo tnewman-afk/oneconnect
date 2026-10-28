@@ -5,6 +5,7 @@ mod batch;
 mod host;
 #[cfg(windows)]
 mod memory;
+mod notify;
 #[rustfmt::skip]
 mod strings;
 
@@ -546,25 +547,35 @@ async fn open_receive_folder(app: tauri::AppHandle) -> Result<(), String> {
 /// cannot ask the host to open arbitrary URLs.
 #[tauri::command]
 async fn open_link(app: tauri::AppHandle, message_id: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let snapshot = app
-            .state::<ServiceState>()
-            .pool
-            .request(json!({"action":"snapshot"}))
-            .map_err(|_| "The connection service is unavailable.")?;
-        let text = snapshot["snapshot"]["messages"]
-            .as_array()
-            .and_then(|items| items.iter().find(|v| v["id"] == message_id))
-            .and_then(|item| item["text"].as_str())
-            .ok_or("That link isn’t available any more.")?
-            .to_owned();
-        let link = host::openable_link(&text).ok_or("Only web links can be opened.")?;
-        app.opener()
-            .open_url(link, None::<&str>)
-            .map_err(|_| "Couldn’t open that link.".to_owned())
-    })
-    .await
-    .map_err(|_| "Couldn’t open that link.".to_owned())?
+    tauri::async_runtime::spawn_blocking(move || open_message_link(&app, &message_id))
+        .await
+        .map_err(|_| "Couldn’t open that link.".to_owned())?
+}
+
+pub(crate) fn open_message_link(app: &tauri::AppHandle, message_id: &str) -> Result<(), String> {
+    let snapshot = app
+        .state::<ServiceState>()
+        .pool
+        .request(json!({"action":"snapshot"}))
+        .map_err(|_| "The connection service is unavailable.")?;
+    let text = snapshot["snapshot"]["messages"]
+        .as_array()
+        .and_then(|items| items.iter().find(|v| v["id"] == message_id))
+        .and_then(|item| item["text"].as_str())
+        .ok_or("That link isn’t available any more.")?
+        .to_owned();
+    let link = host::openable_link(&text).ok_or("Only web links can be opened.")?;
+    app.opener()
+        .open_url(link, None::<&str>)
+        .map_err(|_| "Couldn’t open that link.".to_owned())
+}
+
+/// Accept or Decline from a notification. A stale offer is simply gone.
+pub(crate) fn answer_file_offer_now(app: &tauri::AppHandle, offer_id: &str, accept: bool) {
+    let _ = app
+        .state::<ServiceState>()
+        .pool
+        .request(json!({"action":"answer_file_offer","offerId":offer_id,"accept":accept}));
 }
 
 #[tauri::command]
@@ -580,6 +591,8 @@ struct HostSettings {
     autostart: bool,
     notifications: bool,
     global_shortcut: bool,
+    /// Read only: without a tray icon, Settings offers Quit.
+    tray: bool,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -600,7 +613,16 @@ fn host_settings_now(app: &tauri::AppHandle) -> HostSettings {
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
         notifications: preferences.notifications,
         global_shortcut: preferences.global_shortcut,
+        tray: app
+            .state::<host::HostState>()
+            .tray_visible
+            .load(std::sync::atomic::Ordering::SeqCst),
     }
+}
+
+#[tauri::command]
+fn quit_app(app: tauri::AppHandle) {
+    host::quit(&app);
 }
 
 #[tauri::command]
@@ -859,6 +881,9 @@ fn main() {
         .on_window_event(|window, event| match event {
             #[cfg(windows)]
             tauri::WindowEvent::Focused(active) => memory::set_active(window, *active),
+            tauri::WindowEvent::Destroyed if window.label() == host::MAIN => {
+                host::window_closed(window.app_handle());
+            }
             tauri::WindowEvent::DragDrop(drop) => {
                 let scale = window.scale_factor().unwrap_or(1.0);
                 let at = |position: &tauri::PhysicalPosition<f64>| {
@@ -940,10 +965,20 @@ fn main() {
             if shortcut {
                 let _ = host::apply_global_shortcut(&handle, true);
             }
-            if let Err(error) = host::create_tray(&handle) {
-                // Without a tray (some GNOME sessions), the window stays the way back in.
-                eprintln!("OneConnect tray unavailable: {error}");
-            }
+            let tray = match host::create_tray(&handle) {
+                Ok(()) => host::tray_host_available(),
+                Err(error) => {
+                    eprintln!("OneConnect tray unavailable: {error}");
+                    false
+                }
+            };
+            // Without a tray (GNOME without AppIndicator), the launcher is the
+            // way back in, a notification says it is still running, and
+            // Settings offers Quit.
+            handle
+                .state::<host::HostState>()
+                .tray_visible
+                .store(tray, std::sync::atomic::Ordering::SeqCst);
             host::watch(handle.clone(), storage, |app| {
                 let _ = launch_service(&app.state::<ServiceState>());
             });
@@ -976,7 +1011,8 @@ fn main() {
             open_link,
             network_report,
             host_settings,
-            set_host_settings
+            set_host_settings,
+            quit_app
         ])
         .build(tauri::generate_context!())
         .expect("OneConnect could not start");

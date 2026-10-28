@@ -15,7 +15,9 @@ internal val wireJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 @Serializable data class FileOffer(val id: String, val peerId: String, val fileName: String, val size: Long = 0, val offeredAt: Long = 0)
 @Serializable data class Peer(val id: String, val name: String, val platform: String = "", val deviceType: String = "unknown", val address: String = "", val paired: Boolean = false, val online: Boolean = false, val lastSeen: Long = 0, val permissions: PeerPermissions = PeerPermissions(), val battery: RemoteBattery? = null,
     val presence: String = "offline", val rttMs: Int? = null, val via: String? = null, val grantsFromPeer: List<String>? = null)
-@Serializable data class PairingRequest(val id: String, val peerId: String, val peerName: String, val verificationCode: String, val approvedLocally: Boolean = false)
+/** [fromCode]: made by scanning a code, so one "Add …?" question replaces the comparison. */
+@Serializable data class PairingRequest(val id: String, val peerId: String, val peerName: String, val verificationCode: String, val approvedLocally: Boolean = false,
+    val fromCode: Boolean = false)
 @Serializable data class ConnectReceipt(val peerId: String, val sessionId: String, val pairingRequestId: String?, val paired: Boolean)
 @Serializable data class Transfer(val id: String, val peerId: String, val fileName: String, val totalBytes: Long = 0, val transferredBytes: Long = 0, val direction: String = "", val status: String = "", val error: String? = null,
     /** Local start time in seconds; older engines omit it. */
@@ -102,6 +104,21 @@ fun Peer.status(running: Boolean, now: Long = System.currentTimeMillis() / 1000)
         else -> uiText(R.string.status_offline)
     }
     return seenAgo(lastSeen, now)?.let { uiText(R.string.status_with_seen, label, it) } ?: label
+}
+
+/** "Android phone", "Windows PC", or whichever part is known; as the desktop app words it. */
+fun deviceTypeLabel(type: String?, platform: String?): UiText {
+    val os = platform.orEmpty().lowercase().let { p ->
+        when { "android" in p -> R.string.platform_android; "windows" in p -> R.string.platform_windows; "linux" in p -> R.string.platform_linux; else -> null }
+    }
+    val kind = when (type) {
+        "phone" -> R.string.device_type_phone; "tablet" -> R.string.device_type_tablet; "laptop" -> R.string.device_type_laptop
+        "desktop" -> R.string.device_type_desktop; "tv" -> R.string.device_type_tv; else -> null
+    }
+    return when {
+        os != null && kind != null -> uiText(R.string.device_type_with_platform, uiText(os), uiText(kind))
+        else -> uiText(os ?: kind ?: R.string.device_type_unknown)
+    }
 }
 
 /** Files, text, links and clipboard with one device, in one timeline. */

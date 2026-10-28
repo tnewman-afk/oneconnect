@@ -9,6 +9,8 @@ mod history;
 #[cfg(test)]
 mod history_tests;
 mod invitation;
+#[cfg(any(target_os = "linux", test))]
+mod keyring;
 mod library;
 mod media;
 mod models;
@@ -2049,6 +2051,7 @@ impl Engine {
                         peer_name: name,
                         verification_code: code,
                         approved_locally: false,
+                        from_code: invitation_id.is_some() || expected_invitation.is_some(),
                     });
                 }
                 state.sessions.insert(peer_id.clone(), session.clone());

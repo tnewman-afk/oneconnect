@@ -102,7 +102,7 @@ import java.util.concurrent.Executors
             val selector = when {
                 camera.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) -> CameraSelector.DEFAULT_BACK_CAMERA
                 camera.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) -> CameraSelector.DEFAULT_FRONT_CAMERA
-                else -> error("No camera")
+                else -> error("no camera")
             }
             var lastFrame = 0L
             analysis.setAnalyzer(worker) { frame ->

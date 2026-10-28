@@ -44,6 +44,24 @@ describe('add a device', () => {
     await user.click(screen.getByRole('button', { name: 'Codes match' }));
     expect(run).toHaveBeenCalledWith({ action: 'approve_pairing', requestId: request.id }, FLOW);
   });
+  it('asks one question, without a code, for a device that scanned this code', async () => {
+    const user = userEvent.setup();
+    const run = vi.fn().mockResolvedValue({ ok: true });
+    render(<PairingDialog data={snapshot({ ...request, fromCode: true })} initialRequestId={request.id} available run={run} onClose={vi.fn()} />);
+    expect(screen.getByRole('dialog', { name: 'Add My phone (Android phone)?' })).toBeVisible();
+    expect(screen.getByText('My phone scanned your code. Add it only if you expected this.')).toBeVisible();
+    expect(screen.queryByText(request.verificationCode)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Codes match' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    expect(run).toHaveBeenCalledWith({ action: 'approve_pairing', requestId: request.id }, FLOW);
+  });
+  it('declines a scanned request with Not now', async () => {
+    const user = userEvent.setup();
+    const run = vi.fn().mockResolvedValue({ ok: true });
+    render(<PairingDialog data={snapshot({ ...request, fromCode: true })} initialRequestId={request.id} available run={run} onClose={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: 'Not now' }));
+    expect(run).toHaveBeenCalledWith({ action: 'reject_pairing', requestId: request.id }, FLOW);
+  });
   it('never substitutes a different request when the selected request ends', async () => {
     const user = userEvent.setup();
     const props = { available: true, initialRequestId: request.id, run: vi.fn(), onClose: vi.fn() };

@@ -271,6 +271,10 @@
     <string name="pairing_address_help" formatted="false">Use an address from Settings on your other device. A Tailscale address works too.</string>
     <string name="pairing_wants_to_connect">%1$s wants to connect</string>
     <string name="pairing_review_help" formatted="false">Check the code on both screens before adding it.</string>
+    <string name="pairing_add_title">Add %1$s (%2$s)?</string>
+    <string name="pairing_scanned_help">%1$s scanned your code. Add it only if you expected this.</string>
+    <string name="pairing_scanned_list_hint" formatted="false">Scanned your code</string>
+    <string name="pairing_add_waiting_help">Approve this device on %1$s to finish adding it.</string>
     <string name="setup_title">Choose what to share with %1$s</string>
     <string name="setup_whose">Is %1$s your device?</string>
     <string name="setup_mine" formatted="false">Yes, it’s mine</string>
@@ -344,6 +348,9 @@
     <string name="settings_privacy_empty" formatted="false">No devices have access yet.</string>
     <string name="settings_about" formatted="false">About</string>
     <string name="settings_version" formatted="false">Version 0.1 · Early access</string>
+    <string name="settings_quit" formatted="false">Quit OneConnect</string>
+    <string name="settings_quit_help" formatted="false">This desktop shows no tray icon, so quit from here. Your devices can’t reach this PC until you open OneConnect again.</string>
+    <string name="action_quit" formatted="false">Quit</string>
     <string name="settings_name_rule">Use a name between 1 and %1$s characters.</string>
     <string name="choice_match_system" formatted="false">Match system</string>
     <string name="choice_light" formatted="false">Light</string>
@@ -530,6 +537,12 @@
     <string name="pick_none" formatted="false">Start connections and add a device to send files.</string>
     <string name="phone_show_code_help" formatted="false">On your other device, choose Add device › Scan code and point it here. Works once. Refreshes automatically.</string>
     <string name="notify_clipboard_sent">Clipboard sent to %1$s</string>
+    <string name="notify_accept" formatted="false">Accept</string>
+    <string name="notify_decline" formatted="false">Decline</string>
+    <string name="notify_open_link" formatted="false">Open link</string>
+    <string name="notify_pairing_scanned_body" formatted="false">It scanned your code. Open OneConnect to add it.</string>
+    <string name="notify_background" formatted="false">OneConnect is still running</string>
+    <string name="notify_background_body" formatted="false">Files and messages keep arriving. Open OneConnect from your app launcher to see them.</string>
     <string name="settings_shortcuts" formatted="false">Shortcuts</string>
     <string name="settings_global_shortcut" formatted="false">Send clipboard with Ctrl+Alt+V from any app</string>
     <string name="settings_global_shortcut_help" formatted="false">Sends to your connected device. With several connected, it opens OneConnect so you can choose.</string>
@@ -639,6 +652,17 @@
     <string name="phone_notify_receiving" formatted="false">Receiving file</string>
     <string name="phone_notify_stopping" formatted="false">Stopping transfers</string>
     <string name="phone_notify_in_progress" formatted="false">Transfer in progress</string>
+    <string name="phone_file_saved" formatted="false">File saved</string>
+    <string name="phone_save_failed" formatted="false">Couldn’t save the file.</string>
+    <string name="phone_open_failed" formatted="false">Couldn’t open the file.</string>
+    <string name="phone_folder_unreadable" formatted="false">This folder couldn’t be opened.</string>
+    <string name="phone_file_gone" formatted="false">This file is no longer available.</string>
+    <string name="phone_downloads_unavailable" formatted="false">Downloads is unavailable.</string>
+    <string name="phone_identity_damaged" formatted="false">This phone’s device identity is damaged.</string>
+    <string name="phone_identity_unsupported" formatted="false">This phone’s device identity is in a format OneConnect doesn’t support.</string>
+    <string name="phone_identity_failed" formatted="false">Couldn’t create a device identity for this phone.</string>
+    <string name="phone_tile_on" formatted="false">Connections on</string>
+    <string name="phone_tile_paused" formatted="false">Paused</string>
     <string name="media_position">%1$s / %2$s</string>
     <string name="battery_full" formatted="false">Full</string>
 </resources>

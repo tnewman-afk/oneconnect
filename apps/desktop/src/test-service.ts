@@ -32,6 +32,7 @@ export function serviceMock() {
     openLink: vi.fn(),
     hostSettings: vi.fn(),
     setHostSettings: vi.fn(),
+    quitApp: vi.fn(),
     onDrop: vi.fn(() => () => {}),
     onNavigate: vi.fn(() => () => {}),
     createPairingCode: vi.fn(),

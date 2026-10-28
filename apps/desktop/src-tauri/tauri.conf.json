@@ -60,7 +60,18 @@
           "libgtk-3-0"
         ],
         "files": {
-          "/usr/share/kio/servicemenus/oneconnect-send.desktop": "linux/oneconnect-send.desktop"
+          "/usr/share/kio/servicemenus/oneconnect-send.desktop": "linux/oneconnect-send.desktop",
+          "/usr/share/nemo/actions/oneconnect-send.nemo_action": "linux/oneconnect-send.nemo_action",
+          "/usr/share/Thunar/sendto/oneconnect-send.desktop": "linux/oneconnect-send-thunar.desktop",
+          "/usr/share/nautilus-python/extensions/oneconnect-send.py": "linux/oneconnect-send-nautilus.py"
+        }
+      },
+      "rpm": {
+        "files": {
+          "/usr/share/kio/servicemenus/oneconnect-send.desktop": "linux/oneconnect-send.desktop",
+          "/usr/share/nemo/actions/oneconnect-send.nemo_action": "linux/oneconnect-send.nemo_action",
+          "/usr/share/Thunar/sendto/oneconnect-send.desktop": "linux/oneconnect-send-thunar.desktop",
+          "/usr/share/nautilus-python/extensions/oneconnect-send.py": "linux/oneconnect-send-nautilus.py"
         }
       }
     }

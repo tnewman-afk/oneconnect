@@ -27,6 +27,12 @@ pub fn text(key: &str, args: &[(&str, &str)]) -> String {
         "notify.offer" => &[Part::Arg("device"), Part::Text(" wants to send "), Part::Arg("file")],
         "notify.offerBody" => &[Part::Text("Open OneConnect to accept or decline.")],
         "notify.clipboardSent" => &[Part::Text("Clipboard sent to "), Part::Arg("device")],
+        "notify.accept" => &[Part::Text("Accept")],
+        "notify.decline" => &[Part::Text("Decline")],
+        "notify.openLink" => &[Part::Text("Open link")],
+        "notify.pairingScannedBody" => &[Part::Text("It scanned your code. Open OneConnect to add it.")],
+        "notify.background" => &[Part::Text("OneConnect is still running")],
+        "notify.backgroundBody" => &[Part::Text("Files and messages keep arriving. Open OneConnect from your app launcher to see them.")],
         _ => return key.to_owned(),
     };
     parts

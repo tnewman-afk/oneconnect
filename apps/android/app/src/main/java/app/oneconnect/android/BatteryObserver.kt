@@ -30,7 +30,7 @@ internal class BatteryObserver(private val context: Context, private val scope: 
     }
 
     fun start() {
-        check(worker == null) { "Battery observer already started." }
+        check(worker == null) { "battery observer already started" }
         // ACTION_BATTERY_CHANGED is a protected system broadcast; no exported app receiver is needed.
         val initial = runCatching {
             context.registerReceiver(receiver, filter).also { registered = true }

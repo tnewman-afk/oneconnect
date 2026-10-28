@@ -72,3 +72,8 @@ commands.allow = ["network_report"]
 identifier = "allow-host-settings"
 description = "Read and change start at sign-in and notifications."
 commands.allow = ["host_settings", "set_host_settings"]
+
+[[permission]]
+identifier = "allow-quit"
+description = "Quit OneConnect, for desktops that show no tray icon."
+commands.allow = ["quit_app"]
