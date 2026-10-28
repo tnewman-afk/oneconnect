@@ -166,6 +166,8 @@ pub struct PeerPermissions {
     pub open_links: bool,
     /// Local only, never a grant: lock this computer when the device leaves.
     pub lock_when_away: bool,
+    /// Signal, network, storage and ringer mode (a phone shares these).
+    pub share_status: bool,
 }
 impl PeerPermissions {
     /// A new pairing, or forgetting a device, needs fresh consent for
@@ -191,6 +193,7 @@ impl Default for PeerPermissions {
             keep_awake: false,
             open_links: false,
             lock_when_away: false,
+            share_status: false,
         }
     }
 }
@@ -320,6 +323,8 @@ pub struct Snapshot {
     pub file_offers: Vec<FileOffer>,
     #[serde(default)]
     pub actions: Vec<DeviceAction>,
+    #[serde(default)]
+    pub statuses: Vec<RemoteStatus>,
     /// How long Activity is kept: 0 (until restart), 7 or 30 days.
     #[serde(default = "default_retention")]
     pub history_retention_days: u32,
@@ -348,6 +353,30 @@ pub struct MediaStatus {
     pub position_ms: u64,
     pub duration_ms: u64,
     pub actions: Vec<String>,
+}
+/// A phone's signal (0-4 bars), network ("wifi", "cellular", "ethernet" or
+/// "none"), storage in bytes and ringer ("normal", "vibrate" or "silent").
+/// Each is absent when the phone can't read it.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PhoneStatus {
+    #[serde(default)]
+    pub signal: Option<u8>,
+    #[serde(default)]
+    pub network: Option<String>,
+    #[serde(default)]
+    pub storage_free: Option<u64>,
+    #[serde(default)]
+    pub storage_total: Option<u64>,
+    #[serde(default)]
+    pub ringer: Option<String>,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteStatus {
+    pub peer_id: String,
+    pub status: PhoneStatus,
+    pub updated_at: u64,
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -89,6 +89,16 @@ export interface StringParams {
   "device.keepingAwake": { "device": string | number };
   "device.actionRefused": { "device": string | number; "reason": string | number };
   "device.lockSent": { "device": string | number };
+  "status.label": { "device": string | number };
+  "status.wifi": undefined;
+  "status.cellular": undefined;
+  "status.ethernet": undefined;
+  "status.none": undefined;
+  "status.signal": { "bars": string | number };
+  "status.storage": { "free": string | number; "total": string | number };
+  "status.normal": undefined;
+  "status.vibrate": undefined;
+  "status.silent": undefined;
   "deviceType.phone": undefined;
   "deviceType.tablet": undefined;
   "deviceType.laptop": undefined;
@@ -236,6 +246,8 @@ export interface StringParams {
   "grant.awakeDescription": undefined;
   "grant.open": undefined;
   "grant.openDescription": undefined;
+  "grant.status": undefined;
+  "grant.statusDescription": undefined;
   "grant.offNote": undefined;
   "grant.allowedSuffix": undefined;
   "grant.notAllowedSuffix": undefined;
@@ -249,6 +261,7 @@ export interface StringParams {
   "youCan.lock": undefined;
   "youCan.awake": undefined;
   "youCan.open": undefined;
+  "youCan.status": undefined;
   "ask.incoming": { "device": string | number; "feature": string | number };
   "ask.namedFeature": { "device": string | number; "feature": string | number };
   "access.files": undefined;
@@ -261,6 +274,7 @@ export interface StringParams {
   "access.lock": undefined;
   "access.awake": undefined;
   "access.open": undefined;
+  "access.status": undefined;
   "access.summary": { "device": string | number; "list": string | number };
   "access.nothing": { "device": string | number };
   "forget.question": { "device": string | number };
@@ -1055,6 +1069,53 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
     },
     " to lock"
   ],
+  "status.label": [
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " status"
+  ],
+  "status.wifi": [
+    "Wi‑Fi"
+  ],
+  "status.cellular": [
+    "Mobile data"
+  ],
+  "status.ethernet": [
+    "Ethernet"
+  ],
+  "status.none": [
+    "No connection"
+  ],
+  "status.signal": [
+    "Signal ",
+    {
+      "type": "arg",
+      "name": "bars"
+    },
+    " of 4"
+  ],
+  "status.storage": [
+    {
+      "type": "arg",
+      "name": "free"
+    },
+    " free of ",
+    {
+      "type": "arg",
+      "name": "total"
+    }
+  ],
+  "status.normal": [
+    "Ringer on"
+  ],
+  "status.vibrate": [
+    "Vibrate"
+  ],
+  "status.silent": [
+    "Silent"
+  ],
   "deviceType.phone": [
     "phone"
   ],
@@ -1781,6 +1842,12 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   "grant.openDescription": [
     "Web links open in the default browser as soon as they arrive."
   ],
+  "grant.status": [
+    "See your phone status"
+  ],
+  "grant.statusDescription": [
+    "Signal, network, free storage and ringer mode."
+  ],
   "grant.offNote": [
     "Turning something off stops new items. Items you already received stay in Activity."
   ],
@@ -1819,6 +1886,9 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "youCan.open": [
     "Open links on it"
+  ],
+  "youCan.status": [
+    "See its status"
   ],
   "ask.incoming": [
     {
@@ -1872,6 +1942,9 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "access.open": [
     "open links you send"
+  ],
+  "access.status": [
+    "see your phone status"
   ],
   "access.summary": [
     {

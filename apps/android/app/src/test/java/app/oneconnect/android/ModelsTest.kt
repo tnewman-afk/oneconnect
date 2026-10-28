@@ -19,9 +19,13 @@ class ModelsTest {
         assertEquals(true, peer.allows("media"))
         assertEquals(false, peer.allows("library"))
         assertNull(Peer("old", "Old").allows("files"))
-        assertEquals(setOf("files", "text", "battery", "clipboard", "media", "ring"), trustDefaults(true).filterValues { it }.keys)
+        assertEquals(setOf("files", "text", "battery", "clipboard", "media", "ring", "status"), trustDefaults(true).filterValues { it }.keys)
         assertEquals(setOf("files", "text"), trustDefaults(false).filterValues { it }.keys)
         assertTrue(PeerPermissions(shareMedia = true).allows("media"))
+        // Only a device that shares its status offers it; a PC never does.
+        assertTrue(Peer("p", "Phone", capabilities = mapOf("status.share" to 1)).supports("status"))
+        assertFalse(Peer("pc", "PC", capabilities = mapOf("status" to 1)).supports("status"))
+        assertTrue("status" in PHONE_GRANTS)
     }
     @Test fun linksAreDetectedNotChosen() {
         assertTrue(isLink(" https://example.com/a?b "))

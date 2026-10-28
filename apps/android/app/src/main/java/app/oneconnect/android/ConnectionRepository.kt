@@ -184,6 +184,14 @@ object ConnectionRepository {
         }
     }
 
+    /** This phone's signal, network, storage and ringer, for devices it allows to see them. */
+    internal suspend fun updateLocalStatus(status: PhoneStatus, serviceOwner: String): Boolean = withContext(Dispatchers.IO) {
+        nativeGate.transaction {
+            if (!mutable.value.running || !connectLifecycle.isOwnedBy(serviceOwner)) return@transaction false
+            runCatching { callLocked("updateStatus", mapOf("status" to wireJson.encodeToJsonElement(status))) }.isSuccess
+        }
+    }
+
     /** Tell the engine the network changed so it announces and dials at once. */
     suspend fun networkChanged() = withContext(Dispatchers.IO) {
         if (mutable.value.running) runCatching { nativeGate.transaction { callLocked("networkChanged") } }

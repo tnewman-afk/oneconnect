@@ -87,6 +87,17 @@ describe('device-first desktop shell', () => {
     expect(service.perform).toHaveBeenCalledWith({ action: 'request_action', peerId: 'phone', kind: 'ring', active: false });
     expect(screen.getByText('Ringing Pixel 9…')).toBeVisible();
   });
+  it('shows the phone status it shares, and offers to ask when it doesn’t', async () => {
+    const sharing = { ...phone, capabilities: { 'status.share': 1 }, grantsFromPeer: ['files', 'text', 'status'] };
+    start({ ...data, peers: [sharing], statuses: [{ peerId: 'phone', updatedAt: now, status: { signal: 3, network: 'cellular', ringer: 'vibrate', storageFree: 12e9, storageTotal: 128e9 } }] });
+    const view = render(<App />);
+    const line = await screen.findByLabelText(/^Pixel 9 status:/);
+    expect(line).toHaveTextContent('Mobile data·Signal 3 of 4·Vibrate·');
+    view.unmount();
+    start({ ...data, peers: [{ ...sharing, grantsFromPeer: ['files', 'text'] }] });
+    render(<App />);
+    expect(await screen.findByText('See its status: Pixel 9 hasn’t allowed this.')).toBeVisible();
+  });
   it('never offers Ring or Lock to a device that can’t do them', async () => {
     start({ ...data, peers: [{ ...phone, grantsFromPeer: ['files', 'text', 'ring', 'lock'] }] });
     render(<App />);

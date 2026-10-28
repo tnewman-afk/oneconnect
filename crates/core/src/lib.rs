@@ -29,6 +29,7 @@ mod publication;
 pub mod security;
 #[cfg(test)]
 mod security_tests;
+mod status;
 mod sync;
 #[cfg(test)]
 mod sync_tests;
@@ -222,7 +223,7 @@ fn liveness_interval(local: &str, peer: &str) -> Duration {
     }
 }
 /// Feature ids exchanged in grants, one per local permission switch.
-const GRANT_FEATURES: [&str; 10] = [
+const GRANT_FEATURES: [&str; 11] = [
     "open",
     "files",
     "text",
@@ -233,6 +234,7 @@ const GRANT_FEATURES: [&str; 10] = [
     "ring",
     "lock",
     "awake",
+    "status",
 ];
 fn granted(permissions: &PeerPermissions) -> Vec<String> {
     [
@@ -246,6 +248,7 @@ fn granted(permissions: &PeerPermissions) -> Vec<String> {
         ("lock", permissions.lock_device),
         ("awake", permissions.keep_awake),
         ("open", permissions.open_links),
+        ("status", permissions.share_status),
     ]
     .into_iter()
     .filter(|(_, allowed)| *allowed)
@@ -450,6 +453,7 @@ struct State {
     battery_received: HashMap<String, Instant>,
     local_battery_received: Option<Instant>,
     local_media: Option<MediaStatus>,
+    local_status: Option<PhoneStatus>,
     media_commands: Vec<MediaCommand>,
     /// Devices that asked to lock this computer, and links to open; see actions.rs.
     lock_requests: Vec<String>,
@@ -584,6 +588,7 @@ impl Engine {
             receive_directory: config.receive_dir.display().to_string(),
             local_battery: None,
             actions: vec![],
+            statuses: vec![],
             shared_items: vec![],
             libraries: vec![],
             media: vec![],
@@ -602,6 +607,7 @@ impl Engine {
                 battery_received: HashMap::new(),
                 local_battery_received: None,
                 local_media: None,
+                local_status: None,
                 media_commands: vec![],
                 lock_requests: vec![],
                 open_requests: vec![],
@@ -1240,6 +1246,7 @@ impl Engine {
                 "lock" => paired.permissions.lock_device = allowed,
                 "awake" => paired.permissions.keep_awake = allowed,
                 "open" => paired.permissions.open_links = allowed,
+                "status" => paired.permissions.share_status = allowed,
                 "proximity" => paired.permissions.lock_when_away = allowed,
                 _ => unreachable!(),
             }
@@ -1286,6 +1293,9 @@ impl Engine {
             }
             if permission == "battery" {
                 session.battery_changed.notify_one();
+            }
+            if permission == "status" {
+                self.send_status(peer, &session);
             }
             if permission == "files" && !allowed {
                 session.incoming_changed.notify_one();
@@ -1542,6 +1552,8 @@ impl Engine {
         state.snapshot.media.clear();
         state.media_commands.clear();
         state.local_media = None;
+        state.local_status = None;
+        state.snapshot.statuses.clear();
         state.snapshot.libraries.clear();
         state.snapshot.discovery_running = false;
         state.snapshot.pairing_requests.clear();
@@ -1808,6 +1820,7 @@ impl Engine {
         s.open_requests.retain(|(p, _)| p != peer);
         s.snapshot.actions.retain(|a| a.peer_id != peer);
         s.snapshot.media.retain(|m| m.peer_id != peer);
+        s.snapshot.statuses.retain(|m| m.peer_id != peer);
         s.snapshot.libraries.retain(|m| m.peer_id != peer);
         s.battery_received.remove(peer);
         for t in &mut s.snapshot.transfers {
@@ -2381,7 +2394,9 @@ impl Engine {
                         p.permissions.sync_clipboard = false;
                         p.permissions.share_library = false;
                         p.permissions.share_media = false;
+                        p.permissions.share_status = false;
                     }
+                    s.snapshot.statuses.retain(|m| m.peer_id != peer);
                     s.battery_received.remove(peer);
                     self.save_trust(&s)?;
                     bail!("Device removed pairing");
@@ -2461,6 +2476,9 @@ impl Engine {
                                     error: None,
                                 });
                             }
+                        }
+                        Frame::Control(Control::PhoneStatus { status }) => {
+                            self.receive_status(peer, status)?;
                         }
                         Frame::Control(Control::MediaCommand {
                             session_id,

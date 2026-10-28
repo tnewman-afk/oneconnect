@@ -91,6 +91,16 @@
     <string name="device_keeping_awake">Keeping %1$s awake</string>
     <string name="device_action_refused">%1$s didn’t do that: %2$s</string>
     <string name="device_lock_sent">Asked %1$s to lock</string>
+    <string name="status_label">%1$s status</string>
+    <string name="status_wifi" formatted="false">Wi‑Fi</string>
+    <string name="status_cellular" formatted="false">Mobile data</string>
+    <string name="status_ethernet" formatted="false">Ethernet</string>
+    <string name="status_none" formatted="false">No connection</string>
+    <string name="status_signal">Signal %1$s of 4</string>
+    <string name="status_storage">%1$s free of %2$s</string>
+    <string name="status_normal" formatted="false">Ringer on</string>
+    <string name="status_vibrate" formatted="false">Vibrate</string>
+    <string name="status_silent" formatted="false">Silent</string>
     <string name="device_type_phone" formatted="false">phone</string>
     <string name="device_type_tablet" formatted="false">tablet</string>
     <string name="device_type_laptop" formatted="false">laptop</string>
@@ -247,6 +257,8 @@
     <string name="grant_awake_description" formatted="false">Stops sleep and the screen turning off until it lets go or disconnects.</string>
     <string name="grant_open" formatted="false">Open links you send</string>
     <string name="grant_open_description" formatted="false">Web links open in the default browser as soon as they arrive.</string>
+    <string name="grant_status" formatted="false">See your phone status</string>
+    <string name="grant_status_description" formatted="false">Signal, network, free storage and ringer mode.</string>
     <string name="grant_off_note" formatted="false">Turning something off stops new items. Items you already received stay in Activity.</string>
     <string name="grant_allowed_suffix" formatted="false">: allowed</string>
     <string name="grant_not_allowed_suffix" formatted="false">: not allowed</string>
@@ -260,6 +272,7 @@
     <string name="you_can_lock" formatted="false">Lock it</string>
     <string name="you_can_awake" formatted="false">Keep it awake</string>
     <string name="you_can_open" formatted="false">Open links on it</string>
+    <string name="you_can_status" formatted="false">See its status</string>
     <string name="ask_incoming">%1$s asks to %2$s</string>
     <string name="ask_named_feature">Ask %1$s to let you %2$s</string>
     <string name="access_files" formatted="false">send you files</string>
@@ -272,6 +285,7 @@
     <string name="access_lock" formatted="false">lock this PC</string>
     <string name="access_awake" formatted="false">keep this PC awake</string>
     <string name="access_open" formatted="false">open links you send</string>
+    <string name="access_status" formatted="false">see your phone status</string>
     <string name="access_summary">%1$s can %2$s</string>
     <string name="access_nothing">%1$s can’t do anything here yet</string>
     <string name="forget_question">Forget %1$s\? It won’t be able to connect or send you anything until you add it again.</string>

@@ -11,7 +11,7 @@ const BEACON_INTERVAL: Duration = Duration::from_secs(300);
 const HOUSEKEEPING_INTERVAL: Duration = Duration::from_secs(10);
 
 /// What the engine itself can do; platforms add what their providers share.
-const ENGINE_FEATURES: [&str; 11] = [
+const ENGINE_FEATURES: [&str; 12] = [
     "files",
     "files.ask",
     "text",
@@ -23,6 +23,7 @@ const ENGINE_FEATURES: [&str; 11] = [
     "grants",
     "grants.request",
     "receipts",
+    "status",
 ];
 
 impl Engine {
@@ -156,6 +157,8 @@ impl Engine {
         if let Some(p) = state.snapshot.peers.iter_mut().find(|p| p.id == peer) {
             p.capabilities = Some(features);
         }
+        drop(state);
+        self.send_status(peer, session);
         Ok(())
     }
     /// "Ask Pixel 9": ask a device for access that only it can grant.
@@ -163,7 +166,7 @@ impl Engine {
         ensure!(GRANT_FEATURES.contains(&feature), "Unknown feature");
         let session = self.authorized_session(peer)?;
         // Builds before actions reject requests for them, so ask only devices that list them.
-        if ACTIONS.contains(&feature) {
+        if ACTIONS.contains(&feature) || feature == "status" {
             ensure!(
                 lock(&self.state).snapshot.peers.iter().any(|p| p.id == peer
                     && p.capabilities

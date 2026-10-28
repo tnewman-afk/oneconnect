@@ -59,7 +59,7 @@ fn dispatch(
                 .unwrap_or(1),
             bind_address: string(request, "bindAddress")?.to_owned(),
             // Android shares its battery; media and clipboard stay app-driven.
-            extra_features: vec!["battery.share".into(), "ring".into()],
+            extra_features: vec!["battery.share".into(), "ring".into(), "status.share".into()],
         };
         let (certificate, key) =
             identity.context("Device identity must be unlocked by Android Keystore")?;
@@ -83,6 +83,13 @@ fn dispatch(
         "snapshot" => Ok(serde_json::to_value(engine.snapshot())?),
         "updateBattery" => {
             engine.update_local_battery(battery_status(request)?)?;
+            Ok(Value::Null)
+        }
+        "updateStatus" => {
+            engine.update_local_status(Some(
+                serde_json::from_value(request["status"].clone())
+                    .context("Invalid phone status")?,
+            ))?;
             Ok(Value::Null)
         }
         "connect" => Ok(serde_json::to_value(

@@ -80,6 +80,10 @@ pub(crate) enum Control {
     MediaResult {
         error: Option<String>,
     },
+    /// Only sent to devices that list `status`.
+    PhoneStatus {
+        status: Option<crate::PhoneStatus>,
+    },
     FileOffer {
         id: String,
         name: String,

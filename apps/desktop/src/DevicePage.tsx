@@ -6,8 +6,8 @@ import Composer from './Composer';
 import Library from './Library';
 import { ActivityList } from './Activity';
 import type { ActivityHandlers } from './Activity';
-import { activityOf, canQueue, canSend, deviceStatus, peerAllows, peerSupports } from './model';
-import type { ActionKind, Feature, Peer, RemoteMedia, Snapshot } from './model';
+import { activityOf, canQueue, canSend, deviceStatus, peerAllows, peerSupports, readableBytes } from './model';
+import type { ActionKind, Feature, Peer, PhoneStatus, RemoteMedia, Snapshot } from './model';
 import { actionKey } from './use-service';
 import type { ServiceState } from './use-service';
 import { t } from './i18n';
@@ -50,7 +50,7 @@ export default function DevicePage({ peer, data, available, service, handlers, f
     { id: 'media', feature: 'media', label: t('tab.media'), icon: CirclePlay },
   ];
   const visible = allowedTabs.filter((item) => !item.feature || peerAllows(peer, item.feature) !== false);
-  const missing = (['library', 'media', 'ring', 'lock', 'awake', 'open'] as const).filter((feature) => peerSupports(peer, feature) && peerAllows(peer, feature) === false);
+  const missing = (['library', 'media', 'status', 'ring', 'lock', 'awake', 'open'] as const).filter((feature) => peerSupports(peer, feature) && peerAllows(peer, feature) === false);
   /** Ring, Lock and Keep awake show once the device can do them and allows this PC. */
   const can = (kind: ActionKind) => peerSupports(peer, kind) && peerAllows(peer, kind) === true;
   const outgoing = (kind: ActionKind) => data.actions?.find((a) => !a.incoming && a.peerId === peer.id && a.kind === kind);
@@ -72,6 +72,7 @@ export default function DevicePage({ peer, data, available, service, handlers, f
       <div className="device-heading">
         <h1 id="device-title">{peer.name}</h1>
         <p className="device-status-line"><StatusDot presence={presence} /><span>{deviceStatus(available, peer)}</span><i>·</i><span>{deviceTypeLabel(peer.deviceType, peer.platform)}</span><BatteryStatus peer={peer} available={available} /></p>
+        {available && <PhoneStatusLine peer={peer} status={data.statuses?.find((s) => s.peerId === peer.id)?.status} />}
       </div>
       <button className="icon-button" onClick={onSettings} aria-label={t('device.settingsNamed', { device: peer.name })}><Settings2 size={20} /></button>
     </header>
@@ -96,7 +97,7 @@ export default function DevicePage({ peer, data, available, service, handlers, f
     }}><Icon size={16} />{label}</button>)}</div>}
     {missing.length > 0 && tab === 'activity' && <ul className="missing-features">{missing.map((feature) => {
       const key = actionKey({ action: 'request_grant', peerId: peer.id, feature });
-      return <li key={feature}><span>{feature === 'library' ? t('device.noFilesShared', { device: peer.name }) : feature === 'media' ? t('device.noMediaShared', { device: peer.name }) : t('device.notAllowed', { device: peer.name, feature: t(feature === 'ring' ? 'action.ring' : feature === 'lock' ? 'action.lock' : feature === 'open' ? 'action.openLinks' : 'action.keepAwake') })}</span><button className="text-button" disabled={!sendAllowed} aria-busy={service.pending(key) || undefined} onClick={() => void service.run({ action: 'request_grant', peerId: peer.id, feature })}>{t('action.askDevice', { device: peer.name })}</button>{service.errorFor(key) && <span className="error-text inline" role="alert">{service.errorFor(key)}</span>}</li>;
+      return <li key={feature}><span>{feature === 'library' ? t('device.noFilesShared', { device: peer.name }) : feature === 'media' ? t('device.noMediaShared', { device: peer.name }) : t('device.notAllowed', { device: peer.name, feature: t(feature === 'ring' ? 'action.ring' : feature === 'lock' ? 'action.lock' : feature === 'open' ? 'action.openLinks' : feature === 'status' ? 'youCan.status' : 'action.keepAwake') })}</span><button className="text-button" disabled={!sendAllowed} aria-busy={service.pending(key) || undefined} onClick={() => void service.run({ action: 'request_grant', peerId: peer.id, feature })}>{t('action.askDevice', { device: peer.name })}</button>{service.errorFor(key) && <span className="error-text inline" role="alert">{service.errorFor(key)}</span>}</li>;
     })}</ul>}
 
     <section id={`panel-${tab}`} role={visible.length > 1 ? 'tabpanel' : undefined} aria-labelledby={visible.length > 1 ? `tab-${tab}` : undefined} className="device-panel">
@@ -132,4 +133,17 @@ function MediaPanel({ peer, media, available, service }: { peer: Peer; media?: R
     </div>
     {(media.error || service.errorFor(key)) && <p className="error-text inline" role="alert">{media.error || service.errorFor(key)}</p>}
   </div>;
+}
+
+/** "Wi‑Fi · Signal 3 of 4 · Vibrate · 12 GB free of 128 GB", from what the phone shares. */
+function PhoneStatusLine({ peer, status }: { peer: Peer; status?: PhoneStatus }) {
+  if (!status) return null;
+  const parts = [
+    status.network ? t(`status.${status.network}`) : null,
+    status.signal != null && status.network !== 'wifi' ? t('status.signal', { bars: status.signal }) : null,
+    status.ringer ? t(`status.${status.ringer}`) : null,
+    status.storageFree != null && status.storageTotal ? t('status.storage', { free: readableBytes(status.storageFree), total: readableBytes(status.storageTotal) }) : null,
+  ].filter((part): part is string => Boolean(part));
+  if (!parts.length) return null;
+  return <p className="device-status-detail" aria-label={`${t('status.label', { device: peer.name })}: ${parts.join(', ')}`}>{parts.map((part, i) => <span key={part}>{i > 0 && <i aria-hidden="true">·</i>}{part}</span>)}</p>;
 }

@@ -1,0 +1,83 @@
+package app.oneconnect.android
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Environment
+import android.os.StatFs
+import android.telephony.TelephonyManager
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * Reads signal, network, free storage and ringer mode for devices this phone
+ * allows to see them. The engine sends a reading only when it changes and only
+ * to those devices; a ringer change is sent at once, the rest within [POLL_MS].
+ */
+internal class StatusObserver(private val context: Context, private val scope: CoroutineScope, private val owner: String) {
+    private val changed = Channel<Unit>(Channel.CONFLATED)
+    private var registered = false
+    private var worker: Job? = null
+    private val receiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) { changed.trySend(Unit) }
+    }
+
+    fun start() {
+        check(worker == null) { "status observer already started" } // not interface text
+        // RINGER_MODE_CHANGED is a protected system broadcast.
+        registered = runCatching { context.registerReceiver(receiver, IntentFilter(AudioManager.RINGER_MODE_CHANGED_ACTION)) }.isSuccess
+        worker = scope.launch {
+            var previous: PhoneStatus? = null
+            while (isActive) {
+                val status = read()
+                if (status != previous) {
+                    val sent = try { ConnectionRepository.updateLocalStatus(status, owner) }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    if (sent) previous = status
+                }
+                withTimeoutOrNull(POLL_MS) { changed.receive() }
+            }
+        }
+    }
+
+    fun close() {
+        if (registered) { runCatching { context.unregisterReceiver(receiver) }; registered = false }
+        worker?.cancel()
+        worker = null
+        changed.close()
+    }
+
+    private fun read(): PhoneStatus {
+        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        val capabilities = runCatching { connectivity?.getNetworkCapabilities(connectivity.activeNetwork) }.getOrNull()
+        val network = when {
+            capabilities == null -> "none" // not interface text
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi" // not interface text
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular" // not interface text
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet" // not interface text
+            else -> null
+        }
+        val telephony = context.getSystemService(TelephonyManager::class.java)
+        // A Wi-Fi-only tablet has no signal to show.
+        val signal = runCatching { telephony?.takeIf { it.phoneType != TelephonyManager.PHONE_TYPE_NONE }?.signalStrength?.level }.getOrNull()
+        val storage = runCatching { StatFs(Environment.getDataDirectory().path) }.getOrNull()
+        val ringer = when (context.getSystemService(AudioManager::class.java)?.ringerMode) {
+            AudioManager.RINGER_MODE_NORMAL -> "normal" // not interface text
+            AudioManager.RINGER_MODE_VIBRATE -> "vibrate" // not interface text
+            AudioManager.RINGER_MODE_SILENT -> "silent" // not interface text
+            else -> null
+        }
+        return PhoneStatus(signal?.coerceIn(0, 4), network, storage?.availableBytes, storage?.totalBytes, ringer)
+    }
+
+    companion object { private const val POLL_MS = 15_000L }
+}

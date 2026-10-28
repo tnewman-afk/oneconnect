@@ -38,6 +38,8 @@ internal fun Snapshot.applyEvents(events: JsonArray): Snapshot {
             "libraryRemoved" -> next.copy(libraries = next.libraries.filterNot { it.peerId == text("peerId") })
             "media" -> next.copy(media = next.media.upsert(wireJson.decodeFromJsonElement<RemoteMedia>(event.getValue("media"))) { it.peerId })
             "mediaRemoved" -> next.copy(media = next.media.filterNot { it.peerId == text("peerId") })
+            "status" -> next.copy(statuses = next.statuses.upsert(wireJson.decodeFromJsonElement<RemoteStatus>(event.getValue("status"))) { it.peerId })
+            "statusRemoved" -> next.copy(statuses = next.statuses.filterNot { it.peerId == text("peerId") })
             "historyRetention" -> next.copy(historyRetentionDays = text("days").toInt())
             "fileOffer" -> next.copy(fileOffers = next.fileOffers.upsert(wireJson.decodeFromJsonElement<FileOffer>(event.getValue("offer"))) { it.id })
             "fileOfferRemoved" -> next.copy(fileOffers = next.fileOffers.filterNot { it.id == text("id") })

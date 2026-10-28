@@ -114,6 +114,9 @@ i { font-style: normal; padding: 0 5px; color: var(--subtle); }
 .device-heading h1, .page-heading h1, .empty-devices h1 { font-size: var(--type-title-l-size); line-height: var(--type-title-l-line); font-weight: var(--type-title-l-weight); letter-spacing: -.4px; overflow-wrap: anywhere; }
 .device-status-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; color: var(--muted); font-size: var(--type-body-s-size); margin-top: 2px; }
 .device-status-line i { padding: 0; }
+.device-status-detail { display: flex; flex-wrap: wrap; gap: 2px 6px; color: var(--muted); font-size: var(--type-body-s-size); margin-top: 2px; }
+.device-status-detail span { display: inline-flex; gap: 6px; }
+.device-status-detail i { font-style: normal; }
 .back-button { margin-left: -6px; }
 .quick-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .quick-action { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 8px 14px; border-radius: var(--radius-control); border: 1px solid var(--control-border); background: var(--surface); font-weight: 700; font-size: var(--type-body-s-size); }

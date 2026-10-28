@@ -32,7 +32,7 @@ interface Props {
 const RENAME = 'rename_local';
 const HISTORY = 'history-retention';
 const CLEAR = 'clear-history';
-const ACCESS: Record<Feature, PlainKey> = { files: 'access.files', text: 'access.text', battery: 'access.battery', clipboard: 'access.clipboard', media: 'access.media', library: 'access.library', ring: 'access.ring', lock: 'access.lock', awake: 'access.awake', open: 'access.open' };
+const ACCESS: Record<Feature, PlainKey> = { files: 'access.files', text: 'access.text', battery: 'access.battery', clipboard: 'access.clipboard', media: 'access.media', library: 'access.library', ring: 'access.ring', lock: 'access.lock', awake: 'access.awake', open: 'access.open', status: 'access.status' };
 
 function Choice<T extends string | number>({ legend, name, value, options, onChange }: { legend: string; name: string; value: T; options: Array<[T, string]>; onChange: (value: T) => void }) {
   return <fieldset className="choice-field"><legend className="field-label">{legend}</legend><div className="segmented">{options.map(([option, label]) => <label key={String(option)} className={value === option ? 'selected' : ''}><input type="radio" name={name} value={String(option)} checked={value === option} onChange={() => onChange(option)} />{label}</label>)}</div></fieldset>;
