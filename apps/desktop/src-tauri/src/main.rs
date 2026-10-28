@@ -94,6 +94,7 @@ enum FeaturePermission {
     Ring,
     Lock,
     Awake,
+    Open,
     /// Local only: lock this PC when the device leaves.
     Proximity,
 }
@@ -216,6 +217,11 @@ enum ServiceAction {
         #[serde(rename = "peerId")]
         peer_id: String,
         kind: DeviceActionKind,
+    },
+    OpenOnDevice {
+        #[serde(rename = "peerId")]
+        peer_id: String,
+        url: String,
     },
 }
 

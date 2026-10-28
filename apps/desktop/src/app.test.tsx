@@ -128,6 +128,19 @@ describe('device-first desktop shell', () => {
     expect(service.openLink).toHaveBeenCalledWith('link-1');
     await waitFor(() => expect(service.perform).toHaveBeenCalledWith({ action: 'mark_opened', messageId: 'link-1' }));
   });
+  it('opens a link on a device that allows it, from the composer', async () => {
+    const user = userEvent.setup();
+    start({ ...data, peers: [{ ...phone, capabilities: { open: 1 }, grantsFromPeer: ['files', 'text', 'open'] }] });
+    vi.mocked(service.perform).mockResolvedValue({ ok: true, revision: 2, result: 'm1' });
+    render(<App />);
+    const field = await screen.findByRole('textbox', { name: 'Message or link for Pixel 9' });
+    await user.type(field, 'plain words');
+    expect(screen.queryByRole('button', { name: 'Open on Pixel 9' })).not.toBeInTheDocument();
+    await user.clear(field);
+    await user.type(field, 'https://example.com/recipe');
+    await user.click(screen.getByRole('button', { name: 'Open on Pixel 9' }));
+    expect(service.perform).toHaveBeenCalledWith({ action: 'open_on_device', peerId: 'phone', url: 'https://example.com/recipe' });
+  });
   it('sends from the composer with Enter and detects links', async () => {
     const user = userEvent.setup();
     start({ ...data, peers: [phone] });

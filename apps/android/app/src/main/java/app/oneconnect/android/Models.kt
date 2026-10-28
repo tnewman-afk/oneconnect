@@ -10,7 +10,8 @@ internal val wireJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 @Serializable data class BatteryStatus(val level: Int, val charging: Boolean)
 @Serializable data class RemoteBattery(val level: Int, val charging: Boolean, val updatedAt: Long = 0)
 @Serializable data class PeerPermissions(val receiveFiles: Boolean = true, val receiveText: Boolean = true, val shareBattery: Boolean = false, val syncClipboard: Boolean = false, val shareLibrary: Boolean = false, val shareMedia: Boolean = false,
-    val askFiles: Boolean = false, val ringDevice: Boolean = false, val lockDevice: Boolean = false, val keepAwake: Boolean = false)
+    val askFiles: Boolean = false, val ringDevice: Boolean = false, val lockDevice: Boolean = false, val keepAwake: Boolean = false,
+    val openLinks: Boolean = false)
 /** A ring or keep-awake in progress; [incoming] when another device is doing it here. */
 @Serializable data class DeviceAction(val id: String, val peerId: String, val kind: String, val incoming: Boolean, val since: Long = 0, val error: String? = null)
 /** "Pixel 9 wants to send report.pdf", waiting for Accept or Decline. */
@@ -148,14 +149,14 @@ fun Snapshot.activity(peerId: String? = null): List<ActivityEntry> {
 }
 
 /** Grant names shared with the engine and the desktop app. */
-val FEATURES = listOf("files", "text", "battery", "clipboard", "media", "library", "ring", "lock", "awake")
+val FEATURES = listOf("files", "text", "battery", "clipboard", "media", "library", "ring", "lock", "awake", "open")
 /** Things one device asks another to do; a phone can only be rung. */
-val ACTIONS = listOf("ring", "lock", "awake")
+val ACTIONS = listOf("ring", "lock", "awake", "open")
 val PHONE_ACTIONS = listOf("ring")
 fun PeerPermissions.allows(feature: String) = when (feature) {
     "files" -> receiveFiles; "text" -> receiveText; "battery" -> shareBattery
     "clipboard" -> syncClipboard; "media" -> shareMedia; "library" -> shareLibrary
-    "ring" -> ringDevice; "lock" -> lockDevice; "awake" -> keepAwake; else -> false
+    "ring" -> ringDevice; "lock" -> lockDevice; "awake" -> keepAwake; "open" -> openLinks; else -> false
 }
 /** What this phone can let another device do: everything but locking or keeping it awake. */
 val PHONE_GRANTS = FEATURES.filter { it !in ACTIONS || it in PHONE_ACTIONS }

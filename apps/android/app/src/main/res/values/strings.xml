@@ -50,6 +50,8 @@
     <string name="action_keep_awake" formatted="false">Keep awake</string>
     <string name="action_let_sleep" formatted="false">Let it sleep</string>
     <string name="action_stop" formatted="false">Stop</string>
+    <string name="action_open_on">Open on %1$s</string>
+    <string name="action_open_links" formatted="false">Open links</string>
     <string name="banner_ringing">%1$s is ringing this PC</string>
     <string name="banner_awake">%1$s is keeping this PC awake</string>
     <string name="action_try_again" formatted="false">Try again</string>
@@ -243,6 +245,8 @@
     <string name="grant_lock" formatted="false">Lock this PC</string>
     <string name="grant_awake" formatted="false">Keep this PC awake</string>
     <string name="grant_awake_description" formatted="false">Stops sleep and the screen turning off until it lets go or disconnects.</string>
+    <string name="grant_open" formatted="false">Open links you send</string>
+    <string name="grant_open_description" formatted="false">Web links open in the default browser as soon as they arrive.</string>
     <string name="grant_off_note" formatted="false">Turning something off stops new items. Items you already received stay in Activity.</string>
     <string name="grant_allowed_suffix" formatted="false">: allowed</string>
     <string name="grant_not_allowed_suffix" formatted="false">: not allowed</string>
@@ -255,6 +259,7 @@
     <string name="you_can_ring" formatted="false">Ring it</string>
     <string name="you_can_lock" formatted="false">Lock it</string>
     <string name="you_can_awake" formatted="false">Keep it awake</string>
+    <string name="you_can_open" formatted="false">Open links on it</string>
     <string name="ask_incoming">%1$s asks to %2$s</string>
     <string name="ask_named_feature">Ask %1$s to let you %2$s</string>
     <string name="access_files" formatted="false">send you files</string>
@@ -266,6 +271,7 @@
     <string name="access_ring" formatted="false">ring this device</string>
     <string name="access_lock" formatted="false">lock this PC</string>
     <string name="access_awake" formatted="false">keep this PC awake</string>
+    <string name="access_open" formatted="false">open links you send</string>
     <string name="access_summary">%1$s can %2$s</string>
     <string name="access_nothing">%1$s can’t do anything here yet</string>
     <string name="forget_question">Forget %1$s\? It won’t be able to connect or send you anything until you add it again.</string>

@@ -69,6 +69,7 @@ fn fixture() -> (State, Arc<Session>) {
             local_media: None,
             media_commands: vec![],
             lock_requests: vec![],
+            open_requests: vec![],
             profile_revision: 1,
             revision: 0,
             grants_revision: 1,

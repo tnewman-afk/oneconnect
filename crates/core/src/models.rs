@@ -162,6 +162,8 @@ pub struct PeerPermissions {
     pub ring_device: bool,
     pub lock_device: bool,
     pub keep_awake: bool,
+    /// Open web links this device sends, as they arrive.
+    pub open_links: bool,
     /// Local only, never a grant: lock this computer when the device leaves.
     pub lock_when_away: bool,
 }
@@ -187,6 +189,7 @@ impl Default for PeerPermissions {
             ring_device: false,
             lock_device: false,
             keep_awake: false,
+            open_links: false,
             lock_when_away: false,
         }
     }

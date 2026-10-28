@@ -34,6 +34,7 @@ fn main() -> Result<()> {
         "ring",
         "lock",
         "awake",
+        "open",
     ]
     .map(String::from)
     .to_vec();

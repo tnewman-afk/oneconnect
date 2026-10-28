@@ -36,6 +36,14 @@ pub async fn monitor(engine: Weak<Engine>) {
             };
             engine.finish_lock(&peer, error);
         }
+        for (peer, url) in engine.take_open_requests() {
+            let error = if engine.action_allowed(&peer, "open") && oneconnect_core::openable(&url) {
+                platform::open(&url).await.err()
+            } else {
+                Some("Not allowed".into())
+            };
+            engine.finish_open(&peer, error);
+        }
         let snapshot = engine.snapshot();
         // Proximity lock: an opted-in device left (not paused on purpose).
         if !departed(&online, &snapshot.peers).is_empty() {
@@ -208,6 +216,31 @@ mod platform {
         }
     }
 
+    /// The default browser, for a web link already checked by the engine.
+    pub async fn open(url: &str) -> Result<(), String> {
+        let url = wide(url);
+        let verb = wide("open");
+        tokio::task::spawn_blocking(move || {
+            // SAFETY: NUL-terminated strings that outlive the call; no window handle.
+            let result = unsafe {
+                windows_sys::Win32::UI::Shell::ShellExecuteW(
+                    std::ptr::null_mut(),
+                    verb.as_ptr(),
+                    url.as_ptr(),
+                    std::ptr::null(),
+                    std::ptr::null(),
+                    windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL,
+                )
+            };
+            // Values above 32 mean success.
+            (result as isize > 32)
+                .then_some(())
+                .ok_or_else(|| "Couldn't open the link".to_owned())
+        })
+        .await
+        .map_err(|_| "Couldn't open the link".to_owned())?
+    }
+
     pub async fn lock() -> Result<(), String> {
         tokio::task::spawn_blocking(|| {
             // SAFETY: no arguments; fails only outside an interactive session.
@@ -292,6 +325,17 @@ mod platform {
         }
     }
 
+    pub async fn open(url: &str) -> Result<(), String> {
+        Command::new("xdg-open")
+            .arg(url)
+            .status()
+            .await
+            .ok()
+            .filter(|s| s.success())
+            .map(|_| ())
+            .ok_or_else(|| "Couldn't open the link".into())
+    }
+
     pub async fn lock() -> Result<(), String> {
         for (program, args) in [
             ("loginctl", &["lock-session"][..]),
@@ -326,5 +370,8 @@ mod platform {
     }
     pub async fn lock() -> Result<(), String> {
         Err("Locking isn't supported on this system".into())
+    }
+    pub async fn open(_: &str) -> Result<(), String> {
+        Err("Opening links isn't supported on this system".into())
     }
 }

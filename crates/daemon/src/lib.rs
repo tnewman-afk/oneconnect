@@ -259,6 +259,12 @@ pub fn dispatch(engine: &Arc<Engine>, request: Value) -> Value {
                 field(&request, "kind")?,
                 request["active"].as_bool().unwrap_or(true),
             )?,
+            "open_on_device" => {
+                return Ok(Some(engine.open_on_device(
+                    field(&request, "peerId")?,
+                    field(&request, "url")?,
+                )?))
+            }
             "stop_action" => {
                 engine.stop_action(field(&request, "peerId")?, field(&request, "kind")?)
             }

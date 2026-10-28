@@ -1,5 +1,5 @@
 import { t } from './i18n';
-export interface PeerPermissions { receiveFiles: boolean; receiveText: boolean; shareBattery?: boolean; syncClipboard?: boolean; shareLibrary?: boolean; shareMedia?: boolean; askFiles?: boolean; ringDevice?: boolean; lockDevice?: boolean; keepAwake?: boolean; lockWhenAway?: boolean }
+export interface PeerPermissions { receiveFiles: boolean; receiveText: boolean; shareBattery?: boolean; syncClipboard?: boolean; shareLibrary?: boolean; shareMedia?: boolean; askFiles?: boolean; ringDevice?: boolean; lockDevice?: boolean; keepAwake?: boolean; openLinks?: boolean; lockWhenAway?: boolean }
 /** A ring or keep-awake in progress; `incoming` when another device is doing it here. */
 export interface DeviceAction { id: string; peerId: string; kind: 'ring' | 'awake'; incoming: boolean; since: number; error?: string | null }
 /** "Pixel 9 wants to send report.pdf", waiting for Accept or Decline. */
@@ -113,6 +113,7 @@ export type Action =
   | { action: 'set_permission'; peerId: string; permission: Feature | 'proximity'; value: 'allow' | 'block' | 'ask' }
   | { action: 'request_action'; peerId: string; kind: ActionKind; active: boolean }
   | { action: 'stop_action'; peerId: string; kind: ActionKind }
+  | { action: 'open_on_device'; peerId: string; url: string }
   | { action: 'send_text'; peerId: string; text: string; kind: 'text' | 'clipboard' | 'clipboardSync' | 'link' }
   | { action: 'cancel_transfer'; transferId: string }
   | { action: 'browse_library'; peerId: string; offset: number }
@@ -224,12 +225,12 @@ export function activityOf(snapshot: Snapshot | undefined, peerId?: string): Act
   return entries.filter((entry) => !peerId || entry.peerId === peerId).sort((a, b) => a.at - b.at);
 }
 /** Features a peer can use with us, and what we can use on it, by grant id. */
-export const FEATURES = ['files', 'text', 'battery', 'clipboard', 'library', 'media', 'ring', 'lock', 'awake'] as const;
+export const FEATURES = ['files', 'text', 'battery', 'clipboard', 'library', 'media', 'ring', 'lock', 'awake', 'open'] as const;
 export type Feature = typeof FEATURES[number];
 /** Ring, Lock and Keep awake: things one device asks another to do. */
-export const ACTIONS = ['ring', 'lock', 'awake'] as const;
+export const ACTIONS = ['ring', 'lock', 'awake', 'open'] as const;
 export type ActionKind = typeof ACTIONS[number];
-export const PERMISSION_FIELD: Record<Feature, keyof PeerPermissions> = { files: 'receiveFiles', text: 'receiveText', battery: 'shareBattery', clipboard: 'syncClipboard', library: 'shareLibrary', media: 'shareMedia', ring: 'ringDevice', lock: 'lockDevice', awake: 'keepAwake' };
+export const PERMISSION_FIELD: Record<Feature, keyof PeerPermissions> = { files: 'receiveFiles', text: 'receiveText', battery: 'shareBattery', clipboard: 'syncClipboard', library: 'shareLibrary', media: 'shareMedia', ring: 'ringDevice', lock: 'lockDevice', awake: 'keepAwake', open: 'openLinks' };
 /** Whether the peer's OneConnect can do this at all (older builds and phones can't lock). */
 export function peerSupports(peer: Peer, feature: Feature): boolean {
   return !(ACTIONS as readonly string[]).includes(feature) || Boolean(peer.capabilities?.[feature]);
@@ -242,6 +243,6 @@ export function peerAllows(peer: Peer, feature: Feature): boolean | undefined {
 /** Recommended grants when adding a device, by whose it is (plan §12.1). */
 export function trustDefaults(mine: boolean): Record<Feature, boolean> {
   return mine
-    ? { files: true, text: true, battery: true, clipboard: true, media: true, library: false, ring: true, lock: false, awake: false }
-    : { files: true, text: true, battery: false, clipboard: false, media: false, library: false, ring: false, lock: false, awake: false };
+    ? { files: true, text: true, battery: true, clipboard: true, media: true, library: false, ring: true, lock: false, awake: false, open: false }
+    : { files: true, text: true, battery: false, clipboard: false, media: false, library: false, ring: false, lock: false, awake: false, open: false };
 }

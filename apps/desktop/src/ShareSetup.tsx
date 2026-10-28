@@ -5,8 +5,8 @@ import type { Action, Feature, Peer, ServiceResponse } from './model';
 import { t } from './i18n';
 import type { PlainKey } from './i18n';
 
-const LABELS: Record<Feature, PlainKey> = { files: 'grant.files', text: 'grant.text', battery: 'grant.battery', clipboard: 'grant.clipboardSetup', media: 'grant.media', library: 'grant.library', ring: 'grant.ring', lock: 'grant.lock', awake: 'grant.awake' };
-const ORDER: Feature[] = ['files', 'text', 'battery', 'clipboard', 'media', 'ring', 'lock', 'awake', 'library'];
+const LABELS: Record<Feature, PlainKey> = { files: 'grant.files', text: 'grant.text', battery: 'grant.battery', clipboard: 'grant.clipboardSetup', media: 'grant.media', library: 'grant.library', ring: 'grant.ring', lock: 'grant.lock', awake: 'grant.awake', open: 'grant.open' };
+const ORDER: Feature[] = ['files', 'text', 'battery', 'clipboard', 'media', 'ring', 'lock', 'awake', 'open', 'library'];
 
 /**
  * "Choose what to share with Pixel 9": one explicit moment at pairing instead

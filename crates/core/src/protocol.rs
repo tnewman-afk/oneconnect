@@ -133,6 +133,9 @@ pub(crate) enum Control {
     Action {
         kind: String,
         active: bool,
+        /// `open`: the id of the link message just sent. Only sent to devices listing `open`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<String>,
     },
     ActionState {
         kind: String,

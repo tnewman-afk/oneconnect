@@ -51,6 +51,8 @@ export interface StringParams {
   "action.keepAwake": undefined;
   "action.letSleep": undefined;
   "action.stop": undefined;
+  "action.openOn": { "device": string | number };
+  "action.openLinks": undefined;
   "banner.ringing": { "device": string | number };
   "banner.awake": { "device": string | number };
   "action.tryAgain": undefined;
@@ -232,6 +234,8 @@ export interface StringParams {
   "grant.lock": undefined;
   "grant.awake": undefined;
   "grant.awakeDescription": undefined;
+  "grant.open": undefined;
+  "grant.openDescription": undefined;
   "grant.offNote": undefined;
   "grant.allowedSuffix": undefined;
   "grant.notAllowedSuffix": undefined;
@@ -244,6 +248,7 @@ export interface StringParams {
   "youCan.ring": undefined;
   "youCan.lock": undefined;
   "youCan.awake": undefined;
+  "youCan.open": undefined;
   "ask.incoming": { "device": string | number; "feature": string | number };
   "ask.namedFeature": { "device": string | number; "feature": string | number };
   "access.files": undefined;
@@ -255,6 +260,7 @@ export interface StringParams {
   "access.ring": undefined;
   "access.lock": undefined;
   "access.awake": undefined;
+  "access.open": undefined;
   "access.summary": { "device": string | number; "list": string | number };
   "access.nothing": { "device": string | number };
   "forget.question": { "device": string | number };
@@ -836,6 +842,16 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "action.stop": [
     "Stop"
+  ],
+  "action.openOn": [
+    "Open on ",
+    {
+      "type": "arg",
+      "name": "device"
+    }
+  ],
+  "action.openLinks": [
+    "Open links"
   ],
   "banner.ringing": [
     {
@@ -1759,6 +1775,12 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   "grant.awakeDescription": [
     "Stops sleep and the screen turning off until it lets go or disconnects."
   ],
+  "grant.open": [
+    "Open links you send"
+  ],
+  "grant.openDescription": [
+    "Web links open in the default browser as soon as they arrive."
+  ],
   "grant.offNote": [
     "Turning something off stops new items. Items you already received stay in Activity."
   ],
@@ -1794,6 +1816,9 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "youCan.awake": [
     "Keep it awake"
+  ],
+  "youCan.open": [
+    "Open links on it"
   ],
   "ask.incoming": [
     {
@@ -1844,6 +1869,9 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "access.awake": [
     "keep this PC awake"
+  ],
+  "access.open": [
+    "open links you send"
   ],
   "access.summary": [
     {

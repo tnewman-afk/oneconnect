@@ -80,6 +80,20 @@ class InterfaceTest {
         compose.onNodeWithText("Add").assertDoesNotExist()
     }
 
+    @Test fun opensALinkOnAPcThatAllowsIt() {
+        val pc = Peer("pc", "Work PC", platform = "windows", deviceType = "desktop", paired = true, online = true,
+            capabilities = mapOf("open" to 1), grantsFromPeer = listOf("files", "text", "open"))
+        val actions = mutableListOf<Pair<String, Map<String, String>>>()
+        compose.setContent { OneConnectTheme { ScreenFixture(AppState(snapshot = Snapshot(peers = listOf(pc)), running = true)) { action, fields -> actions += action to fields.toMap() } } }
+        compose.onNodeWithText("Work PC").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("plain words")
+        compose.onNodeWithContentDescription("Open on Work PC").assertDoesNotExist()
+        compose.onNode(hasSetTextAction()).performTextClearance()
+        compose.onNode(hasSetTextAction()).performTextInput("https://example.com/recipe")
+        compose.onNodeWithContentDescription("Open on Work PC").performClick()
+        assertEquals("openOnDevice" to mapOf("peerId" to "pc", "url" to "https://example.com/recipe"), actions.single())
+    }
+
     @Test fun ringsLocksAndStopsARing() {
         val pc = Peer("pc", "Work PC", platform = "windows", deviceType = "desktop", paired = true, online = true,
             capabilities = mapOf("ring" to 1, "lock" to 1, "awake" to 1), grantsFromPeer = listOf("files", "text", "ring", "lock"))

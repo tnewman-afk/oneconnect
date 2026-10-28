@@ -68,6 +68,7 @@ private enum class Section { ACTIVITY, FILES, PHOTOS, MEDIA, SETTINGS }
         bottomBar = {
             // Text and links wait for an offline device; files need it connected.
             if (section == Section.ACTIVITY && peer.paired) Composer(peer, state.running, state.sendQueue.active,
+                onOpen = if (online && peer.supports("open") && peer.allows("open") == true) { url -> callbacks.command("openOnDevice", listOf("peerId" to peer.id, "url" to url)) } else null,
                 onSend = { text, kind -> callbacks.sendText(peer.id, text, kind) }, onFiles = { callbacks.pickFiles(peer.id) }, onPaste = callbacks.paste,
                 modifier = Modifier.navigationBarsPadding().imePadding().padding(12.dp))
         },
@@ -165,9 +166,9 @@ private data class QuickAction(val icon: ImageVector, val label: String, val ena
 }
 
 private val GRANT_LABELS = mapOf("files" to R.string.grant_files, "text" to R.string.grant_text, "battery" to R.string.grant_battery, "clipboard" to R.string.grant_clipboard, "media" to R.string.grant_media, "library" to R.string.grant_library,
-    "ring" to R.string.grant_ring, "lock" to R.string.grant_lock, "awake" to R.string.grant_awake)
+    "ring" to R.string.grant_ring, "lock" to R.string.grant_lock, "awake" to R.string.grant_awake, "open" to R.string.grant_open)
 private val YOU_CAN = mapOf("files" to R.string.you_can_files, "text" to R.string.you_can_text, "battery" to R.string.you_can_battery, "clipboard" to R.string.you_can_clipboard, "media" to R.string.you_can_media, "library" to R.string.you_can_library,
-    "ring" to R.string.you_can_ring, "lock" to R.string.you_can_lock, "awake" to R.string.you_can_awake)
+    "ring" to R.string.you_can_ring, "lock" to R.string.you_can_lock, "awake" to R.string.you_can_awake, "open" to R.string.you_can_open)
 
 /** "Pixel 9 can…" (you control) and "You can…" (it controls), connection and Forget. */
 @Composable internal fun DeviceSettingsScreen(peer: Peer, state: AppState, motion: Boolean, onCommand: (String, List<Pair<String, String>>) -> Unit, onForgotten: () -> Unit) {

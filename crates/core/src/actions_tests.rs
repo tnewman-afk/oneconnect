@@ -191,3 +191,56 @@ fn proximity_lock_is_a_local_setting_never_sent_as_a_grant() {
     phone.stop();
     pc.stop();
 }
+
+#[test]
+fn only_web_links_can_open_by_themselves() {
+    for url in ["https://example.com/a?b=c", "http://192.168.1.2:8080/"] {
+        assert!(openable(url), "{url}");
+    }
+    for url in [
+        "file:///etc/passwd",
+        "javascript:alert(1)",
+        "https://",
+        "https:///x",
+        "https://a b",
+        "ms-settings:",
+        "https://x\u{7}y",
+    ] {
+        assert!(!openable(url), "{url}");
+    }
+}
+
+#[test]
+fn a_link_opens_on_a_device_that_allows_it_and_stays_in_activity() {
+    let root = tempfile::tempdir().unwrap();
+    let phone = engine(root.path(), "Phone", &["ring"]);
+    let pc = engine(root.path(), "PC", &["ring", "lock", "awake", "open"]);
+    let (phone_id, pc_id) = pair(&phone, &pc);
+    assert!(phone
+        .open_on_device(&pc_id, "https://example.com/recipe")
+        .is_err());
+    pc.set_permission(&phone_id, "open", "allow").unwrap();
+    until(|| grants(&phone, &pc_id).iter().any(|g| g == "open"));
+    assert!(phone.open_on_device(&pc_id, "file:///C:/Windows").is_err());
+    phone
+        .open_on_device(&pc_id, " https://example.com/recipe ")
+        .unwrap();
+    let mut opened = vec![];
+    until(|| {
+        opened.extend(pc.take_open_requests());
+        !opened.is_empty()
+    });
+    assert_eq!(
+        opened,
+        [(phone_id.clone(), "https://example.com/recipe".to_owned())]
+    );
+    assert!(pc
+        .snapshot()
+        .received_messages()
+        .iter()
+        .any(|m| m.kind == "link" && m.text.contains("example.com/recipe")));
+    // A phone, which can't open links by itself, is never asked to.
+    assert!(pc.open_on_device(&phone_id, "https://example.com").is_err());
+    phone.stop();
+    pc.stop();
+}

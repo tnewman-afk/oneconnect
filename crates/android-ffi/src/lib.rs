@@ -132,6 +132,9 @@ fn dispatch(
             )?;
             Ok(Value::Null)
         }
+        "openOnDevice" => Ok(Value::String(
+            engine.open_on_device(string(request, "peerId")?, string(request, "url")?)?,
+        )),
         "stopAction" => {
             engine.stop_action(string(request, "peerId")?, string(request, "kind")?);
             Ok(Value::Null)

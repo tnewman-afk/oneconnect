@@ -10,7 +10,7 @@ mod history;
 #[cfg(test)]
 mod history_tests;
 mod invitation;
-pub use actions::ACTIONS;
+pub use actions::{openable, ACTIONS};
 #[cfg(any(target_os = "linux", test))]
 mod keyring;
 mod library;
@@ -222,7 +222,8 @@ fn liveness_interval(local: &str, peer: &str) -> Duration {
     }
 }
 /// Feature ids exchanged in grants, one per local permission switch.
-const GRANT_FEATURES: [&str; 9] = [
+const GRANT_FEATURES: [&str; 10] = [
+    "open",
     "files",
     "text",
     "battery",
@@ -244,6 +245,7 @@ fn granted(permissions: &PeerPermissions) -> Vec<String> {
         ("ring", permissions.ring_device),
         ("lock", permissions.lock_device),
         ("awake", permissions.keep_awake),
+        ("open", permissions.open_links),
     ]
     .into_iter()
     .filter(|(_, allowed)| *allowed)
@@ -449,8 +451,9 @@ struct State {
     local_battery_received: Option<Instant>,
     local_media: Option<MediaStatus>,
     media_commands: Vec<MediaCommand>,
-    /// Devices that asked to lock this computer; see actions.rs.
+    /// Devices that asked to lock this computer, and links to open; see actions.rs.
     lock_requests: Vec<String>,
+    open_requests: Vec<(String, String)>,
     /// Monotonic across restarts: receivers ignore an older profile.
     profile_revision: u64,
     /// Advances on every visible change; see StateLock.
@@ -601,6 +604,7 @@ impl Engine {
                 local_media: None,
                 media_commands: vec![],
                 lock_requests: vec![],
+                open_requests: vec![],
                 profile_revision: now_millis(),
                 revision: 0,
                 grants_revision: now_millis(),
@@ -1235,6 +1239,7 @@ impl Engine {
                 "ring" => paired.permissions.ring_device = allowed,
                 "lock" => paired.permissions.lock_device = allowed,
                 "awake" => paired.permissions.keep_awake = allowed,
+                "open" => paired.permissions.open_links = allowed,
                 "proximity" => paired.permissions.lock_when_away = allowed,
                 _ => unreachable!(),
             }
@@ -1800,6 +1805,7 @@ impl Engine {
     fn close_replaced(s: &mut State, peer: &str) {
         s.media_commands.retain(|c| c.peer_id != peer);
         s.lock_requests.retain(|p| p != peer);
+        s.open_requests.retain(|(p, _)| p != peer);
         s.snapshot.actions.retain(|a| a.peer_id != peer);
         s.snapshot.media.retain(|m| m.peer_id != peer);
         s.snapshot.libraries.retain(|m| m.peer_id != peer);
@@ -2415,8 +2421,12 @@ impl Engine {
                         Frame::Control(Control::Grants { allowed, revision }) => {
                             self.receive_grants(peer, &session, allowed, revision)?;
                         }
-                        Frame::Control(Control::Action { kind, active }) => {
-                            self.receive_action(peer, &session, &kind, active)?;
+                        Frame::Control(Control::Action {
+                            kind,
+                            active,
+                            value,
+                        }) => {
+                            self.receive_action(peer, &session, &kind, active, value)?;
                         }
                         Frame::Control(Control::ActionState {
                             kind,

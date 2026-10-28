@@ -35,10 +35,11 @@ const CAN: Record<Feature, { label: PlainKey; description?: PlainKey }> = {
   ring: { label: 'grant.ring', description: 'grant.ringDescription' },
   lock: { label: 'grant.lock' },
   awake: { label: 'grant.awake', description: 'grant.awakeDescription' },
+  open: { label: 'grant.open', description: 'grant.openDescription' },
 };
 /** "You can…": what the device lets this PC do. */
-const YOU_CAN: Record<Feature, PlainKey> = { files: 'youCan.files', text: 'youCan.text', battery: 'youCan.battery', clipboard: 'youCan.clipboard', media: 'youCan.media', library: 'youCan.library', ring: 'youCan.ring', lock: 'youCan.lock', awake: 'youCan.awake' };
-const ORDER: Feature[] = ['files', 'text', 'battery', 'clipboard', 'media', 'library', 'ring', 'lock', 'awake'];
+const YOU_CAN: Record<Feature, PlainKey> = { files: 'youCan.files', text: 'youCan.text', battery: 'youCan.battery', clipboard: 'youCan.clipboard', media: 'youCan.media', library: 'youCan.library', ring: 'youCan.ring', lock: 'youCan.lock', awake: 'youCan.awake', open: 'youCan.open' };
+const ORDER: Feature[] = ['files', 'text', 'battery', 'clipboard', 'media', 'library', 'ring', 'lock', 'awake', 'open'];
 
 export default function DeviceSettings({ peer, data, localBattery, available, service, nickname, onNickname, onBack, onForgotten, onCopy }: Props) {
   const [forget, setForget] = useState(false);

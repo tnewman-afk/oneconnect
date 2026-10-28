@@ -50,7 +50,7 @@ export default function DevicePage({ peer, data, available, service, handlers, f
     { id: 'media', feature: 'media', label: t('tab.media'), icon: CirclePlay },
   ];
   const visible = allowedTabs.filter((item) => !item.feature || peerAllows(peer, item.feature) !== false);
-  const missing = (['library', 'media', 'ring', 'lock', 'awake'] as const).filter((feature) => peerSupports(peer, feature) && peerAllows(peer, feature) === false);
+  const missing = (['library', 'media', 'ring', 'lock', 'awake', 'open'] as const).filter((feature) => peerSupports(peer, feature) && peerAllows(peer, feature) === false);
   /** Ring, Lock and Keep awake show once the device can do them and allows this PC. */
   const can = (kind: ActionKind) => peerSupports(peer, kind) && peerAllows(peer, kind) === true;
   const outgoing = (kind: ActionKind) => data.actions?.find((a) => !a.incoming && a.peerId === peer.id && a.kind === kind);
@@ -96,7 +96,7 @@ export default function DevicePage({ peer, data, available, service, handlers, f
     }}><Icon size={16} />{label}</button>)}</div>}
     {missing.length > 0 && tab === 'activity' && <ul className="missing-features">{missing.map((feature) => {
       const key = actionKey({ action: 'request_grant', peerId: peer.id, feature });
-      return <li key={feature}><span>{feature === 'library' ? t('device.noFilesShared', { device: peer.name }) : feature === 'media' ? t('device.noMediaShared', { device: peer.name }) : t('device.notAllowed', { device: peer.name, feature: t(feature === 'ring' ? 'action.ring' : feature === 'lock' ? 'action.lock' : 'action.keepAwake') })}</span><button className="text-button" disabled={!sendAllowed} aria-busy={service.pending(key) || undefined} onClick={() => void service.run({ action: 'request_grant', peerId: peer.id, feature })}>{t('action.askDevice', { device: peer.name })}</button>{service.errorFor(key) && <span className="error-text inline" role="alert">{service.errorFor(key)}</span>}</li>;
+      return <li key={feature}><span>{feature === 'library' ? t('device.noFilesShared', { device: peer.name }) : feature === 'media' ? t('device.noMediaShared', { device: peer.name }) : t('device.notAllowed', { device: peer.name, feature: t(feature === 'ring' ? 'action.ring' : feature === 'lock' ? 'action.lock' : feature === 'open' ? 'action.openLinks' : 'action.keepAwake') })}</span><button className="text-button" disabled={!sendAllowed} aria-busy={service.pending(key) || undefined} onClick={() => void service.run({ action: 'request_grant', peerId: peer.id, feature })}>{t('action.askDevice', { device: peer.name })}</button>{service.errorFor(key) && <span className="error-text inline" role="alert">{service.errorFor(key)}</span>}</li>;
     })}</ul>}
 
     <section id={`panel-${tab}`} role={visible.length > 1 ? 'tabpanel' : undefined} aria-labelledby={visible.length > 1 ? `tab-${tab}` : undefined} className="device-panel">
@@ -108,7 +108,7 @@ export default function DevicePage({ peer, data, available, service, handlers, f
           {service.errorFor(`reconnect:${peer.id}`) && <p className="error-text inline" role="alert">{service.errorFor(`reconnect:${peer.id}`)}</p>}
         </div>}
         <div className="thread">{entries.length ? <ActivityList entries={entries} peers={data.peers} handlers={handlers} label={t('device.activityWith', { device: peer.name })} /> : <EmptyState icon={<ActivityIcon size={28} />} title={t('activity.emptyTitle')} description={t('activity.emptyDevice', { device: peer.name })} />}<div ref={end} /></div>
-        <Composer peer={peer} canSend={canQueue(available, peer)} online={sendAllowed} filesBusy={filesBusy} sending={service.pending(textKey('text')) || service.pending(textKey('link'))} error={service.errorFor(textKey('text')) || service.errorFor(textKey('link'))} onFiles={onSendFiles} onPaste={onPaste} onSend={async (text, kind) => Boolean(await service.run({ action: 'send_text', peerId: peer.id, text, kind }, textKey(kind)))} />
+        <Composer peer={peer} canSend={canQueue(available, peer)} online={sendAllowed} filesBusy={filesBusy} sending={service.pending(textKey('text')) || service.pending(textKey('link'))} error={service.errorFor(textKey('text')) || service.errorFor(textKey('link'))} onFiles={onSendFiles} onPaste={onPaste} onSend={async (text, kind) => Boolean(await service.run({ action: 'send_text', peerId: peer.id, text, kind }, textKey(kind)))} onOpen={can('open') ? async (url) => Boolean(await service.run({ action: 'open_on_device', peerId: peer.id, url }, textKey('link'))) : undefined} />
       </>}
       {(tab === 'files' || tab === 'photos') && <Library photos={tab === 'photos'} peer={peer} data={data} available={available} service={service} />}
       {tab === 'media' && <MediaPanel peer={peer} media={media} available={sendAllowed} service={service} />}
