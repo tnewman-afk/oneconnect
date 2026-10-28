@@ -10,6 +10,10 @@ import kotlin.coroutines.CoroutineContext
 class OutgoingFileQueueTest {
     private fun terminal(id: String, status: String = "complete", error: String? = null) =
         Transfer(id, "peer", "$id.bin", totalBytes = 3, direction = "send", status = status, error = error)
+    private fun receipt(delivered: Int, failed: Int = 0, stopped: Int = 0) = UiText.Joined(listOfNotNull(
+        uiText(R.string.batch_delivered, delivered),
+        uiText(R.string.batch_failed, failed).takeIf { failed > 0 },
+        uiText(R.string.batch_stopped_count, stopped).takeIf { stopped > 0 }))
 
     @Test(timeout = 6000) fun theNextFileWaitsForNativeCompletion() = runBlocking {
         val enteredWait = CompletableDeferred<Unit>()
@@ -30,7 +34,7 @@ class OutgoingFileQueueTest {
         firstResult.complete(terminal("first"))
         val result = withTimeout(2000) { finished.await() }
         assertEquals(listOf("first", "second"), dispatched)
-        assertEquals("2 sent", result.receipt())
+        assertEquals(receipt(delivered = 2), result.receipt())
         assertFalse(result.active)
     }
 
@@ -44,8 +48,8 @@ class OutgoingFileQueueTest {
         queue.submit("peer", "Laptop", listOf("unreadable", "good"))
         val result = withTimeout(2000) { finished.await() }
         assertEquals(listOf("failed", "complete"), result.files.map { it.status })
-        assertEquals("This provider is unavailable.", result.files.first().error)
-        assertEquals("1 sent · 1 failed", result.receipt())
+        assertEquals(UiText.Raw("This provider is unavailable."), result.files.first().error)
+        assertEquals(receipt(delivered = 1, failed = 1), result.receipt())
     }
 
     @Test(timeout = 6000) fun cancellingAfterDispatchKeepsOwnershipUntilTheNativeTerminalEvent() = runBlocking {
@@ -77,26 +81,79 @@ class OutgoingFileQueueTest {
             assertEquals(listOf("cancelled", "cancelled"), result.files.map { it.status })
             assertFalse(source.exists())
             assertNull(result.files.last().transferId)
-            assertEquals("0 sent · 2 cancelled", result.receipt())
+            assertEquals(receipt(delivered = 0, stopped = 2), result.receipt())
         } finally { root.deleteRecursively() }
     }
 
-    @Test(timeout = 6000) fun disconnectStopsRemainingFilesBeforeTheyAreOpened() = runBlocking {
+    @Test(timeout = 6000) fun offlineFilesWaitBeforeOpeningAndSendOnReconnect() = runBlocking {
+        val states = kotlinx.coroutines.flow.MutableStateFlow(AppState(running = true, snapshot = Snapshot(peers = listOf(Peer("peer", "Laptop", paired = true)))))
+        val waiting = CompletableDeferred<Unit>()
         val finished = CompletableDeferred<SendQueueState>()
-        var preparations = 0
+        val sent = mutableListOf<String>()
         val queue = OutgoingFileQueue<String>(this,
-            dispatch = { _, _, _ ->
-                hasOutgoingCapacity(Snapshot(peers = listOf(Peer("peer", "Laptop", paired = true, online = false))), "peer")
-                preparations++
+            dispatch = { file, progress, accepted ->
+                awaitOutgoingCapacity(states, "peer", 2000) { progress(FilePreparation(file, status = it)); waiting.complete(Unit) }
+                sent += file
+                accepted(file)
             },
-            awaitTransfer = { fail("No native transfer should start"); terminal(it) }, cancelTransfer = {},
+            awaitTransfer = { terminal(it) }, cancelTransfer = {},
             publish = { if (!it.active) finished.complete(it) },
         )
-        queue.submit("peer", "Laptop", listOf("first", "second", "third"))
-        val result = withTimeout(2000) { finished.await() }
-        assertEquals(0, preparations)
-        assertEquals(listOf("failed", "cancelled", "cancelled"), result.files.map { it.status })
-        assertTrue(result.files.first().error!!.contains("disconnected"))
+        queue.submit("peer", "Laptop", listOf("first", "second"))
+        waiting.await()
+        assertTrue(sent.isEmpty())
+        states.value = states.value.copy(snapshot = states.value.snapshot.copy(peers = listOf(Peer("peer", "Laptop", paired = true, online = true))))
+        val result = finished.await()
+        assertEquals(listOf("first", "second"), sent)
+        assertEquals(listOf("complete", "complete"), result.files.map { it.status })
+    }
+
+    @Test(timeout = 6000) fun expiryFailsEveryUnsentFileAndReleasesSelection() = runBlocking {
+        val states = kotlinx.coroutines.flow.MutableStateFlow(AppState(running = true, snapshot = Snapshot(peers = listOf(Peer("peer", "Laptop", paired = true)))))
+        val finished = CompletableDeferred<SendQueueState>()
+        var released = emptyList<String>()
+        val queue = OutgoingFileQueue<String>(this,
+            dispatch = { _, _, _ -> awaitOutgoingCapacity(states, "peer", 1) {} },
+            awaitTransfer = { error("No dispatch") }, cancelTransfer = {},
+            publish = { if (!it.active) finished.complete(it) }, onFinished = { released = it },
+        )
+        queue.submit("peer", "Laptop", listOf("first", "second"))
+        val result = finished.await()
+        assertEquals(listOf("failed", "failed"), result.files.map { it.status })
+        assertTrue(result.files.all { it.error == uiText(R.string.phone_queue_expired) })
+        assertEquals(listOf("first", "second"), released)
+    }
+
+    @Test(timeout = 6000) fun cancellationWhileOfflineReleasesSelectionWithoutSending() = runBlocking {
+        val states = kotlinx.coroutines.flow.MutableStateFlow(AppState(running = true, snapshot = Snapshot(peers = listOf(Peer("peer", "Laptop", paired = true)))))
+        val waiting = CompletableDeferred<Unit>()
+        val finished = CompletableDeferred<SendQueueState>()
+        var releases = 0
+        val queue = OutgoingFileQueue<String>(this,
+            dispatch = { _, _, _ -> awaitOutgoingCapacity(states, "peer", 2000) { waiting.complete(Unit) }; error("Should not dispatch") },
+            awaitTransfer = { error("No dispatch") }, cancelTransfer = {},
+            publish = { if (!it.active) finished.complete(it) }, onFinished = { releases++ },
+        )
+        queue.submit("peer", "Laptop", listOf("first", "second"))
+        waiting.await()
+        queue.cancel()
+        assertEquals(listOf("cancelled", "cancelled"), finished.await().files.map { it.status })
+        assertEquals(1, releases)
+    }
+
+    @Test(timeout = 6000) fun unpairingStopsTheQueueBeforeOpeningFiles() = runBlocking {
+        val states = kotlinx.coroutines.flow.MutableStateFlow(AppState(running = true, snapshot = Snapshot(peers = listOf(Peer("peer", "Laptop", paired = true)))))
+        val waiting = CompletableDeferred<Unit>()
+        val finished = CompletableDeferred<SendQueueState>()
+        val queue = OutgoingFileQueue<String>(this,
+            dispatch = { _, _, _ -> awaitOutgoingCapacity(states, "peer", 2000) { waiting.complete(Unit) }; error("Should not dispatch") },
+            awaitTransfer = { error("No dispatch") }, cancelTransfer = {},
+            publish = { if (!it.active) finished.complete(it) },
+        )
+        queue.submit("peer", "Laptop", listOf("first", "second"))
+        waiting.await()
+        states.value = states.value.copy(snapshot = Snapshot())
+        assertEquals(listOf("failed", "cancelled"), finished.await().files.map { it.status })
     }
 
     @Test(timeout = 6000) fun aNativeFailureStopsTheQueueWithAnHonestReceipt() = runBlocking {
@@ -110,8 +167,8 @@ class OutgoingFileQueueTest {
         queue.submit("peer", "Laptop", listOf("first", "second"))
         val result = withTimeout(2000) { finished.await() }
         assertEquals(listOf("first"), dispatched)
-        assertEquals("This device does not allow files.", result.files.first().error)
-        assertEquals("0 sent · 1 failed · 1 cancelled", result.receipt())
+        assertEquals(UiText.Raw("This device does not allow files."), result.files.first().error)
+        assertEquals(receipt(delivered = 0, failed = 1, stopped = 1), result.receipt())
     }
 
     @Test fun cancellationBeforeTheWorkerRunsDoesNotOpenAnyFile() {
@@ -120,12 +177,14 @@ class OutgoingFileQueueTest {
         val scope = CoroutineScope(SupervisorJob() + dispatcher)
         var result = SendQueueState()
         var dispatches = 0
-        val queue = OutgoingFileQueue<String>(scope, dispatch = { _, _, _ -> dispatches++ }, awaitTransfer = { terminal(it) }, cancelTransfer = {}, publish = { result = it })
+        var releases = 0
+        val queue = OutgoingFileQueue<String>(scope, dispatch = { _, _, _ -> dispatches++ }, awaitTransfer = { terminal(it) }, cancelTransfer = {}, publish = { result = it }, onFinished = { releases++ })
         try {
             queue.submit("peer", "Laptop", listOf("first", "second"))
             queue.cancel()
             while (pending.isNotEmpty()) pending.removeFirst().run()
             assertEquals(0, dispatches)
+            assertEquals(1, releases)
             assertFalse(queue.active)
             assertEquals(listOf("cancelled", "cancelled"), result.files.map { it.status })
         } finally { scope.cancel() }

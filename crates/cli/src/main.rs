@@ -51,7 +51,7 @@ fn smoke() -> Result<()> {
         })?;
         let peer = b.snapshot().local_device.id;
         a.send_text(&peer, "OneConnect encrypted smoke check", "text")?;
-        wait(|| !b.snapshot().messages.is_empty())?;
+        wait(|| !b.snapshot().received_messages().is_empty())?;
         let source = dir.join("smoke.bin");
         let data: Vec<u8> = (0..1_000_003).map(|i| (i % 251) as u8).collect();
         std::fs::write(&source, &data)?;

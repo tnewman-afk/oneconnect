@@ -38,7 +38,7 @@ class ActivityNotifications(private val context: Context, private val send: (Rem
     private var transferKey: String? = null
     private var mediaKey: String? = null
     private var mediaPostedAt = 0L
-    private val session = MediaSession(context, "OneConnect remote media").apply {
+    private val session = MediaSession(context, "OneConnect remote media").apply { // not interface text: a debug tag
         setPlaybackToRemote(object : VolumeProvider(VOLUME_CONTROL_FIXED, 0, 0) {})
         setCallback(object : MediaSession.Callback() {
             private fun action(name: String, position: Long = 0) { bound?.let { send(it, name, position) } }
@@ -52,7 +52,7 @@ class ActivityNotifications(private val context: Context, private val send: (Rem
         })
     }
     init {
-        manager.createNotificationChannel(NotificationChannel(MEDIA_CHANNEL, "Remote media", NotificationManager.IMPORTANCE_LOW))
+        manager.createNotificationChannel(NotificationChannel(MEDIA_CHANNEL, context.getString(R.string.phone_channel_media), NotificationManager.IMPORTANCE_LOW))
     }
 
     fun update(state: AppState, base: Notification): Notification? {
@@ -65,9 +65,9 @@ class ActivityNotifications(private val context: Context, private val send: (Rem
             transferKey = "idle"
             return base
         }
-        val title = when { queue.cancelling -> "Stopping transfers"; active?.direction == "receive" -> "Receiving file"; else -> "Sending files" }
-        val detail = if (options.showDetails) active?.fileName ?: queue.files.firstOrNull { it.status in listOf("preparing", "waiting", "sending") }?.fileName ?: queue.receipt()
-            else "Transfer in progress"
+        val title = context.getString(when { queue.cancelling -> R.string.phone_notify_stopping; active?.direction == "receive" -> R.string.phone_notify_receiving; else -> R.string.phone_notify_sending })
+        val detail = if (options.showDetails) active?.fileName ?: queue.files.firstOrNull { it.status in listOf("preparing", "waiting", "waiting_device", "sending") }?.fileName?.ifEmpty { context.getString(R.string.phone_selected_file) } ?: queue.receipt().resolve(context.resources)
+            else context.getString(R.string.phone_notify_in_progress)
         val progress = active?.takeIf { it.totalBytes > 0 }?.let { (it.transferredBytes * 100 / it.totalBytes).toInt().coerceIn(0, 100) }
         val key = listOf(title, detail, progress, queue.active, active?.id, options.liveUpdates, options.xiaomiIsland, options.showDetails).toString()
         if (key == transferKey) return null
@@ -76,9 +76,9 @@ class ActivityNotifications(private val context: Context, private val send: (Rem
             .setContentTitle(title).setContentText(detail).setContentIntent(open()).setOngoing(true).setOnlyAlertOnce(true)
             .setCategory(Notification.CATEGORY_PROGRESS).setVisibility(if (options.showDetails) Notification.VISIBILITY_PRIVATE else Notification.VISIBILITY_PUBLIC)
             .setProgress(100, progress ?: 0, progress == null)
-        if (Build.VERSION.SDK_INT >= 36) builder.setShortCriticalText(if (progress == null) "Files" else "$progress%")
-        if (queue.active) builder.addAction(Notification.Action.Builder(null, "Stop sending", serviceAction(ConnectionService.STOP_QUEUE, 81)).build())
-        else if (active != null) builder.addAction(Notification.Action.Builder(null, "Cancel", serviceAction(ConnectionService.CANCEL_TRANSFER, 82, "transferId" to active.id)).build())
+        if (Build.VERSION.SDK_INT >= 36) builder.setShortCriticalText(if (progress == null) context.getString(R.string.phone_files) else context.getString(R.string.transfer_percent, progress.toString()))
+        if (queue.active) builder.addAction(Notification.Action.Builder(null, context.getString(R.string.phone_queue_stop), serviceAction(ConnectionService.STOP_QUEUE, 81)).build())
+        else if (active != null) builder.addAction(Notification.Action.Builder(null, context.getString(R.string.action_cancel), serviceAction(ConnectionService.CANCEL_TRANSFER, 82, "transferId" to active.id)).build())
         if (Build.VERSION.SDK_INT >= 36 && options.liveUpdates) builder.addExtras(Bundle().apply { putBoolean("android.requestPromotedOngoing", true) })
         val notification = builder.build()
         XiaomiIsland.attach(context, notification, options, title, detail, progress)
@@ -97,8 +97,8 @@ class ActivityNotifications(private val context: Context, private val send: (Rem
         }
         bound = media
         val status = media.status
-        val device = state.snapshot.peers.find { it.id == media.peerId }?.name ?: "Device"
-        val title = if (options.showDetails) status.title.ifBlank { "Media on $device" } else "Media on $device"
+        val device = state.snapshot.peers.find { it.id == media.peerId }?.name ?: context.getString(R.string.device_fallback_name)
+        val title = context.getString(R.string.media_on_device, device).let { generic -> if (options.showDetails) status.title.ifBlank { generic } else generic }
         session.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, title)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, if (options.showDetails) status.artist else device)
             .putLong(MediaMetadata.METADATA_KEY_DURATION, status.durationMs).build())
@@ -147,8 +147,15 @@ class ActivityNotifications(private val context: Context, private val send: (Rem
 
 /** Documented client-side HyperOS payload. Xiaomi decides eligibility for the signed app. */
 object XiaomiIsland {
+    /** HyperOS sets this system property; other Xiaomi firmware and other brands do not. */
+    val supported: Boolean by lazy {
+        runCatching {
+            Class.forName("android.os.SystemProperties").getMethod("get", String::class.java)
+                .invoke(null, "ro.mi.os.version.name") as? String
+        }.getOrNull().orEmpty().isNotBlank()
+    }
     fun attach(context: Context, notification: Notification, options: NotificationOptions, title: String, detail: String, progress: Int?) {
-        if (!options.xiaomiIsland || !Build.MANUFACTURER.equals("Xiaomi", true)) return
+        if (!options.xiaomiIsland || !supported) return
         val text = if (options.showDetails) detail.take(80) else "OneConnect"
         val iconKey = "miui.focus.pic_oneconnect"
         val picture = JSONObject().put("type", 1).put("pic", iconKey)

@@ -62,10 +62,10 @@ fn verified_pairing_streamed_file_text_and_revocation() {
     until(|| a.snapshot().peers.iter().any(|p| p.paired));
     a.send_text(&bid, "Hello from the real Rust engine", "clipboard")
         .unwrap();
-    until(|| !b.snapshot().messages.is_empty());
-    assert_eq!(b.snapshot().messages[0].peer_id, aid);
+    until(|| !b.snapshot().received_messages().is_empty());
+    assert_eq!(b.snapshot().received_messages()[0].peer_id, aid);
     assert_eq!(
-        b.snapshot().messages[0].text,
+        b.snapshot().received_messages()[0].text,
         "Hello from the real Rust engine"
     );
     let data: Vec<u8> = (0..2_100_123).map(|i| (i % 251) as u8).collect();
@@ -146,7 +146,7 @@ fn persisted_trust_reconnects_without_a_new_pairing_prompt() {
     });
     assert!(a.snapshot().pairing_requests.is_empty());
     a.send_text(&bid, "trust survives restart", "text").unwrap();
-    until(|| !b.snapshot().messages.is_empty());
+    until(|| !b.snapshot().received_messages().is_empty());
     a.stop();
     b.stop();
 }

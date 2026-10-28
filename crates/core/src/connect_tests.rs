@@ -58,6 +58,7 @@ fn hello(id: String) -> Frame {
         id,
         name: "Controlled peer".into(),
         platform: "test".into(),
+        device_type: "unknown".into(),
         port: 53317,
         paired: false,
         invitation: None,
@@ -159,7 +160,9 @@ fn invalid_hello_and_early_close_fail_the_connection_instead_of_returning_succes
         let identity = Identity::load(&root.path().join("raw-peer")).unwrap();
         let (address, task) = controlled(&runtime, identity, move |mut wire, id| async move {
             assert!(matches!(
-                protocol::read_frame(&mut wire).await.unwrap(),
+                protocol::read_frame_skipping_announcements(&mut wire)
+                    .await
+                    .unwrap(),
                 Frame::Control(Control::Hello { .. })
             ));
             let frame = match failure {
@@ -168,12 +171,13 @@ fn invalid_hello_and_early_close_fail_the_connection_instead_of_returning_succes
                     id,
                     name: "Peer".into(),
                     platform: "test".into(),
+                    device_type: "unknown".into(),
                     port: 53317,
                     paired: false,
                     invitation: None,
                 }),
                 "identity" => hello("ff".repeat(32)),
-                "frame" => Frame::Control(Control::Ping),
+                "frame" => Frame::Control(Control::Ping { nonce: 7 }),
                 "close" => return,
                 _ => unreachable!(),
             };
@@ -204,7 +208,9 @@ fn one_connection_deadline_bounds_delayed_hello_and_cleans_up_its_owned_task() {
     let runtime = runtime();
     let identity = Identity::load(&root.path().join("raw-peer")).unwrap();
     let (address, task) = controlled(&runtime, identity, |mut wire, id| async move {
-        protocol::read_frame(&mut wire).await.unwrap();
+        protocol::read_frame_skipping_announcements(&mut wire)
+            .await
+            .unwrap();
         tokio::time::sleep(Duration::from_millis(300)).await;
         let _ = protocol::write_frame(&mut wire, hello(id)).await;
     });
@@ -320,11 +326,15 @@ fn cancelled_caller_before_hello_cannot_register_a_late_session() {
     let (seen, hello_seen) = oneshot::channel();
     let (release, released) = oneshot::channel();
     let (address, server) = controlled(&runtime, identity, |mut wire, id| async move {
-        protocol::read_frame(&mut wire).await.unwrap();
+        protocol::read_frame_skipping_announcements(&mut wire)
+            .await
+            .unwrap();
         seen.send(()).unwrap();
         released.await.unwrap();
         let _ = protocol::write_frame(&mut wire, hello(id)).await;
-        assert!(protocol::read_frame(&mut wire).await.is_err());
+        assert!(protocol::read_frame_skipping_announcements(&mut wire)
+            .await
+            .is_err());
     });
     runtime.block_on(async {
         let caller = tokio::spawn(local.clone().connect_async(address, None));
@@ -424,28 +434,26 @@ fn queued_pairing_until(
 ) -> (String, Arc<Session>, mpsc::Receiver<Frame>) {
     let peer_id = "aa".repeat(32);
     let (tx, rx) = mpsc::channel(32);
-    let session = Arc::new(Session {
-        id: "bb".repeat(32),
+    let session = Arc::new(Session::new(
+        "bb".repeat(32),
         pairing_deadline,
         tx,
-        authorized: AtomicBool::new(false),
-        local_approved: AtomicBool::new(false),
-        remote_approved: AtomicBool::new(false),
-        abort: Mutex::new(vec![]),
-        incoming_changed: tokio::sync::Notify::new(),
-        battery_changed: tokio::sync::Notify::new(),
-    });
+        false,
+        Duration::from_secs(5),
+    ));
     let mut state = lock(&local.state);
     state.snapshot.peers.push(Peer {
         id: peer_id.clone(),
         name: "Queue peer".into(),
         platform: "test".into(),
+        device_type: "unknown".into(),
         address: "127.0.0.1:53317".into(),
         paired: false,
         online: true,
         last_seen: now(),
         permissions: PeerPermissions::default(),
         battery: None,
+        ..Peer::unpaired("", "", "", "unknown", "")
     });
     state.snapshot.pairing_requests.push(PairingRequest {
         id: session.id.clone(),
@@ -453,6 +461,7 @@ fn queued_pairing_until(
         peer_name: "Queue peer".into(),
         verification_code: "12345 67890".into(),
         approved_locally: false,
+        from_code: false,
     });
     state.sessions.insert(peer_id.clone(), session.clone());
     (peer_id, session, rx)
@@ -579,7 +588,10 @@ fn full_writer_queue_keeps_approval_retryable_and_never_prevents_local_rejection
     let local = engine(root.path(), "Local");
     let (_, session, mut rx) = queued_pairing(&local);
     for _ in 0..32 {
-        session.tx.try_send(Frame::Control(Control::Ping)).unwrap();
+        session
+            .tx
+            .try_send(Frame::Control(Control::Ping { nonce: 7 }))
+            .unwrap();
     }
     assert!(local
         .approve_pairing(&session.id)
@@ -653,7 +665,9 @@ fn stopping_before_hello_readiness_returns_an_error_and_leaves_no_session() {
     let identity = Identity::load(&root.path().join("raw-peer")).unwrap();
     let (seen, hello_seen) = oneshot::channel();
     let (address, server) = controlled(&runtime, identity, |mut wire, _| async move {
-        protocol::read_frame(&mut wire).await.unwrap();
+        protocol::read_frame_skipping_announcements(&mut wire)
+            .await
+            .unwrap();
         seen.send(()).unwrap();
         tokio::time::sleep(Duration::from_secs(3)).await;
     });

@@ -1,0 +1,9 @@
+# Nemo (Cinnamon) action: right-click files › Send to OneConnect.
+[Nemo Action]
+Name=Send to OneConnect
+Comment=Send the selected files to one of your devices
+Exec=oneconnect-desktop --send %F
+Icon-Name=oneconnect-desktop
+Selection=notnone
+Extensions=nodirs;
+Quote=double

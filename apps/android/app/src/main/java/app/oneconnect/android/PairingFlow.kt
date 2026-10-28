@@ -4,7 +4,7 @@ enum class ConnectionPhase { CONNECTING, WAITING, CONNECTED, ENDED }
 
 data class OutgoingConnection(val attemptId: Long, val address: String,
     val receipt: ConnectReceipt? = null, val phase: ConnectionPhase = ConnectionPhase.CONNECTING,
-    val peerName: String? = null, val failure: String? = null, val fromScan: Boolean = false)
+    val peerName: String? = null, val failure: UiText? = null, val fromScan: Boolean = false)
 
 data class IncomingPairing(val requestId: String, val peerId: String, val peerName: String)
 
@@ -17,7 +17,7 @@ internal fun OutgoingConnection.withSnapshot(snapshot: Snapshot): OutgoingConnec
         !receipt.paired && request != null -> copy(phase = ConnectionPhase.WAITING, peerName = request.peerName)
         peer?.paired == true && peer.online -> copy(phase = ConnectionPhase.CONNECTED, peerName = peer.name)
         else -> copy(phase = ConnectionPhase.ENDED, peerName = peer?.name ?: peerName,
-            failure = "This connection has ended. Try again when both devices are ready.")
+            failure = uiText(R.string.phone_connection_ended))
     }
 }
 
@@ -48,7 +48,7 @@ internal fun AppState.interruptConnectingAttempt(attemptId: Long): AppState {
     val outgoing = outgoingConnection ?: return this
     if (outgoing.attemptId != attemptId || outgoing.phase != ConnectionPhase.CONNECTING || outgoing.receipt != null) return this
     return copy(outgoingConnection = outgoing.copy(phase = ConnectionPhase.ENDED,
-        failure = "This connection was interrupted. Try again when both devices are ready."))
+        failure = uiText(R.string.phone_connection_interrupted)))
 }
 
 /** Invalidated before stop waits on JNI, and whenever a replacement engine starts. */

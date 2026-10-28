@@ -62,7 +62,7 @@ fn battery_opt_in_round_trip_withdrawal_and_reconnect_are_private_by_default() {
     // Protected text proves the reader ran after pairing. Default battery grants
     // remain off in both directions despite valid provider values.
     a.send_text(&bid, "reader barrier", "text").unwrap();
-    wait(|| !b.snapshot().messages.is_empty());
+    wait(|| !b.snapshot().received_messages().is_empty());
     assert!(b.snapshot().peers[0].battery.is_none());
     assert!(a.snapshot().peers[0].battery.is_none());
 
@@ -82,7 +82,7 @@ fn battery_opt_in_round_trip_withdrawal_and_reconnect_are_private_by_default() {
     }))
     .unwrap();
     a.send_text(&bid, "after revocation", "text").unwrap();
-    wait(|| b.snapshot().messages.len() == 2);
+    wait(|| b.snapshot().received_messages().len() == 2);
     assert!(b.snapshot().peers[0].battery.is_none());
 
     b.set_permission(&aid, "battery", "allow").unwrap();
@@ -119,7 +119,7 @@ fn battery_opt_in_round_trip_withdrawal_and_reconnect_are_private_by_default() {
     assert!(!b.snapshot().peers[0].permissions.share_battery);
     pair(&a, &b);
     b.send_text(&aid, "fresh pairing barrier", "text").unwrap();
-    wait(|| !a.snapshot().messages.is_empty());
+    wait(|| !a.snapshot().received_messages().is_empty());
     assert!(!a.snapshot().peers[0].permissions.share_battery);
     assert!(!b.snapshot().peers[0].permissions.share_battery);
     assert!(a.snapshot().peers[0].battery.is_none());

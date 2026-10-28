@@ -17,13 +17,14 @@ class InterfaceTest {
             androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA))
         val actions = mutableListOf<Pair<String, Map<String, String>>>()
         compose.setContent { OneConnectTheme { ScreenFixture(AppState(running = true)) { action, fields -> actions += action to fields.toMap() } } }
-        compose.onNodeWithContentDescription("Add a device").performClick()
-        compose.onNodeWithText("Scan a code").performClick()
+        compose.onNodeWithText("Add device").performClick()
+        compose.onNodeWithText("Scan code").performClick()
         compose.onNodeWithText("Camera images stay on this phone.").assertIsDisplayed()
         compose.onNodeWithText("Allow camera").assertIsDisplayed()
         assertEquals(android.content.pm.PackageManager.PERMISSION_DENIED,
             androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA))
         compose.onNodeWithText("Use an address").performClick()
+        compose.onNodeWithText("Other ways").performClick()
         compose.onNodeWithText("IP address and port").performTextInput("192.168.1.5:45454")
         compose.onNodeWithText("Connect", useUnmergedTree = true).performClick()
         assertEquals("connect" to mapOf("address" to "192.168.1.5:45454"), actions.single())
@@ -46,7 +47,7 @@ class InterfaceTest {
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("pairing-request-${incoming.id}"))
         compose.onNodeWithTag("pairing-request-${incoming.id}").performClick()
         compose.onNodeWithText(incoming.verificationCode).assertIsDisplayed()
-        compose.onNodeWithText("Reject").performClick()
+        compose.onNodeWithText("Cancel").performClick()
         assertEquals("rejectPairing" to mapOf("requestId" to incoming.id), actions.single())
         compose.runOnIdle { state.value = state.value.copy(incomingPairing = null,
             outgoingConnection = OutgoingConnection(1, "192.168.1.2:45454", ConnectReceipt(selected.peerId, "session", selected.id, false)))
@@ -55,15 +56,96 @@ class InterfaceTest {
         compose.onNodeWithText(incoming.verificationCode).assertDoesNotExist()
         compose.onNodeWithText("Codes match").assertIsDisplayed()
         compose.runOnIdle { state.value = state.value.withPairingSnapshot(Snapshot(pairingRequests = listOf(incoming))) }
-        compose.onNodeWithText("Connection ended").assertIsDisplayed()
+        compose.onNodeWithText("Couldn’t connect").assertIsDisplayed()
         compose.onNodeWithText(incoming.verificationCode).assertDoesNotExist()
         compose.onNodeWithText("Try again").performClick()
         assertEquals("connect" to mapOf("address" to "192.168.1.2:45454"), actions.last())
     }
 
+    @Test fun aScannedCodeAsksOnceByNameWithoutAComparison() {
+        val peer = Peer("pc", "Work PC", platform = "windows", deviceType = "desktop")
+        val request = PairingRequest("scan-request", peer.id, peer.name, "01234 56789", fromCode = true)
+        val state = mutableStateOf(AppState(snapshot = Snapshot(peers = listOf(peer), pairingRequests = listOf(request)), running = true)
+            .selectIncomingPairing(request.id))
+        val actions = mutableListOf<Pair<String, Map<String, String>>>()
+        compose.setContent { OneConnectTheme { ScreenFixture(state.value) { action, fields -> actions += action to fields.toMap() } } }
+        compose.onNodeWithText("Add Work PC (Windows PC)?").assertIsDisplayed()
+        compose.onNodeWithText(request.verificationCode).assertDoesNotExist()
+        compose.onNodeWithText("Codes match").assertDoesNotExist()
+        compose.onNodeWithText("Add").performClick()
+        assertEquals("approvePairing" to mapOf("requestId" to request.id), actions.single())
+        // The scanning side has already consented and only waits.
+        compose.runOnIdle { state.value = state.value.copy(snapshot = state.value.snapshot.copy(pairingRequests = listOf(request.copy(approvedLocally = true)))) }
+        compose.onNodeWithText("Waiting for Work PC…").assertIsDisplayed()
+        compose.onNodeWithText("Add").assertDoesNotExist()
+    }
+
+    @Test fun opensALinkOnAPcThatAllowsIt() {
+        val pc = Peer("pc", "Work PC", platform = "windows", deviceType = "desktop", paired = true, online = true,
+            capabilities = mapOf("open" to 1), grantsFromPeer = listOf("files", "text", "open"))
+        val actions = mutableListOf<Pair<String, Map<String, String>>>()
+        compose.setContent { OneConnectTheme { ScreenFixture(AppState(snapshot = Snapshot(peers = listOf(pc)), running = true)) { action, fields -> actions += action to fields.toMap() } } }
+        compose.onNodeWithText("Work PC").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("plain words")
+        compose.onNodeWithContentDescription("Open on Work PC").assertDoesNotExist()
+        compose.onNode(hasSetTextAction()).performTextClearance()
+        compose.onNode(hasSetTextAction()).performTextInput("https://example.com/recipe")
+        compose.onNodeWithContentDescription("Open on Work PC").performClick()
+        assertEquals("openOnDevice" to mapOf("peerId" to "pc", "url" to "https://example.com/recipe"), actions.single())
+    }
+
+    @Test fun offersAPcsTouchpadPresenterAndQuickActionsOnlyWhenAllowed() {
+        val commands = kotlinx.serialization.json.Json.parseToJsonElement("""{"items":[{"id":"sleep","confirm":true},{"id":"custom:0","name":"Backup","confirm":true}]}""")
+        val pc = Peer("pc", "Work PC", platform = "windows", deviceType = "desktop", paired = true, online = true,
+            capabilities = mapOf("input" to 1, "input.share" to 1, "commands" to 1, "commands.share" to 1), grantsFromPeer = listOf("files", "text", "input", "commands"))
+        val state = mutableStateOf(AppState(snapshot = Snapshot(peers = listOf(pc), channels = listOf(ChannelState("pc/commands/list", "pc", "commands", "list", commands))), running = true))
+        compose.setContent { OneConnectTheme { ScreenFixture(state.value) { _, _ -> } } }
+        compose.onNodeWithText("Work PC").performClick()
+        // Sleep asks first.
+        compose.onNode(hasText("Sleep") and hasClickAction()).performScrollTo().performClick()
+        compose.onNodeWithText("Sleep on Work PC?").assertIsDisplayed()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNode(hasText("Backup") and hasClickAction()).assertExists()
+        compose.onNode(hasText("Touchpad") and hasClickAction()).performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Touchpad for Work PC").assertIsDisplayed()
+        compose.onNodeWithText("Right click").assertIsDisplayed()
+        // A PC that stops allowing input and quick actions no longer offers them.
+        compose.runOnIdle { state.value = state.value.copy(snapshot = state.value.snapshot.copy(peers = listOf(pc.copy(grantsFromPeer = listOf("files", "text"))))) }
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Presenter").assertDoesNotExist()
+        compose.onNodeWithText("Backup").assertDoesNotExist()
+    }
+
+    @Test fun ringsLocksAndStopsARing() {
+        val pc = Peer("pc", "Work PC", platform = "windows", deviceType = "desktop", paired = true, online = true,
+            capabilities = mapOf("ring" to 1, "lock" to 1, "awake" to 1), grantsFromPeer = listOf("files", "text", "ring", "lock"))
+        val state = mutableStateOf(AppState(snapshot = Snapshot(peers = listOf(pc)), running = true))
+        val actions = mutableListOf<Pair<String, Map<String, String>>>()
+        compose.setContent { OneConnectTheme { ScreenFixture(state.value) { action, fields -> actions += action to fields.toMap() } } }
+        compose.onNodeWithText("Work PC").performClick()
+        compose.onNode(hasText("Ring") and hasClickAction()).performScrollTo().performClick()
+        assertEquals("requestAction" to mapOf("peerId" to "pc", "kind" to "ring", "active" to "true"), actions.last())
+        compose.onNode(hasText("Lock") and hasClickAction()).performClick()
+        assertEquals("requestAction" to mapOf("peerId" to "pc", "kind" to "lock", "active" to "true"), actions.last())
+        // Keep awake isn't allowed by the PC, so it isn't offered.
+        compose.onNodeWithText("Keep awake").assertDoesNotExist()
+        compose.runOnIdle { state.value = state.value.copy(snapshot = state.value.snapshot.copy(actions = listOf(
+            DeviceAction("out:pc:ring", "pc", "ring", incoming = false),
+            DeviceAction("out:pc:lock", "pc", "lock", incoming = false, error = "Not allowed")))) }
+        compose.onNode(hasText("Stop ringing") and hasClickAction()).performClick()
+        assertEquals("requestAction" to mapOf("peerId" to "pc", "kind" to "ring", "active" to "false"), actions.last())
+        compose.onNodeWithText("Work PC didn’t do that: Not allowed").assertExists()
+        // The PC rings this phone: Stop is offered at once.
+        compose.runOnIdle { state.value = state.value.copy(snapshot = state.value.snapshot.copy(actions = listOf(DeviceAction("in:pc:ring", "pc", "ring", incoming = true)))) }
+        compose.onNodeWithText("Work PC is ringing this phone").assertIsDisplayed()
+        compose.onNodeWithText("Stop").performClick()
+        assertEquals("stopAction" to mapOf("peerId" to "pc", "kind" to "ring"), actions.last())
+    }
+
     @Test fun emptyDevicesNeverClaimsAConnection() {
         compose.setContent { OneConnectTheme { ScreenFixture(AppState(running = true)) { _, _ -> } } }
-        compose.onNodeWithText("0 connected · Nearby discovery unavailable").assertExists()
+        compose.onNodeWithText("No devices connected").assertExists()
+        compose.onNodeWithText("No devices yet").assertExists()
     }
 
     @Test fun offlinePeerControlsSendExactIncomingGrantAndWaitForSnapshot() {
@@ -73,28 +155,53 @@ class InterfaceTest {
         compose.setContent { OneConnectTheme { ScreenFixture(state.value) { action, fields -> commands += action to fields.toMap() } } }
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Laptop"))
         compose.onNodeWithText("Laptop").performClick()
-        compose.onNodeWithText("Allow from this device").assertExists()
-        compose.onNodeWithContentDescription("Files and photos").performScrollTo().assertIsOn().assertIsEnabled().performClick()
+        compose.onNodeWithContentDescription("Laptop settings").performClick()
+        compose.onNodeWithText("Laptop can").assertExists()
+        // Files are three choices since Ask before receiving; Accept automatically is the default.
+        compose.onNodeWithText("Accept automatically").performScrollTo().assertIsSelected()
+        compose.onNodeWithText("Don’t allow").assertIsEnabled().performClick()
         assertEquals("setPermission" to mapOf("peerId" to "offline-peer", "permission" to "files", "value" to "block"), commands.single())
-        // A pending command does not change the switch without an engine snapshot.
-        compose.onNodeWithContentDescription("Files and photos").assertIsOn()
+        // A pending command does not change the choice without an engine snapshot.
+        compose.onNodeWithText("Accept automatically").assertIsSelected()
         compose.runOnIdle { state.value = state.value.copy(snapshot = Snapshot(peers = listOf(peer.copy(permissions = PeerPermissions(receiveFiles = false))))) }
-        compose.onNodeWithContentDescription("Files and photos").assertIsOff().performClick()
+        compose.onNodeWithText("Don’t allow").assertIsSelected()
+        compose.onNodeWithText("Accept automatically").performClick()
         assertEquals("setPermission" to mapOf("peerId" to "offline-peer", "permission" to "files", "value" to "allow"), commands.last())
-        compose.onNodeWithContentDescription("Text and links").performScrollTo().assertIsOn().performClick()
+        compose.onNodeWithContentDescription("Send you text and links").performScrollTo().assertIsOn().performClick()
         assertEquals("setPermission" to mapOf("peerId" to "offline-peer", "permission" to "text", "value" to "block"), commands.last())
+        // No global lock: other controls stay usable while one change is in flight.
         compose.runOnIdle { state.value = state.value.copy(busy = true) }
-        compose.onNodeWithContentDescription("Text and links").assertIsNotEnabled()
-        compose.onNodeWithContentDescription("Files and photos").assertIsNotEnabled()
+        compose.onNodeWithText("Ask each time").assertIsEnabled()
+        compose.runOnIdle { state.value = state.value.copy(running = false) }
+        compose.onNodeWithText("Ask each time").assertIsNotEnabled()
     }
 
     @androidx.compose.runtime.Composable
     private fun ScreenFixture(state: AppState, onCancelQueue: () -> Unit = {}, onSelectPairing: (String) -> Unit = {},
+        pendingShare: PendingShare? = null, onShareTo: (String) -> Unit = {},
         onAction: (String, List<Pair<String, String>>) -> Unit) {
-        OneConnectScreen(state, dark = true, motion = false, onCommand = onAction, onSendText = { _, _ -> }, onPickFile = { },
+        OneConnectScreen(state, theme = ThemeChoice.DARK, motion = false, pendingShare = pendingShare, onCommand = onAction, onSendText = { _, _ -> }, onPickFile = { },
             onClipboard = { "" }, onCopy = { }, onReceivedFile = { }, onSaveReceivedFile = { }, onRename = { }, onRunningChange = { }, onNotifications = { }, onThemeChange = { },
-            onMotionChange = { }, onShareTo = { }, onDiscardShare = { }, onClearMessage = { }, onCancelFileQueue = onCancelQueue,
+            onMotionChange = { }, onShareTo = onShareTo, onDiscardShare = { }, onClearMessage = { }, onCancelFileQueue = onCancelQueue,
             onSelectPairingRequest = onSelectPairing)
+    }
+
+    @Test fun shareSheetQueuesForAnOfflinePeerAndRespectsServiceAndQueueState() {
+        val peer = Peer("offline-peer", "Laptop", paired = true)
+        val state = mutableStateOf(AppState(snapshot = Snapshot(peers = listOf(peer)), running = true))
+        val share = PendingShare(files = listOf(android.net.Uri.parse("content://test/document/one")))
+        val recipients = mutableListOf<String>()
+        compose.setContent { OneConnectTheme {
+            ScreenFixture(state.value, pendingShare = share, onShareTo = { recipients += it }) { _, _ -> }
+        } }
+        val target = hasText("Laptop") and hasClickAction() and hasAnyAncestor(isDialog())
+        compose.onNodeWithText("Offline · Send when it connects").assertIsDisplayed()
+        compose.onNode(target).assertIsEnabled().performClick()
+        assertEquals(listOf(peer.id), recipients)
+        compose.runOnIdle { state.value = state.value.copy(sendQueue = SendQueueState(active = true)) }
+        compose.onNode(target).assertIsNotEnabled()
+        compose.runOnIdle { state.value = state.value.copy(running = false, sendQueue = SendQueueState()) }
+        compose.onNode(target).assertIsNotEnabled()
     }
 
     @Test fun fileQueueReportsFailuresAndKeepsOtherControlsAvailable() {
@@ -102,27 +209,24 @@ class InterfaceTest {
         val other = Transfer("unrelated", "peer", "Other transfer.bin", direction = "send", status = "sending", totalBytes = 100)
         val queue = SendQueueState(listOf(
             QueuedFile("first", "peer", "Laptop", "Sent photo.jpg", status = "complete"),
-            QueuedFile("second", "peer", "Laptop", "Unavailable.pdf", status = "failed", error = "This provider is unavailable."),
+            QueuedFile("second", "peer", "Laptop", "Unavailable.pdf", status = "failed", error = UiText.Raw("This provider is unavailable.")),
             QueuedFile("third", "peer", "Laptop", "Selected file 3"),
         ), active = true)
         val state = AppState(snapshot = Snapshot(peers = listOf(peer), transfers = listOf(other)), running = true, sendQueue = queue)
         var cancelledQueue = 0
         val actions = mutableListOf<Pair<String, Map<String, String>>>()
         compose.setContent { OneConnectTheme { ScreenFixture(state, onCancelQueue = { cancelledQueue++ }) { action, fields -> actions += action to fields.toMap() } } }
-        compose.onNodeWithText("1 sent · 1 failed · 1 queued").assertExists()
+        compose.onNodeWithContentDescription("Open Laptop").performClick()
+        compose.onNodeWithText("1 delivered · 1 failed · 1 remaining").assertExists()
         compose.onNodeWithText("Stop sending").performScrollTo().performClick()
         assertEquals(1, cancelledQueue)
         assertEquals(emptyList<Pair<String, Map<String, String>>>(), actions)
+        // Sending more files waits for this queue; everything else stays usable.
+        compose.onNodeWithText("Send files").assertIsNotEnabled()
+        compose.onNodeWithText("Send clipboard").assertIsEnabled()
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Other transfer.bin"))
-        compose.onNodeWithContentDescription("Cancel transfer").performClick()
+        compose.onNodeWithText("Cancel Other transfer.bin").performClick()
         assertEquals("cancelTransfer" to mapOf("transferId" to "unrelated"), actions.single())
-        val devicesTab = hasText("Devices") and hasClickAction()
-        compose.onNode(devicesTab).assertIsDisplayed().assertIsNotSelected().performClick()
-        compose.onNode(devicesTab).assertIsSelected()
-        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Laptop"))
-        compose.onNodeWithText("Laptop").performClick()
-        compose.onNodeWithText("Send files").performScrollTo().assertIsNotEnabled()
-        compose.onNodeWithContentDescription("Files and photos").performScrollTo().assertIsEnabled()
     }
 
     @Test fun batterySharingStartsPrivateAndWaitsForTheSavedOfflineGrant() {
@@ -132,15 +236,16 @@ class InterfaceTest {
         compose.setContent { OneConnectTheme { ScreenFixture(state.value) { action, fields -> actions += action to fields.toMap() } } }
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Laptop"))
         compose.onNodeWithText("Laptop").performClick()
-        compose.onNodeWithText("Share from this phone").assertExists()
-        compose.onNodeWithContentDescription("Share my battery").performScrollTo().assertIsOff().assertIsEnabled().performClick()
+        compose.onNodeWithContentDescription("Laptop settings").performClick()
+        compose.onNodeWithText("Laptop can").assertExists()
+        compose.onNodeWithContentDescription("See your battery").performScrollTo().assertIsOff().assertIsEnabled().performClick()
         assertEquals("setPermission" to mapOf("peerId" to "battery-peer", "permission" to "battery", "value" to "allow"), actions.single())
-        compose.onNodeWithContentDescription("Share my battery").assertIsOff()
+        compose.onNodeWithContentDescription("See your battery").assertIsOff()
         compose.runOnIdle { state.value = state.value.copy(snapshot = Snapshot(peers = listOf(peer.copy(permissions = PeerPermissions(shareBattery = true))))) }
-        compose.onNodeWithContentDescription("Share my battery").assertIsOn().performClick()
+        compose.onNodeWithContentDescription("See your battery").assertIsOn().performClick()
         assertEquals("setPermission" to mapOf("peerId" to "battery-peer", "permission" to "battery", "value" to "block"), actions.last())
-        compose.runOnIdle { state.value = state.value.copy(busy = true) }
-        compose.onNodeWithContentDescription("Share my battery").assertIsNotEnabled()
+        compose.runOnIdle { state.value = state.value.copy(running = false) }
+        compose.onNodeWithContentDescription("See your battery").assertIsNotEnabled()
     }
 
     @Test fun batteryReadingDisappearsWhenItsDeviceDisconnects() {

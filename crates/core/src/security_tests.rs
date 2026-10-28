@@ -37,6 +37,7 @@ async fn attacker(engine: &Engine, dir: &Path) -> (Wire, String, String) {
             id: identity.id.clone(),
             name: "Test peer".into(),
             platform: "test".into(),
+            device_type: "unknown".into(),
             port: 53317,
             paired: false,
             invitation: None,
@@ -44,7 +45,9 @@ async fn attacker(engine: &Engine, dir: &Path) -> (Wire, String, String) {
     )
     .await
     .unwrap();
-    let hello = protocol::read_frame(&mut tls).await.unwrap();
+    let hello = protocol::read_frame_skipping_announcements(&mut tls)
+        .await
+        .unwrap();
     assert!(matches!(hello, Frame::Control(Control::Hello { .. })));
     (tls, identity.id, hex::encode(exporter))
 }
@@ -85,7 +88,7 @@ fn unpaired_tls_peer_cannot_send_content() {
         .await
         .unwrap();
         await_offline(&engine).await;
-        assert!(engine.snapshot().messages.is_empty());
+        assert!(engine.snapshot().received_messages().is_empty());
         assert!(engine.snapshot().pairing_requests.is_empty());
     });
     engine.stop();
@@ -129,7 +132,9 @@ fn corrupt_transfer_is_not_published_and_message_replay_is_rejected() {
         protocol::write_frame(&mut wire, Frame::Control(Control::PairApprove { session }))
             .await
             .unwrap();
-        let approval = protocol::read_frame(&mut wire).await.unwrap();
+        let approval = protocol::read_frame_skipping_announcements(&mut wire)
+            .await
+            .unwrap();
         assert!(matches!(
             approval,
             Frame::Control(Control::PairApprove { .. })
@@ -153,7 +158,9 @@ fn corrupt_transfer_is_not_published_and_message_replay_is_rejected() {
         .await
         .unwrap();
         assert!(matches!(
-            protocol::read_frame(&mut wire).await.unwrap(),
+            protocol::read_frame_skipping_announcements(&mut wire)
+                .await
+                .unwrap(),
             Frame::Control(Control::FileAccept { .. })
         ));
         protocol::write_frame(
@@ -172,7 +179,9 @@ fn corrupt_transfer_is_not_published_and_message_replay_is_rejected() {
         .await
         .unwrap();
         assert!(matches!(
-            protocol::read_frame(&mut wire).await.unwrap(),
+            protocol::read_frame_skipping_announcements(&mut wire)
+                .await
+                .unwrap(),
             Frame::Control(Control::FileResult { ok: false, .. })
         ));
         assert!(!dir.path().join("received/Corrupt.txt").exists());
@@ -205,7 +214,7 @@ fn corrupt_transfer_is_not_published_and_message_replay_is_rejected() {
             .unwrap();
         }
         await_offline(&engine).await;
-        assert_eq!(engine.snapshot().messages.len(), 1);
+        assert_eq!(engine.snapshot().received_messages().len(), 1);
         assert_eq!(
             engine
                 .snapshot()
@@ -300,7 +309,9 @@ fn malicious_peer_cannot_collide_with_another_devices_transfer() {
         protocol::write_frame(&mut wire, Frame::Control(Control::PairApprove { session }))
             .await
             .unwrap();
-        let _ = protocol::read_frame(&mut wire).await.unwrap();
+        let _ = protocol::read_frame_skipping_announcements(&mut wire)
+            .await
+            .unwrap();
         for _ in 0..100 {
             if engine.snapshot().peers.iter().any(|p| p.paired) {
                 break;
@@ -318,6 +329,7 @@ fn malicious_peer_cannot_collide_with_another_devices_transfer() {
                 direction: "send".into(),
                 status: "sending".into(),
                 error: None,
+                started_at: 0,
             })
             .unwrap();
         protocol::write_frame(

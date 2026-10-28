@@ -1,0 +1,10 @@
+# Thunar (Xfce) Send To entry: right-click files › Send To › OneConnect.
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=OneConnect
+Comment=Send the selected files to one of your devices
+Icon=oneconnect-desktop
+Exec=oneconnect-desktop --send %F
+MimeType=application/octet-stream;
+NoDisplay=true

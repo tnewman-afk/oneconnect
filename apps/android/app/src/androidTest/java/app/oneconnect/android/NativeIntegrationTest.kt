@@ -64,7 +64,8 @@ class NativeIntegrationTest {
                 qrDecodeVerified = true
                 ConnectionRepository.connectInvitation(decoded!!)
                 val state = ConnectionRepository.state.value
-                assertTrue("Scanning must not retain the invitation in the address field", state.outgoingConnection?.address == "Scanned device")
+                // The screen shows its own wording for a scan; the address stays empty.
+                assertTrue("Scanning must not retain the invitation in the address field", state.outgoingConnection?.address?.isEmpty() == true)
                 assertTrue("Scanning must use the receipt-owned repository flow", state.outgoingConnection?.fromScan == true)
                 assertNotNull("A valid invitation must return an acknowledged receipt", state.outgoingConnection?.receipt)
                 state.outgoingConnection!!.receipt!!
@@ -76,10 +77,14 @@ class NativeIntegrationTest {
                 it.id == connection.pairingRequestId && it.peerId == connection.peerId
             } }
             assertEquals("The receipt must identify this exact live pairing session", connection.sessionId, request.id)
-            assertFalse("Scanning cannot approve the phone", request.approvedLocally)
+            // Scanning a code is this phone's consent (one "Add …?" question); a typed
+            // address still asks. Either way nothing pairs until the desktop approves.
+            assertEquals("Only a scan counts as this phone's consent", qrDecodeVerified, request.approvedLocally)
+            assertTrue("This phone's consent alone never pairs", snapshot().peers.none { it.id == request.peerId && it.paired })
             Log.i("ONECONNECT_TEST", "ONECONNECT_PAIRING ${buildJsonObject { put("code", request.verificationCode); put("peerId", request.peerId) }}")
             waitFor(180_000) { if (approval.exists() && approval.readText().trim() == request.verificationCode) true else null }
-            rpc("approvePairing", "requestId" to request.id)
+            // A scan already consented; the desktop's approval completes the pairing.
+            if (!request.approvedLocally) rpc("approvePairing", "requestId" to request.id)
             val peer = waitFor(60_000) { snapshot().peers.firstOrNull { it.id == request.peerId && it.paired && it.online } }
             Log.i("ONECONNECT_TEST", "ONECONNECT_PAIRED ${peer.id}")
             val before = snapshot()
@@ -142,7 +147,8 @@ class NativeIntegrationTest {
             var collisionPreserved = false
             if (bidirectional) {
                 received = waitFor(120_000) { snapshot().transfers.firstOrNull { it.direction == "receive" && it.status == "complete" && it.id !in before.transfers.map(Transfer::id) } }
-                message = waitFor(60_000) { snapshot().messages.firstOrNull { it.id !in before.messages.map(ReceivedMessage::id) } }
+                // Activity keeps sent messages too; this is the one from the desktop.
+                message = waitFor(60_000) { snapshot().messages.firstOrNull { it.direction == "receive" && it.id !in before.messages.map(ReceivedMessage::id) } }
                 assertEquals("OneConnect desktop integration", message.text)
                 assertArrayEquals("The generated sentinel must not be replaced", sentinelBytes, sentinel!!.readBytes())
                 assertNotEquals("A colliding incoming file needs its own name", sentinel!!.name, received.fileName)

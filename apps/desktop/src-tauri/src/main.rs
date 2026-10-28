@@ -2,23 +2,31 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod addresses;
 mod batch;
+mod host;
 #[cfg(windows)]
 mod memory;
+mod notify;
+#[rustfmt::skip]
+mod strings;
 
-use oneconnect_daemon::Client;
+use oneconnect_daemon::{Client, Pool};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
     path::PathBuf,
     process::{Command, Stdio},
+    sync::Arc,
     sync::Mutex,
     time::{Duration, Instant},
 };
-use tauri::{Manager, State};
+use tauri::{ipc::Channel, Emitter, Manager, State};
+use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
 
 struct ServiceState {
     storage: PathBuf,
+    pool: Arc<Pool>,
     receive: PathBuf,
     binary: PathBuf,
     last_launch: Mutex<Option<Instant>>,
@@ -27,11 +35,13 @@ struct ServiceState {
 struct ClipboardState(Mutex<Option<arboard::Clipboard>>);
 struct BatchState(std::sync::Arc<batch::Queue>);
 struct BatchBackend {
-    storage: PathBuf,
+    pool: Arc<Pool>,
 }
 impl BatchBackend {
     fn request(&self, request: Value) -> Result<Value, String> {
-        let response = Client::request(&self.storage, request)
+        let response = self
+            .pool
+            .request(request)
             .map_err(|_| "Couldn’t reach the connection service.".to_owned())?;
         if response["ok"] != true {
             return Err(response["error"]
@@ -47,16 +57,15 @@ impl batch::Backend for BatchBackend {
         self.request(json!({"action":"snapshot"}))
     }
     fn send(&self, peer: &str, path: &std::path::Path) -> Result<String, batch::SendError> {
-        let response = Client::request(
-            &self.storage,
-            json!({"action":"send_file","peerId":peer,"path":path}),
-        )
-        .map_err(|_| {
-            batch::SendError::Uncertain(
+        let response = self
+            .pool
+            .request(json!({"action":"send_file","peerId":peer,"path":path}))
+            .map_err(|_| {
+                batch::SendError::Uncertain(
                 "Couldn’t confirm this file’s result. Check the receiving device before retrying."
                     .into(),
             )
-        })?;
+            })?;
         if response["ok"] != true {
             return Err(batch::SendError::Rejected(
                 response["error"]
@@ -82,6 +91,40 @@ enum FeaturePermission {
     Clipboard,
     Library,
     Media,
+    Ring,
+    Lock,
+    Awake,
+    Open,
+    Status,
+    Notifications,
+    Input,
+    Commands,
+    Photos,
+    /// Local only: lock this PC when the device leaves, pause media here
+    /// during its calls, receive its new screenshots.
+    Proximity,
+    Calls,
+    Screenshots,
+}
+
+/// Channels the interface may send on; see crates/core/src/channel.rs.
+#[derive(Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+enum ChannelName {
+    Volume,
+    Notifications,
+    Commands,
+    Folders,
+    Photos,
+}
+
+/// Ring, Lock and Keep awake on another device.
+#[derive(Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+enum DeviceActionKind {
+    Ring,
+    Lock,
+    Awake,
 }
 
 #[derive(Deserialize, serde::Serialize)]
@@ -89,6 +132,8 @@ enum FeaturePermission {
 enum PermissionDecision {
     Allow,
     Block,
+    /// Files only: ask before each file.
+    Ask,
 }
 
 /// An explicit allowlist keeps arbitrary daemon operations and filesystem paths
@@ -154,6 +199,56 @@ enum ServiceAction {
     RenameLocal {
         name: String,
     },
+    Revision,
+    RequestGrant {
+        #[serde(rename = "peerId")]
+        peer_id: String,
+        feature: FeaturePermission,
+    },
+    DismissGrantRequest {
+        #[serde(rename = "requestId")]
+        request_id: String,
+    },
+    MarkOpened {
+        #[serde(rename = "messageId")]
+        message_id: String,
+    },
+    TestConnection {
+        #[serde(rename = "peerId")]
+        peer_id: String,
+    },
+    SetHistoryRetention {
+        days: u32,
+    },
+    ClearHistory,
+    AnswerFileOffer {
+        #[serde(rename = "offerId")]
+        offer_id: String,
+        accept: bool,
+    },
+    RequestAction {
+        #[serde(rename = "peerId")]
+        peer_id: String,
+        kind: DeviceActionKind,
+        active: bool,
+    },
+    StopAction {
+        #[serde(rename = "peerId")]
+        peer_id: String,
+        kind: DeviceActionKind,
+    },
+    OpenOnDevice {
+        #[serde(rename = "peerId")]
+        peer_id: String,
+        url: String,
+    },
+    ChannelSend {
+        #[serde(rename = "peerId")]
+        peer_id: String,
+        channel: ChannelName,
+        key: String,
+        body: serde_json::Value,
+    },
 }
 
 fn launch_service(state: &ServiceState) -> Result<(), String> {
@@ -173,8 +268,6 @@ fn launch_service(state: &ServiceState) -> Result<(), String> {
         .arg(&state.storage)
         .arg("--receive-dir")
         .arg(&state.receive)
-        .arg("--name")
-        .arg("My computer")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -204,13 +297,13 @@ async fn connection_addresses() -> Result<Vec<String>, String> {
 #[tauri::command]
 async fn create_pairing_code(app: tauri::AppHandle) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let storage = &app.state::<ServiceState>().storage;
-        let current = Client::request(storage, json!({"action":"snapshot"})).map_err(|_| "Couldn’t reach the connection service.")?;
+        let pool = &app.state::<ServiceState>().pool;
+        let current = pool.request(json!({"action":"snapshot"})).map_err(|_| "Couldn’t reach the connection service.")?;
         let port = current["snapshot"]["localDevice"]["port"].as_u64()
             .filter(|port| (1..=65535).contains(port)).ok_or("The connection service is not ready.")?;
         let endpoints: Vec<_> = addresses::read()?.into_iter().take(4).map(|host| format!("{host}:{port}")).collect();
         if endpoints.is_empty() { return Err("Connect this computer to a network, then try again.".into()); }
-        let response = Client::request(storage, json!({"action":"create_invitation","endpoints":endpoints})).map_err(|_| "Couldn’t create a pairing code.")?;
+        let response = pool.request(json!({"action":"create_invitation","endpoints":endpoints})).map_err(|_| "Couldn’t create a pairing code.")?;
         if response["ok"] != true { return Err(response["error"].as_str().unwrap_or("Couldn’t create a pairing code.").to_owned()); }
         let code = &response["invitation"];
         // The raw URL/token stays native; the webview receives only drawing
@@ -222,11 +315,11 @@ async fn create_pairing_code(app: tauri::AppHandle) -> Result<Value, String> {
 #[tauri::command]
 async fn revoke_pairing_code(app: tauri::AppHandle, invitation_id: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let response = Client::request(
-            &app.state::<ServiceState>().storage,
-            json!({"action":"revoke_invitation","invitationId":invitation_id}),
-        )
-        .map_err(|_| "Couldn’t close this pairing code.".to_owned())?;
+        let response = app
+            .state::<ServiceState>()
+            .pool
+            .request(json!({"action":"revoke_invitation","invitationId":invitation_id}))
+            .map_err(|_| "Couldn’t close this pairing code.".to_owned())?;
         if response["ok"] != true {
             return Err("Couldn’t close this pairing code.".into());
         }
@@ -240,13 +333,13 @@ async fn revoke_pairing_code(app: tauri::AppHandle, invitation_id: String) -> Re
 async fn service_snapshot(app: tauri::AppHandle) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<ServiceState>();
-        if let Ok(response) = Client::request(&state.storage, json!({ "action": "snapshot" })) {
+        if let Ok(response) = state.pool.request(json!({ "action": "snapshot" })) {
             return Ok(response);
         }
         launch_service(&state)?;
         for _ in 0..40 {
             std::thread::sleep(Duration::from_millis(125));
-            if let Ok(response) = Client::request(&state.storage, json!({ "action": "snapshot" })) {
+            if let Ok(response) = state.pool.request(json!({ "action": "snapshot" })) {
                 return Ok(response);
             }
         }
@@ -256,16 +349,54 @@ async fn service_snapshot(app: tauri::AppHandle) -> Result<Value, String> {
     .map_err(|_| "Couldn’t reach the connection service.".to_owned())?
 }
 
+/// Stream engine state to the webview: a snapshot, then event batches. If the
+/// service is missing it is started; if it stops, the stream resumes with a
+/// fresh snapshot. Ends when the webview's channel goes away.
+#[tauri::command]
+fn subscribe_service(app: tauri::AppHandle, channel: Channel<Value>) {
+    std::thread::spawn(move || {
+        let storage = app.state::<ServiceState>().storage.clone();
+        let mut open = true;
+        let mut delay = Duration::from_millis(250);
+        while open {
+            let mut delivered = false;
+            let result = Client::subscribe(&storage, |frame| {
+                delivered = true;
+                open = channel.send(frame).is_ok();
+                open
+            });
+            if !open {
+                break;
+            }
+            if delivered {
+                delay = Duration::from_millis(250);
+            }
+            let error = match result {
+                Ok(()) => "The connection service stopped.".to_owned(),
+                Err(_) => {
+                    let _ = launch_service(&app.state::<ServiceState>());
+                    "The connection service hasn’t responded yet.".to_owned()
+                }
+            };
+            open = channel
+                .send(json!({"type":"unavailable","error":error}))
+                .is_ok();
+            std::thread::sleep(delay);
+            delay = (delay * 2).min(Duration::from_secs(5));
+        }
+    });
+}
+
 #[tauri::command]
 async fn service_action(
     state: State<'_, ServiceState>,
     request: ServiceAction,
 ) -> Result<Value, String> {
-    let storage = state.storage.clone();
+    let pool = state.pool.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let value =
             serde_json::to_value(request).map_err(|_| "Couldn’t read that request.".to_owned())?;
-        Client::request(&storage, value).map_err(|_| {
+        pool.request(value).map_err(|_| {
             "Couldn’t reach the connection service. Check your connection and try again.".to_owned()
         })
     })
@@ -273,79 +404,327 @@ async fn service_action(
     .map_err(|_| "Couldn’t finish that request.".to_owned())?
 }
 
+/// Queued files may wait offline, but their recipient must still be paired.
+fn paired_peer_name(state: &ServiceState, peer_id: &str) -> Result<String, String> {
+    let snapshot = state
+        .pool
+        .request(json!({ "action": "snapshot" }))
+        .map_err(|_| "The connection service is unavailable.".to_owned())?;
+    snapshot
+        .pointer("/snapshot/peers")
+        .and_then(Value::as_array)
+        .and_then(|peers| {
+            peers
+                .iter()
+                .find(|peer| peer["id"] == peer_id && peer["paired"] == true)
+        })
+        .map(|peer| peer["name"].as_str().unwrap_or("Device").to_owned())
+        .ok_or_else(|| "Choose a paired device to send a file.".into())
+}
+
+/// Native picker, then the queue. Used by the window and the tray.
+pub(crate) fn pick_and_send(
+    app: &tauri::AppHandle,
+    peer_id: &str,
+) -> Result<batch::Envelope, String> {
+    let state = app.state::<ServiceState>();
+    let name = paired_peer_name(&state, peer_id)?;
+    let queue = app.state::<BatchState>().0.clone();
+    let picker = queue.reserve(peer_id.to_owned(), name.clone())?;
+    // Keep this preference in the native process only. Missing folders or
+    // unavailable platform paths must not prevent a user from choosing files.
+    let directory = state
+        .last_picker_directory
+        .lock()
+        .ok()
+        .and_then(|directory| directory.clone())
+        .filter(|directory| directory.is_dir())
+        .or_else(|| app.path().download_dir().ok().filter(|path| path.is_dir()))
+        .or_else(|| app.path().home_dir().ok().filter(|path| path.is_dir()));
+    let mut dialog = app
+        .dialog()
+        .file()
+        .set_title(format!("Send files to {name} · up to 32 files"));
+    if let Some(directory) = directory {
+        dialog = dialog.set_directory(directory);
+    }
+    let Some(files) = dialog.blocking_pick_files() else {
+        drop(picker);
+        return Ok(queue.snapshot());
+    };
+    let paths = files
+        .into_iter()
+        .map(|file| {
+            file.into_path()
+                .map_err(|_| "Choose files stored on this computer.".to_owned())
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let selected_directory = paths
+        .first()
+        .and_then(|path| path.parent())
+        .map(std::path::Path::to_path_buf);
+    let response = start_batch(&queue, &picker, paths)?;
+    if let Ok(mut directory) = state.last_picker_directory.lock() {
+        *directory = selected_directory;
+    }
+    Ok(response)
+}
+
+fn start_batch(
+    queue: &Arc<batch::Queue>,
+    picker: &batch::Picker,
+    paths: Vec<PathBuf>,
+) -> Result<batch::Envelope, String> {
+    let response = queue.start(picker, paths)?;
+    let id = response
+        .batch
+        .as_ref()
+        .ok_or("Couldn’t start this batch.")?
+        .id
+        .clone();
+    let queue = queue.clone();
+    std::thread::spawn(move || queue.run(id));
+    Ok(response)
+}
+
 #[tauri::command]
 async fn select_files(app: tauri::AppHandle, peer_id: String) -> Result<batch::Envelope, String> {
+    tauri::async_runtime::spawn_blocking(move || pick_and_send(&app, &peer_id))
+        .await
+        .map_err(|_| "Couldn’t open the file chooser.".to_owned())?
+}
+
+/// Files the OS dropped on the window. The paths never left this process;
+/// the webview names the drop by its one-time ID and chooses the device.
+#[tauri::command]
+async fn send_dropped(
+    app: tauri::AppHandle,
+    drop_id: String,
+    peer_id: String,
+) -> Result<batch::Envelope, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<ServiceState>();
-        let snapshot = Client::request(&state.storage, json!({ "action": "snapshot" }))
-            .map_err(|_| "The connection service is unavailable.".to_owned())?;
-        let allowed = snapshot
-            .pointer("/snapshot/peers")
-            .and_then(Value::as_array)
-            .is_some_and(|peers| {
-                peers.iter().any(|peer| {
-                    peer["id"] == peer_id && peer["paired"] == true && peer["online"] == true
-                })
-            });
-        if !allowed {
-            return Err("Choose an online, paired device to send a file.".into());
+        let paths = app
+            .state::<host::HostState>()
+            .take_drop(&drop_id)
+            .ok_or("Drop those files again.")?;
+        if paths.iter().any(|path| !path.is_file()) {
+            return Err("Folders can’t be sent yet. Drop the files inside instead.".into());
         }
-        let name = snapshot
-            .pointer("/snapshot/peers")
-            .and_then(Value::as_array)
-            .and_then(|peers| peers.iter().find(|peer| peer["id"] == peer_id))
-            .and_then(|peer| peer["name"].as_str())
-            .unwrap_or("Device")
-            .to_owned();
+        let name = paired_peer_name(&app.state::<ServiceState>(), &peer_id)?;
         let queue = app.state::<BatchState>().0.clone();
-        let picker = queue.reserve(peer_id, name.clone())?;
-        // Keep this preference in the native process only. Missing folders or
-        // unavailable platform paths must not prevent a user from choosing files.
-        let directory = state
-            .last_picker_directory
-            .lock()
-            .ok()
-            .and_then(|directory| directory.clone())
-            .filter(|directory| directory.is_dir())
-            .or_else(|| app.path().download_dir().ok().filter(|path| path.is_dir()))
-            .or_else(|| app.path().home_dir().ok().filter(|path| path.is_dir()));
-        let mut dialog = app
-            .dialog()
-            .file()
-            .set_title(format!("Send files to {name} · up to 32 files"));
-        if let Some(directory) = directory {
-            dialog = dialog.set_directory(directory);
-        }
-        let Some(files) = dialog.blocking_pick_files() else {
-            drop(picker);
-            return Ok(queue.snapshot());
-        };
-        let paths = files
-            .into_iter()
-            .map(|file| {
-                file.into_path()
-                    .map_err(|_| "Choose files stored on this computer.".to_owned())
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let selected_directory = paths
-            .first()
-            .and_then(|path| path.parent())
-            .map(std::path::Path::to_path_buf);
-        let response = queue.start(&picker, paths)?;
-        let id = response
-            .batch
-            .as_ref()
-            .ok_or("Couldn’t start this batch.")?
-            .id
-            .clone();
-        if let Ok(mut directory) = state.last_picker_directory.lock() {
-            *directory = selected_directory;
-        }
-        std::thread::spawn(move || queue.run(id));
-        Ok(response)
+        let picker = queue.reserve(peer_id, name)?;
+        start_batch(&queue, &picker, paths)
     })
     .await
-    .map_err(|_| "Couldn’t open the file chooser.".to_owned())?
+    .map_err(|_| "Couldn’t send those files.".to_owned())?
+}
+
+/// One click from the tray: read this PC's clipboard and send it.
+pub(crate) fn send_clipboard_now(app: &tauri::AppHandle, peer_id: &str) -> Result<(), String> {
+    let text = read_clipboard_text(app)?;
+    if text.trim().is_empty() {
+        return Err("Your clipboard is empty.".into());
+    }
+    let response = app
+        .state::<ServiceState>()
+        .pool
+        .request(json!({"action":"send_text","peerId":peer_id,"text":text,"kind":"clipboard"}))
+        .map_err(|_| "Couldn’t reach the connection service.".to_owned())?;
+    (response["ok"] == true)
+        .then_some(())
+        .ok_or_else(|| "Couldn’t send the clipboard.".into())
+}
+
+/// A received file, resolved inside the receive folder only.
+fn received_path(state: &ServiceState, transfer_id: &str) -> Result<PathBuf, String> {
+    let snapshot = state
+        .pool
+        .request(json!({"action":"snapshot"}))
+        .map_err(|_| "The connection service is unavailable.")?;
+    let name = snapshot["snapshot"]["transfers"]
+        .as_array()
+        .and_then(|items| {
+            items.iter().find(|v| {
+                v["id"] == transfer_id && v["direction"] == "receive" && v["status"] == "complete"
+            })
+        })
+        .and_then(|item| item["fileName"].as_str())
+        .ok_or("That file isn’t available any more.")?;
+    oneconnect_core::validate_file_name(name).map_err(|_| "That file isn’t available any more.")?;
+    let root = state
+        .receive
+        .canonicalize()
+        .map_err(|_| "The received files folder is missing.")?;
+    let path = root
+        .join(name)
+        .canonicalize()
+        .map_err(|_| "That file was moved or deleted.")?;
+    if !path.starts_with(&root) {
+        return Err("That file isn’t available any more.".into());
+    }
+    Ok(path)
+}
+
+#[tauri::command]
+async fn open_received(
+    app: tauri::AppHandle,
+    transfer_id: String,
+    reveal: bool,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = received_path(&app.state::<ServiceState>(), &transfer_id)?;
+        if reveal || host::runs_code(&path) {
+            return app
+                .opener()
+                .reveal_item_in_dir(&path)
+                .map_err(|_| "Couldn’t show that file.".to_owned());
+        }
+        app.opener()
+            .open_path(path.to_string_lossy(), None::<&str>)
+            .map_err(|_| "No app on this PC opens that kind of file.".to_owned())
+    })
+    .await
+    .map_err(|_| "Couldn’t open that file.".to_owned())?
+}
+
+#[tauri::command]
+async fn open_receive_folder(app: tauri::AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let folder = app.state::<ServiceState>().receive.clone();
+        std::fs::create_dir_all(&folder).map_err(|_| "Couldn’t open the received files folder.")?;
+        app.opener()
+            .open_path(folder.to_string_lossy(), None::<&str>)
+            .map_err(|_| "Couldn’t open the received files folder.".to_owned())
+    })
+    .await
+    .map_err(|_| "Couldn’t open the received files folder.".to_owned())?
+}
+
+/// Opens a link that arrived as a message, looked up by ID: the webview
+/// cannot ask the host to open arbitrary URLs.
+#[tauri::command]
+async fn open_link(app: tauri::AppHandle, message_id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || open_message_link(&app, &message_id))
+        .await
+        .map_err(|_| "Couldn’t open that link.".to_owned())?
+}
+
+pub(crate) fn open_message_link(app: &tauri::AppHandle, message_id: &str) -> Result<(), String> {
+    let snapshot = app
+        .state::<ServiceState>()
+        .pool
+        .request(json!({"action":"snapshot"}))
+        .map_err(|_| "The connection service is unavailable.")?;
+    let text = snapshot["snapshot"]["messages"]
+        .as_array()
+        .and_then(|items| items.iter().find(|v| v["id"] == message_id))
+        .and_then(|item| item["text"].as_str())
+        .ok_or("That link isn’t available any more.")?
+        .to_owned();
+    let link = host::openable_link(&text).ok_or("Only web links can be opened.")?;
+    app.opener()
+        .open_url(link, None::<&str>)
+        .map_err(|_| "Couldn’t open that link.".to_owned())
+}
+
+/// Stop from a notification: this PC stops ringing for that device.
+pub(crate) fn stop_ringing_now(app: &tauri::AppHandle, peer_id: &str) {
+    let _ = app
+        .state::<ServiceState>()
+        .pool
+        .request(json!({"action":"stop_action","peerId":peer_id,"kind":"ring"}));
+}
+
+/// Accept or Decline from a notification. A stale offer is simply gone.
+pub(crate) fn answer_file_offer_now(app: &tauri::AppHandle, offer_id: &str, accept: bool) {
+    let _ = app
+        .state::<ServiceState>()
+        .pool
+        .request(json!({"action":"answer_file_offer","offerId":offer_id,"accept":accept}));
+}
+
+#[tauri::command]
+async fn network_report() -> Result<host::NetworkReport, String> {
+    tauri::async_runtime::spawn_blocking(host::network_report)
+        .await
+        .map_err(|_| "Couldn’t check this PC’s network.".to_owned())
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HostSettings {
+    autostart: bool,
+    notifications: bool,
+    global_shortcut: bool,
+    /// Read only: without a tray icon, Settings offers Quit.
+    tray: bool,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
+struct HostSettingsChange {
+    autostart: Option<bool>,
+    notifications: Option<bool>,
+    global_shortcut: Option<bool>,
+}
+fn host_settings_now(app: &tauri::AppHandle) -> HostSettings {
+    let preferences = app
+        .state::<host::HostState>()
+        .preferences
+        .lock()
+        .map(|p| p.clone())
+        .unwrap_or_default();
+    HostSettings {
+        autostart: app.autolaunch().is_enabled().unwrap_or(false),
+        notifications: preferences.notifications,
+        global_shortcut: preferences.global_shortcut,
+        tray: app
+            .state::<host::HostState>()
+            .tray_visible
+            .load(std::sync::atomic::Ordering::SeqCst),
+    }
+}
+
+#[tauri::command]
+fn quit_app(app: tauri::AppHandle) {
+    host::quit(&app);
+}
+
+#[tauri::command]
+fn host_settings(app: tauri::AppHandle) -> HostSettings {
+    host_settings_now(&app)
+}
+
+#[tauri::command]
+fn set_host_settings(
+    app: tauri::AppHandle,
+    change: HostSettingsChange,
+) -> Result<HostSettings, String> {
+    if let Some(autostart) = change.autostart {
+        let manager = app.autolaunch();
+        let result = if autostart {
+            manager.enable()
+        } else {
+            manager.disable()
+        };
+        result.map_err(|_| "Couldn’t change start at sign-in.".to_owned())?;
+    }
+    if let Some(enabled) = change.global_shortcut {
+        host::apply_global_shortcut(&app, enabled)?;
+    }
+    if change.notifications.is_some() || change.global_shortcut.is_some() {
+        let state = app.state::<host::HostState>();
+        if let Ok(mut preferences) = state.preferences.lock() {
+            if let Some(notifications) = change.notifications {
+                preferences.notifications = notifications;
+            }
+            if let Some(enabled) = change.global_shortcut {
+                preferences.global_shortcut = enabled;
+            }
+        }
+        state.save();
+    }
+    Ok(host_settings_now(&app))
 }
 
 #[tauri::command]
@@ -362,11 +741,11 @@ async fn publish_library_files(app: tauri::AppHandle, photos: bool) -> Result<Va
             );
         }
         let Some(files) = dialog.blocking_pick_files() else {
-            return Client::request(
-                &app.state::<ServiceState>().storage,
-                json!({"action":"snapshot"}),
-            )
-            .map_err(|e| e.to_string());
+            return app
+                .state::<ServiceState>()
+                .pool
+                .request(json!({"action":"snapshot"}))
+                .map_err(|e| e.to_string());
         };
         if files.len() > 32 {
             return Err("Choose up to 32 files at a time".into());
@@ -375,23 +754,103 @@ async fn publish_library_files(app: tauri::AppHandle, photos: bool) -> Result<Va
             let path = file
                 .into_path()
                 .map_err(|_| "Choose a file on this computer")?;
-            let response = Client::request(
-                &app.state::<ServiceState>().storage,
-                json!({"action":"publish_file","path":path}),
-            )
-            .map_err(|e| e.to_string())?;
+            let response = app
+                .state::<ServiceState>()
+                .pool
+                .request(json!({"action":"publish_file","path":path}))
+                .map_err(|e| e.to_string())?;
             if response["ok"] != true {
                 return Ok(response);
             }
         }
-        Client::request(
-            &app.state::<ServiceState>().storage,
-            json!({"action":"snapshot"}),
-        )
-        .map_err(|e| e.to_string())
+        app.state::<ServiceState>()
+            .pool
+            .request(json!({"action":"snapshot"}))
+            .map_err(|e| e.to_string())
     })
     .await
     .map_err(|_| "Could not add shared files".to_owned())?
+}
+
+/// Quick actions of the person's own and shared folders (the daemon's pc-settings.json).
+#[derive(Deserialize, serde::Serialize)]
+struct PcSettings {
+    commands: Vec<PcCommand>,
+    folders: Vec<String>,
+}
+#[derive(Deserialize, serde::Serialize)]
+struct PcCommand {
+    name: String,
+    command: String,
+}
+fn read_pc_settings(app: &tauri::AppHandle) -> Result<Value, String> {
+    let response = app
+        .state::<ServiceState>()
+        .pool
+        .request(json!({"action":"pc_settings"}))
+        .map_err(|e| e.to_string())?;
+    let text = response["result"].as_str().ok_or_else(|| {
+        response["error"]
+            .as_str()
+            .unwrap_or("Service unavailable")
+            .to_owned()
+    })?;
+    serde_json::from_str(text).map_err(|_| "Service unavailable".to_owned())
+}
+fn write_pc_settings(app: &tauri::AppHandle, settings: Value) -> Result<Value, String> {
+    let response = app
+        .state::<ServiceState>()
+        .pool
+        .request(json!({"action":"set_pc_settings","settings":settings}))
+        .map_err(|e| e.to_string())?;
+    if response["ok"] != true {
+        return Err(response["error"]
+            .as_str()
+            .unwrap_or("Couldn't save")
+            .to_owned());
+    }
+    read_pc_settings(app)
+}
+#[tauri::command]
+async fn pc_settings(app: tauri::AppHandle) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || read_pc_settings(&app))
+        .await
+        .map_err(|_| "Service unavailable".to_owned())?
+}
+#[tauri::command]
+async fn set_pc_settings(app: tauri::AppHandle, settings: PcSettings) -> Result<Value, String> {
+    let settings = serde_json::to_value(settings).map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || write_pc_settings(&app, settings))
+        .await
+        .map_err(|_| "Couldn't save".to_owned())?
+}
+/// Choose a folder to share and add it.
+#[tauri::command]
+async fn add_shared_folder(app: tauri::AppHandle) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut settings = read_pc_settings(&app)?;
+        let Some(folder) = app
+            .dialog()
+            .file()
+            .set_title("Share a folder")
+            .blocking_pick_folder()
+        else {
+            return Ok(settings);
+        };
+        let path = folder
+            .into_path()
+            .map_err(|_| "Choose a folder on this computer")?;
+        let folders = settings["folders"]
+            .as_array_mut()
+            .ok_or("Service unavailable")?;
+        let path = Value::String(path.display().to_string());
+        if !folders.contains(&path) {
+            folders.push(path);
+        }
+        write_pc_settings(&app, settings)
+    })
+    .await
+    .map_err(|_| "Couldn't share that folder".to_owned())?
 }
 
 #[tauri::command]
@@ -403,7 +862,9 @@ async fn library_preview(
     use base64::Engine as _;
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<ServiceState>();
-        let snapshot = Client::request(&state.storage, json!({"action":"snapshot"}))
+        let snapshot = state
+            .pool
+            .request(json!({"action":"snapshot"}))
             .map_err(|_| "Service unavailable")?;
         let (root, path) = if let Some(id) = item_id {
             let id = uuid::Uuid::parse_str(&id)
@@ -487,34 +948,36 @@ async fn cancel_batch(app: tauri::AppHandle, batch_id: String) -> Result<batch::
         .map_err(|_| "Couldn’t cancel this batch.".to_owned())?
 }
 
+fn read_clipboard_text(app: &tauri::AppHandle) -> Result<String, String> {
+    let state = app.state::<ClipboardState>();
+    let mut guard = state
+        .0
+        .lock()
+        .map_err(|_| "Please restart OneConnect.".to_owned())?;
+    if guard.is_none() {
+        *guard = Some(
+            arboard::Clipboard::new()
+                .map_err(|_| "This desktop session doesn’t allow clipboard access.".to_owned())?,
+        );
+    }
+    let clipboard = guard
+        .as_mut()
+        .ok_or_else(|| "Couldn’t open the clipboard.".to_owned())?;
+    match clipboard.get_text() {
+        Ok(text) if text.len() <= 32_768 => Ok(text),
+        Ok(_) => {
+            Err("That clipboard is too large to share. Choose a smaller piece of text.".into())
+        }
+        Err(arboard::Error::ContentNotAvailable) => Ok(String::new()),
+        Err(_) => Err("Couldn’t read the clipboard. Copy some text, then try again.".into()),
+    }
+}
+
 #[tauri::command]
 async fn read_clipboard(app: tauri::AppHandle) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<ClipboardState>();
-        let mut guard = state
-            .0
-            .lock()
-            .map_err(|_| "Please restart OneConnect.".to_owned())?;
-        if guard.is_none() {
-            *guard =
-                Some(arboard::Clipboard::new().map_err(|_| {
-                    "This desktop session doesn’t allow clipboard access.".to_owned()
-                })?);
-        }
-        let clipboard = guard
-            .as_mut()
-            .ok_or_else(|| "Couldn’t open the clipboard.".to_owned())?;
-        match clipboard.get_text() {
-            Ok(text) if text.len() <= 32_768 => Ok(text),
-            Ok(_) => {
-                Err("That clipboard is too large to share. Choose a smaller piece of text.".into())
-            }
-            Err(arboard::Error::ContentNotAvailable) => Ok(String::new()),
-            Err(_) => Err("Couldn’t read the clipboard. Copy some text, then try again.".into()),
-        }
-    })
-    .await
-    .map_err(|_| "Couldn’t read the clipboard.".to_owned())?
+    tauri::async_runtime::spawn_blocking(move || read_clipboard_text(&app))
+        .await
+        .map_err(|_| "Couldn’t read the clipboard.".to_owned())?
 }
 
 #[tauri::command]
@@ -546,16 +1009,57 @@ async fn write_clipboard(app: tauri::AppHandle, text: String) -> Result<(), Stri
 }
 
 fn main() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
+        // First, so a second launch only forwards its arguments here.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            host::handle_args(app, &args);
+        }))
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
-        .on_window_event(|_window, _event| {
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec![host::BACKGROUND_ARG]),
+        ))
+        .on_window_event(|window, event| match event {
             #[cfg(windows)]
-            if let tauri::WindowEvent::Focused(active) = _event {
-                memory::set_active(_window, *active);
+            tauri::WindowEvent::Focused(active) => memory::set_active(window, *active),
+            tauri::WindowEvent::Destroyed if window.label() == host::MAIN => {
+                host::window_closed(window.app_handle());
             }
+            tauri::WindowEvent::DragDrop(drop) => {
+                let scale = window.scale_factor().unwrap_or(1.0);
+                let at = |position: &tauri::PhysicalPosition<f64>| {
+                    let logical = position.to_logical::<f64>(scale);
+                    Some((logical.x, logical.y))
+                };
+                let payload = match drop {
+                    tauri::DragDropEvent::Enter { position, .. }
+                    | tauri::DragDropEvent::Over { position } => {
+                        host::drop_payload("over", at(position), json!({}))
+                    }
+                    tauri::DragDropEvent::Drop { paths, position } => {
+                        let id = window
+                            .state::<host::HostState>()
+                            .remember_drop(paths.clone());
+                        host::drop_payload(
+                            "drop",
+                            at(position),
+                            json!({ "id": id, "count": paths.len() }),
+                        )
+                    }
+                    _ => host::drop_payload("leave", None, json!({})),
+                };
+                let _ = window.emit_to(window.label(), "oneconnect://drop", payload);
+            }
+            _ => {}
         })
         .setup(|app| {
             let storage = app.path().app_config_dir()?;
+            std::fs::create_dir_all(&storage)?;
             let receive = app
                 .path()
                 .download_dir()
@@ -576,13 +1080,15 @@ fn main() {
             } else {
                 resource_binary
             };
+            let pool = Arc::new(Pool::new(&storage)?);
             app.manage(BatchState(batch::Queue::new(std::sync::Arc::new(
-                BatchBackend {
-                    storage: storage.clone(),
-                },
+                BatchBackend { pool: pool.clone() },
             ))));
+            let (host_state, first_run) = host::HostState::load(&storage);
+            app.manage(host_state);
             app.manage(ServiceState {
-                storage,
+                storage: storage.clone(),
+                pool,
                 receive,
                 binary,
                 last_launch: Mutex::new(None),
@@ -591,6 +1097,44 @@ fn main() {
             // Keep ownership alive for Linux clipboard sessions without a manager.
             // Creation and text access stay lazy, behind explicit user actions.
             app.manage(ClipboardState(Mutex::new(None)));
+            // Start at sign-in is on by default after the first run (plan §6.0).
+            if first_run && !cfg!(debug_assertions) {
+                let _ = app.autolaunch().enable();
+            }
+            let handle = app.handle().clone();
+            let shortcut = handle
+                .state::<host::HostState>()
+                .preferences
+                .lock()
+                .map(|p| p.global_shortcut)
+                .unwrap_or(false);
+            if shortcut {
+                let _ = host::apply_global_shortcut(&handle, true);
+            }
+            let tray = match host::create_tray(&handle) {
+                Ok(()) => host::tray_host_available(),
+                Err(error) => {
+                    eprintln!("OneConnect tray unavailable: {error}");
+                    false
+                }
+            };
+            // Without a tray (GNOME without AppIndicator), the launcher is the
+            // way back in, a notification says it is still running, and
+            // Settings offers Quit.
+            handle
+                .state::<host::HostState>()
+                .tray_visible
+                .store(tray, std::sync::atomic::Ordering::SeqCst);
+            host::watch(handle.clone(), storage, |app| {
+                let _ = launch_service(&app.state::<ServiceState>());
+            });
+            let args: Vec<String> = std::env::args().collect();
+            if args.iter().any(|arg| arg == host::BACKGROUND_ARG) {
+                // Tray only: launch the service so devices can reach this PC.
+                let _ = launch_service(&handle.state::<ServiceState>());
+            } else {
+                host::handle_args(&handle, &args);
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -598,17 +1142,38 @@ fn main() {
             create_pairing_code,
             revoke_pairing_code,
             service_snapshot,
+            subscribe_service,
             service_action,
             select_files,
+            send_dropped,
             batch_snapshot,
             publish_library_files,
             library_preview,
+            pc_settings,
+            set_pc_settings,
+            add_shared_folder,
             cancel_batch,
             read_clipboard,
-            write_clipboard
+            write_clipboard,
+            open_received,
+            open_receive_folder,
+            open_link,
+            network_report,
+            host_settings,
+            set_host_settings,
+            quit_app
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .expect("OneConnect could not start");
+    app.run(|app, event| {
+        // Closing the window destroys its webview; OneConnect keeps running
+        // in the tray until Quit.
+        if let tauri::RunEvent::ExitRequested { api, code, .. } = event {
+            if code.is_none() && !app.state::<host::HostState>().quitting() {
+                api.prevent_exit();
+            }
+        }
+    });
 }
 
 #[cfg(test)]
@@ -628,6 +1193,27 @@ mod tests {
             json!({"action":"send_text","peerId":"peer","text":"hello","kind":"text"})
         )
         .is_ok());
+        for request in [
+            json!({"action":"revision"}),
+            json!({"action":"request_grant","peerId":"peer","feature":"library"}),
+            json!({"action":"dismiss_grant_request","requestId":"request"}),
+            json!({"action":"mark_opened","messageId":"message"}),
+            json!({"action":"test_connection","peerId":"peer"}),
+            json!({"action":"set_history_retention","days":7}),
+            json!({"action":"clear_history"}),
+            json!({"action":"answer_file_offer","offerId":"offer","accept":true}),
+            json!({"action":"set_permission","peerId":"peer","permission":"files","value":"ask"}),
+        ] {
+            let parsed = serde_json::from_value::<ServiceAction>(request.clone()).unwrap();
+            assert_eq!(serde_json::to_value(parsed).unwrap(), request);
+        }
+        assert!(serde_json::from_value::<ServiceAction>(
+            json!({"action":"request_grant","peerId":"peer","feature":"shell"})
+        )
+        .is_err());
+        assert!(
+            serde_json::from_value::<ServiceAction>(json!({"action":"network_changed"})).is_err()
+        );
     }
 
     #[test]
@@ -641,7 +1227,46 @@ mod tests {
             json!({"action":"set_battery","level":99,"charging":true})
         )
         .is_err());
-        assert!(serde_json::from_value::<ServiceAction>(json!({"action":"set_permission","peerId":"peer","permission":"commands","value":"allow"})).is_err());
+        assert!(serde_json::from_value::<ServiceAction>(
+            json!({"action":"set_permission","peerId":"peer","permission":"shell","value":"allow"})
+        )
+        .is_err());
+        for feature in [
+            "status",
+            "notifications",
+            "input",
+            "commands",
+            "photos",
+            "calls",
+            "screenshots",
+        ] {
+            assert!(serde_json::from_value::<ServiceAction>(json!({"action":"set_permission","peerId":"peer","permission":feature,"value":"allow"})).is_ok());
+            assert!(serde_json::from_value::<ServiceAction>(
+                json!({"action":"request_grant","peerId":"peer","feature":feature})
+            )
+            .is_ok());
+        }
+        assert!(serde_json::from_value::<ServiceAction>(json!({"action":"channel_send","peerId":"peer","channel":"volume","key":"set","body":{"level":40}})).is_ok());
+        // The PC never sends input or call events from its interface.
+        assert!(serde_json::from_value::<ServiceAction>(json!({"action":"channel_send","peerId":"peer","channel":"input","key":"move","body":{}})).is_err());
+        for kind in ["ring", "lock", "awake"] {
+            assert!(serde_json::from_value::<ServiceAction>(
+                json!({"action":"set_permission","peerId":"peer","permission":kind,"value":"allow"})
+            )
+            .is_ok());
+            assert!(serde_json::from_value::<ServiceAction>(
+                json!({"action":"request_action","peerId":"peer","kind":kind,"active":true})
+            )
+            .is_ok());
+            assert!(serde_json::from_value::<ServiceAction>(
+                json!({"action":"stop_action","peerId":"peer","kind":kind})
+            )
+            .is_ok());
+        }
+        assert!(serde_json::from_value::<ServiceAction>(
+            json!({"action":"request_action","peerId":"peer","kind":"shutdown","active":true})
+        )
+        .is_err());
         assert!(serde_json::from_value::<ServiceAction>(
             json!({"action":"set_permission","peerId":"peer","permission":"text","value":"always"})
         )

@@ -7,4 +7,9 @@
         <item name="android:windowBackground">#101416</item>
         <item name="android:colorAccent">#5FE0CD</item>
     </style>
+    <!-- Reads the clipboard once focused, then closes; nothing is drawn. -->
+    <style name="Theme.OneConnect.Invisible" parent="android:style/Theme.Translucent.NoTitleBar">
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowNoDisplay">false</item>
+    </style>
 </resources>

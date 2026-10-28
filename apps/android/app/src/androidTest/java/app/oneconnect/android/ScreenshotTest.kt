@@ -17,10 +17,9 @@ class ScreenshotTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val preferences = context.getSharedPreferences("oneconnect", Context.MODE_PRIVATE)
-        val hadPreference = preferences.contains("dark_theme")
-        val original = preferences.getBoolean("dark_theme", true)
+        val original = preferences.getString("theme", null)
         val directory = File(context.filesDir, "test-screens").apply { mkdirs() }
-        preferences.edit().putBoolean("dark_theme", true).commit()
+        preferences.edit().putString("theme", "dark").commit()
         try {
             ActivityScenario.launch(MainActivity::class.java).use { activity ->
                 val deadline = android.os.SystemClock.elapsedRealtime() + 30_000
@@ -29,14 +28,14 @@ class ScreenshotTest {
                 instrumentation.waitForIdleSync()
                 Thread.sleep(500)
                 capture(File(directory, "android-main-dark.png"))
-                preferences.edit().putBoolean("dark_theme", false).commit()
+                preferences.edit().putString("theme", "light").commit()
                 activity.recreate()
                 instrumentation.waitForIdleSync()
                 Thread.sleep(500)
                 capture(File(directory, "android-main-light.png"))
             }
         } finally {
-            if (hadPreference) preferences.edit().putBoolean("dark_theme", original).commit() else preferences.edit().remove("dark_theme").commit()
+            preferences.edit().putString("theme", original).commit()
         }
     }
 

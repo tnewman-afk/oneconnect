@@ -48,13 +48,17 @@ impl Identity {
             // Fail closed on a partial identity; never silently change a device key.
             (
                 std::fs::read(&cert_path).context("Read device certificate")?,
-                unprotect(&std::fs::read(&key_path).context("Read device key")?)?,
+                unprotect_key(
+                    dir,
+                    &key_path,
+                    &std::fs::read(&key_path).context("Read device key")?,
+                )?,
             )
         } else {
             let material = create_identity()?;
             let der = material.certificate_der;
             let secret = material.private_key_pkcs8;
-            private_write(&key_path, &protect(&secret)?)?;
+            private_write(&key_path, &protect_key(dir, &secret)?)?;
             private_write(&cert_path, &der)?;
             (der, secret)
         };
@@ -75,7 +79,7 @@ impl Identity {
                 vec![self.cert.clone()],
                 PrivatePkcs8KeyDer::from(self.key.clone()).into(),
             )?;
-        cfg.alpn_protocols = vec![b"oneconnect/4".to_vec()];
+        cfg.alpn_protocols = vec![crate::protocol::ALPN.to_vec()];
         cfg.max_early_data_size = 0;
         Ok(Arc::new(cfg))
     }
@@ -89,7 +93,7 @@ impl Identity {
                 vec![self.cert.clone()],
                 PrivatePkcs8KeyDer::from(self.key.clone()).into(),
             )?;
-        cfg.alpn_protocols = vec![b"oneconnect/4".to_vec()];
+        cfg.alpn_protocols = vec![crate::protocol::ALPN.to_vec()];
         cfg.enable_early_data = false;
         Ok(Arc::new(cfg))
     }
@@ -455,13 +459,44 @@ pub(crate) fn atomic_write(path: &Path, data: &[u8]) -> Result<()> {
     }
     result
 }
-#[cfg(not(windows))]
-fn protect(v: &[u8]) -> Result<Vec<u8>> {
-    Ok(v.to_vec())
+#[cfg(windows)]
+fn protect_key(_dir: &Path, secret: &[u8]) -> Result<Vec<u8>> {
+    protect(secret)
 }
-#[cfg(not(windows))]
-fn unprotect(v: &[u8]) -> Result<Vec<u8>> {
-    Ok(v.to_vec())
+#[cfg(windows)]
+fn unprotect_key(_dir: &Path, _path: &Path, stored: &[u8]) -> Result<Vec<u8>> {
+    unprotect(stored)
+}
+/// Sealed by the Secret Service where there is one; a private file otherwise.
+#[cfg(target_os = "linux")]
+fn protect_key(dir: &Path, secret: &[u8]) -> Result<Vec<u8>> {
+    match crate::keyring::wrapping_key(dir, true) {
+        Ok(Some(wrapping)) => crate::keyring::seal(&wrapping, secret),
+        _ => Ok(secret.to_vec()),
+    }
+}
+#[cfg(target_os = "linux")]
+fn unprotect_key(dir: &Path, path: &Path, stored: &[u8]) -> Result<Vec<u8>> {
+    if crate::keyring::is_sealed(stored) {
+        let wrapping = crate::keyring::wrapping_key(dir, false)?
+            .context("OneConnect's device key is protected by your keyring, which isn't available. Sign in to your desktop and try again.")?;
+        return crate::keyring::open(&wrapping, stored);
+    }
+    // A key from before keyring protection: seal it now, keeping the same key.
+    if let Ok(Some(wrapping)) = crate::keyring::wrapping_key(dir, true) {
+        if let Ok(sealed) = crate::keyring::seal(&wrapping, stored) {
+            let _ = atomic_write(path, &sealed);
+        }
+    }
+    Ok(stored.to_vec())
+}
+#[cfg(not(any(windows, target_os = "linux")))]
+fn protect_key(_dir: &Path, secret: &[u8]) -> Result<Vec<u8>> {
+    Ok(secret.to_vec())
+}
+#[cfg(not(any(windows, target_os = "linux")))]
+fn unprotect_key(_dir: &Path, _path: &Path, stored: &[u8]) -> Result<Vec<u8>> {
+    Ok(stored.to_vec())
 }
 #[cfg(windows)]
 fn protect(v: &[u8]) -> Result<Vec<u8>> {

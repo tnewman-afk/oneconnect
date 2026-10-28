@@ -24,6 +24,7 @@ async fn paired_wire(engine: &Engine, identity: &Identity) -> Wire {
             id: identity.id.clone(),
             name: "Controlled peer".into(),
             platform: "test".into(),
+            device_type: "unknown".into(),
             port: 53317,
             paired: false,
             invitation: None,
@@ -32,7 +33,9 @@ async fn paired_wire(engine: &Engine, identity: &Identity) -> Wire {
     .await
     .unwrap();
     assert!(matches!(
-        protocol::read_frame(&mut wire).await.unwrap(),
+        protocol::read_frame_skipping_announcements(&mut wire)
+            .await
+            .unwrap(),
         Frame::Control(Control::Hello { .. })
     ));
     until(|| !engine.snapshot().pairing_requests.is_empty()).await;
@@ -43,7 +46,9 @@ async fn paired_wire(engine: &Engine, identity: &Identity) -> Wire {
         .await
         .unwrap();
     assert!(matches!(
-        protocol::read_frame(&mut wire).await.unwrap(),
+        protocol::read_frame_skipping_announcements(&mut wire)
+            .await
+            .unwrap(),
         Frame::Control(Control::PairApprove { .. })
     ));
     until(|| engine.snapshot().peers.iter().any(|p| p.paired)).await;
@@ -52,7 +57,10 @@ async fn paired_wire(engine: &Engine, identity: &Identity) -> Wire {
 
 async fn next_offer(wire: &mut Wire) -> String {
     loop {
-        match protocol::read_frame(wire).await.unwrap() {
+        match protocol::read_frame_skipping_announcements(wire)
+            .await
+            .unwrap()
+        {
             Frame::Control(Control::FileOffer { id, .. }) => return id,
             Frame::Control(Control::Cancel { .. }) => {}
             _ => panic!("Expected outgoing offer"),
@@ -62,8 +70,10 @@ async fn next_offer(wire: &mut Wire) -> String {
 async fn await_pong(wire: &mut Wire) {
     loop {
         if matches!(
-            protocol::read_frame(wire).await.unwrap(),
-            Frame::Control(Control::Pong)
+            protocol::read_frame_skipping_announcements(wire)
+                .await
+                .unwrap(),
+            Frame::Control(Control::Pong { .. })
         ) {
             return;
         }
@@ -117,6 +127,7 @@ fn revocation_cancels_active_receive_mid_frame_without_losing_framing() {
                 id: identity.id.clone(),
                 name: "Controlled sender".into(),
                 platform: "test".into(),
+                device_type: "unknown".into(),
                 port: 53317,
                 paired: false,
                 invitation: None,
@@ -125,7 +136,9 @@ fn revocation_cancels_active_receive_mid_frame_without_losing_framing() {
         .await
         .unwrap();
         assert!(matches!(
-            protocol::read_frame(&mut wire).await.unwrap(),
+            protocol::read_frame_skipping_announcements(&mut wire)
+                .await
+                .unwrap(),
             Frame::Control(Control::Hello { .. })
         ));
         until(|| !engine.snapshot().pairing_requests.is_empty()).await;
@@ -136,7 +149,9 @@ fn revocation_cancels_active_receive_mid_frame_without_losing_framing() {
             .await
             .unwrap();
         assert!(matches!(
-            protocol::read_frame(&mut wire).await.unwrap(),
+            protocol::read_frame_skipping_announcements(&mut wire)
+                .await
+                .unwrap(),
             Frame::Control(Control::PairApprove { .. })
         ));
         until(|| engine.snapshot().peers.iter().any(|p| p.paired)).await;
@@ -155,7 +170,9 @@ fn revocation_cancels_active_receive_mid_frame_without_losing_framing() {
         .await
         .unwrap();
         assert!(matches!(
-            protocol::read_frame(&mut wire).await.unwrap(),
+            protocol::read_frame_skipping_announcements(&mut wire)
+                .await
+                .unwrap(),
             Frame::Control(Control::FileAccept { .. })
         ));
         protocol::write_frame(
@@ -195,7 +212,9 @@ fn revocation_cancels_active_receive_mid_frame_without_losing_framing() {
         .await;
         assert_eq!(engine.snapshot().transfers[0].status, "cancelled");
         assert!(matches!(
-            protocol::read_frame(&mut wire).await.unwrap(),
+            protocol::read_frame_skipping_announcements(&mut wire)
+                .await
+                .unwrap(),
             Frame::Control(Control::FileResult { ok: false, .. })
         ));
         wire.write_all(&chunk[5..]).await.unwrap();
@@ -206,12 +225,14 @@ fn revocation_cancels_active_receive_mid_frame_without_losing_framing() {
         )
         .await
         .unwrap();
-        protocol::write_frame(&mut wire, Frame::Control(Control::Ping))
+        protocol::write_frame(&mut wire, Frame::Control(Control::Ping { nonce: 7 }))
             .await
             .unwrap();
         assert!(matches!(
-            protocol::read_frame(&mut wire).await.unwrap(),
-            Frame::Control(Control::Pong)
+            protocol::read_frame_skipping_announcements(&mut wire)
+                .await
+                .unwrap(),
+            Frame::Control(Control::Pong { .. })
         ));
         assert!(!root.path().join("received/Revoked.bin").exists());
         assert!(engine.snapshot().peers[0].online);
@@ -231,7 +252,9 @@ fn revocation_cancels_active_receive_mid_frame_without_losing_framing() {
         .await
         .unwrap();
         assert!(matches!(
-            protocol::read_frame(&mut wire).await.unwrap(),
+            protocol::read_frame_skipping_announcements(&mut wire)
+                .await
+                .unwrap(),
             Frame::Control(Control::FileAccept { .. })
         ));
         protocol::write_frame(
@@ -250,7 +273,9 @@ fn revocation_cancels_active_receive_mid_frame_without_losing_framing() {
         .await
         .unwrap();
         assert!(matches!(
-            protocol::read_frame(&mut wire).await.unwrap(),
+            protocol::read_frame_skipping_announcements(&mut wire)
+                .await
+                .unwrap(),
             Frame::Control(Control::FileResult { ok: true, .. })
         ));
         assert_eq!(
@@ -299,7 +324,7 @@ fn late_acceptance_and_success_after_cancellation_do_not_break_other_jobs() {
         )
         .await
         .unwrap();
-        protocol::write_frame(&mut wire, Frame::Control(Control::Ping))
+        protocol::write_frame(&mut wire, Frame::Control(Control::Ping { nonce: 7 }))
             .await
             .unwrap();
         await_pong(&mut wire).await;
@@ -323,7 +348,10 @@ fn late_acceptance_and_success_after_cancellation_do_not_break_other_jobs() {
         .await
         .unwrap();
         let data = loop {
-            match protocol::read_frame(&mut wire).await.unwrap() {
+            match protocol::read_frame_skipping_announcements(&mut wire)
+                .await
+                .unwrap()
+            {
                 Frame::Chunk { data, .. } => break data,
                 Frame::Control(Control::Cancel { .. }) => continue,
                 _ => panic!("Expected streamed bytes"),
@@ -331,7 +359,9 @@ fn late_acceptance_and_success_after_cancellation_do_not_break_other_jobs() {
         };
         assert_eq!(data, b"yes");
         assert!(matches!(
-            protocol::read_frame(&mut wire).await.unwrap(),
+            protocol::read_frame_skipping_announcements(&mut wire)
+                .await
+                .unwrap(),
             Frame::Control(Control::FileEnd { .. })
         ));
         protocol::write_frame(
@@ -427,13 +457,15 @@ fn negative_completion_remains_failed_when_backpressured_progress_resumes() {
         .await;
         loop {
             if matches!(
-                protocol::read_frame(&mut wire).await.unwrap(),
+                protocol::read_frame_skipping_announcements(&mut wire)
+                    .await
+                    .unwrap(),
                 Frame::Control(Control::Cancel { .. })
             ) {
                 break;
             }
         }
-        protocol::write_frame(&mut wire, Frame::Control(Control::Ping))
+        protocol::write_frame(&mut wire, Frame::Control(Control::Ping { nonce: 7 }))
             .await
             .unwrap();
         await_pong(&mut wire).await;

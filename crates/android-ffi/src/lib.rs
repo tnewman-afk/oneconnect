@@ -7,7 +7,7 @@ use jni::{
     sys::{jobjectArray, jstring},
     JNIEnv,
 };
-use oneconnect_core::{create_identity, BatteryStatus, Engine, EngineConfig};
+use oneconnect_core::{create_identity, BatteryStatus, Engine, EngineConfig, Snapshot};
 use serde_json::{json, Value};
 use std::{
     path::PathBuf,
@@ -32,6 +32,14 @@ fn battery_status(request: &Value) -> Result<Option<BatteryStatus>> {
     .context("Invalid battery status")
 }
 
+/// A channel body: JSON, or from the app's string commands, JSON text.
+fn body(request: &Value) -> Result<Value> {
+    match &request["body"] {
+        Value::String(text) => serde_json::from_str(text).context("Invalid channel body"),
+        value => Ok(value.clone()),
+    }
+}
+
 fn dispatch(
     engine: &mut Option<Arc<Engine>>,
     request: &Value,
@@ -42,14 +50,42 @@ fn dispatch(
         if let Some(engine) = engine.as_ref() {
             return Ok(serde_json::to_value(engine.snapshot())?);
         }
-        let port = request["port"].as_u64().unwrap_or(45454);
+        let port = request["port"]
+            .as_u64()
+            .unwrap_or(oneconnect_core::DEFAULT_PORT.into());
         let config = EngineConfig {
             storage_dir: PathBuf::from(string(request, "storageDir")?),
             receive_dir: PathBuf::from(string(request, "receiveDir")?),
             name: string(request, "name")?.to_owned(),
             platform: "android".into(),
+            device_type: request["deviceType"].as_str().unwrap_or("phone").to_owned(),
             port: u16::try_from(port).context("Invalid port")?,
+            // Instrumented tests pass an exact port; the app may fall back.
+            port_attempts: request["portAttempts"]
+                .as_u64()
+                .and_then(|v| u16::try_from(v).ok())
+                .unwrap_or(1),
             bind_address: string(request, "bindAddress")?.to_owned(),
+            // Android shares its battery; media and clipboard stay app-driven.
+            extra_features: [
+                "battery.share",
+                "ring",
+                "status.share",
+                // Channels this app understands, and what this phone shares over them.
+                "volume",
+                "calls",
+                "notifications",
+                "input",
+                "commands",
+                "folders",
+                "photos",
+                "clipboard",
+                "notifications.share",
+                "photos.share",
+                "calls.share",
+            ]
+            .map(String::from)
+            .to_vec(),
         };
         let (certificate, key) =
             identity.context("Device identity must be unlocked by Android Keystore")?;
@@ -60,8 +96,10 @@ fn dispatch(
     }
     if action == "stop" {
         if let Some(engine) = engine.take() {
-            engine.stop();
+            // "paused" when the person pauses connections, so devices say so.
+            engine.stop_with_reason(request["reason"].as_str().unwrap_or("quit"));
         }
+        *lock_delivered() = None;
         return Ok(Value::Null);
     }
     let engine = engine
@@ -71,6 +109,44 @@ fn dispatch(
         "snapshot" => Ok(serde_json::to_value(engine.snapshot())?),
         "updateBattery" => {
             engine.update_local_battery(battery_status(request)?)?;
+            Ok(Value::Null)
+        }
+        "updateMedia" => {
+            engine.update_local_media(
+                serde_json::from_value(request["status"].clone())
+                    .context("Invalid media status")?,
+            )?;
+            Ok(Value::Null)
+        }
+        "finishMediaCommand" => {
+            let command: oneconnect_core::MediaCommand =
+                serde_json::from_value(request["command"].clone())
+                    .context("Invalid media command")?;
+            engine.finish_media_command(&command, request["error"].as_str().map(str::to_owned));
+            Ok(Value::Null)
+        }
+        "channelSet" => {
+            engine.channel_set(
+                string(request, "channel")?,
+                string(request, "key")?,
+                Some(body(request)?).filter(|b| !b.is_null()),
+            )?;
+            Ok(Value::Null)
+        }
+        "channelSend" => {
+            engine.channel_send(
+                string(request, "peerId")?,
+                string(request, "channel")?,
+                string(request, "key")?,
+                body(request)?,
+            )?;
+            Ok(Value::Null)
+        }
+        "updateStatus" => {
+            engine.update_local_status(Some(
+                serde_json::from_value(request["status"].clone())
+                    .context("Invalid phone status")?,
+            ))?;
             Ok(Value::Null)
         }
         "connect" => Ok(serde_json::to_value(
@@ -108,6 +184,25 @@ fn dispatch(
             string(request, "text")?,
             request["kind"].as_str().unwrap_or("text")
         )?)),
+        "requestAction" => {
+            engine.request_action(
+                string(request, "peerId")?,
+                string(request, "kind")?,
+                // Commands from the app arrive as strings.
+                request["active"]
+                    .as_bool()
+                    .or_else(|| request["active"].as_str().map(|v| v == "true"))
+                    .unwrap_or(true),
+            )?;
+            Ok(Value::Null)
+        }
+        "openOnDevice" => Ok(Value::String(
+            engine.open_on_device(string(request, "peerId")?, string(request, "url")?)?,
+        )),
+        "stopAction" => {
+            engine.stop_action(string(request, "peerId")?, string(request, "kind")?);
+            Ok(Value::Null)
+        }
         "mediaCommand" => {
             engine.send_media_command(
                 string(request, "peerId")?,
@@ -143,6 +238,57 @@ fn dispatch(
             engine.cancel_transfer(string(request, "transferId")?)?;
             Ok(Value::Null)
         }
+        "requestGrant" => {
+            engine.request_grant(string(request, "peerId")?, string(request, "feature")?)?;
+            Ok(Value::Null)
+        }
+        "dismissGrantRequest" => {
+            engine.dismiss_grant_request(string(request, "requestId")?)?;
+            Ok(Value::Null)
+        }
+        "markOpened" => {
+            engine.mark_opened(string(request, "messageId")?)?;
+            Ok(Value::Null)
+        }
+        "setHistoryRetention" => {
+            engine.set_history_retention(string(request, "days")?.parse()?)?;
+            Ok(Value::Null)
+        }
+        // The webview-free UI still gets only drawing modules and an ID.
+        "createInvitation" => {
+            let endpoints = string(request, "endpoints")?
+                .split(',')
+                .filter(|e| !e.is_empty())
+                .map(str::to_owned)
+                .collect();
+            let code = engine.create_pairing_invitation(endpoints)?;
+            Ok(
+                json!({"id": code.id, "modules": code.modules, "expiresInSeconds": code.expires_in_seconds}),
+            )
+        }
+        "revokeInvitation" => {
+            engine.revoke_pairing_invitation(string(request, "invitationId")?);
+            Ok(Value::Null)
+        }
+        "answerFileOffer" => {
+            engine.answer_file_offer(
+                string(request, "offerId")?,
+                string(request, "accept")? == "true",
+            )?;
+            Ok(Value::Null)
+        }
+        "clearHistory" => {
+            engine.clear_history()?;
+            Ok(Value::Null)
+        }
+        "testConnection" => {
+            engine.test_connection(string(request, "peerId")?)?;
+            Ok(Value::Null)
+        }
+        "networkChanged" => {
+            engine.network_changed();
+            Ok(Value::Null)
+        }
         _ => bail!("Unknown action"),
     }
 }
@@ -166,6 +312,71 @@ fn transact_with_identity(request: &str, identity: Option<(Vec<u8>, Vec<u8>)>) -
 }
 fn transact(request: &str) -> String {
     transact_with_identity(request, None)
+}
+
+/// The state last handed to the Kotlin event pump, to diff the next batch from.
+static DELIVERED: OnceLock<Mutex<Option<(u64, Snapshot)>>> = OnceLock::new();
+fn lock_delivered() -> std::sync::MutexGuard<'static, Option<(u64, Snapshot)>> {
+    DELIVERED
+        .get_or_init(|| Mutex::new(None))
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+}
+/// Block until state is newer than `since` or the timeout passes. Returns
+/// typed events from `since`, or a full snapshot when the caller is behind.
+/// The engine lock is not held while waiting, so other calls proceed.
+fn await_events(since: i64, timeout_ms: i64) -> Result<Value> {
+    let engine = ENGINE
+        .get_or_init(|| Mutex::new(None))
+        .lock()
+        .map_err(|_| anyhow!("Connection service needs to restart"))?
+        .clone()
+        .context("Connections are stopped.")?;
+    let since = u64::try_from(since).unwrap_or(0);
+    let timeout = std::time::Duration::from_millis(u64::try_from(timeout_ms.clamp(0, 60_000))?);
+    engine.wait_for_change(since, timeout);
+    let (revision, snapshot) = engine.snapshot_with_revision();
+    let mut delivered = lock_delivered();
+    let mut response = match delivered.as_ref() {
+        Some((base, previous)) if *base == since && revision >= since => {
+            json!({"base": since, "revision": revision, "events": oneconnect_core::events::diff(previous, &snapshot)})
+        }
+        _ => json!({"revision": revision, "snapshot": snapshot}),
+    };
+    // Channel requests ride along with the batch that woke for them.
+    let messages = engine.take_channel_messages();
+    if !messages.is_empty() {
+        response["messages"] = serde_json::to_value(messages)?;
+    }
+    // Playback commands from a device this phone lets control its media.
+    let commands: Vec<_> = engine
+        .take_media_commands()
+        .into_iter()
+        .filter(|c| engine.media_command_allowed(c))
+        .collect();
+    if !commands.is_empty() {
+        response["mediaCommands"] = serde_json::to_value(commands)?;
+    }
+    *delivered = Some((revision, snapshot));
+    Ok(response)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_oneconnect_android_NativeBridge_awaitEvents(
+    env: JNIEnv,
+    _: JObject,
+    since: jni::sys::jlong,
+    timeout_ms: jni::sys::jlong,
+) -> jstring {
+    let response = std::panic::catch_unwind(|| match await_events(since, timeout_ms) {
+        Ok(value) => json!({"result": value}).to_string(),
+        Err(error) => json!({"error": error.to_string()}).to_string(),
+    })
+    .unwrap_or_else(|_| json!({"error": "Connection service needs to restart"}).to_string());
+    match env.new_string(response) {
+        Ok(value) => value.into_raw(),
+        Err(_) => std::ptr::null_mut(),
+    }
 }
 
 #[no_mangle]

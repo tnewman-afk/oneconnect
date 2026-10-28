@@ -25,7 +25,7 @@ File queues send one selected file at a time. You can stop the current file and 
 
 Pairing codes work once and expire after two minutes. Closing the code view cancels its unfinished pairing. QR scanning uses the camera only while the scanner is open; camera images stay on the phone. Physical screen-to-camera validation remains open.
 
-Battery gauges use native readings and show charging or low-battery states. Offline, missing or expired readings stay hidden. This development revision uses protocol v4; update both devices together because earlier alpha builds cannot connect to it. [Validation](docs/VALIDATION.md) identifies the exact revisions tested and the remaining physical-device checks.
+Battery gauges use native readings and show charging or low-battery states. Offline, missing or expired readings stay hidden. This development revision uses protocol v5; update both devices together because earlier alpha builds cannot connect to it. [Validation](docs/VALIDATION.md) identifies the exact revisions tested and the remaining physical-device checks.
 
 ## Build and run
 

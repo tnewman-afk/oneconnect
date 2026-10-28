@@ -11,11 +11,19 @@ rust-version = "1.90"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-autostart = "2"
+tauri-plugin-deep-link = "2"
 tauri-plugin-dialog = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
+tauri-plugin-window-state = "2"
 base64 = "0.22"
 arboard = { version = "3.6", default-features = false }
 if-addrs = "=0.14.0"
+oneconnect-core = { path = "../../../crates/core" }
 oneconnect-daemon = { path = "../../../crates/daemon" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -24,9 +32,14 @@ uuid = { version = "1", features = ["v4"] }
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+notify-rust = "4.18"
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+
 [target.'cfg(windows)'.dependencies]
 webview2-com = "=0.39.1"
 windows-core = "=0.62.2"
+tauri-winrt-notification = "0.8"
 
 [dev-dependencies]
 tempfile = "3"

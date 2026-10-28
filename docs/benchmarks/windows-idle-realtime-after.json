@@ -1,0 +1,14 @@
+{
+  "scenario": "Release daemon, UI closed, mDNS enabled, no paired peers, otherwise idle",
+  "build": "codex/redesign-plan (event-driven providers, push subscriptions, UDP beacon)",
+  "durationSeconds": 30.777,
+  "cpuPercentOfOneCore": 0.1015,
+  "averageWorkingSetMiB": 15.896,
+  "peakWorkingSetMiB": 15.922,
+  "samples": 30,
+  "binarySha256": "d03d3765b84702d4d52468a2166dd71520498f7ddd481a0b40a41842bb394d0e",
+  "os": "Microsoft Windows 11 Home",
+  "cpu": "AMD Ryzen AI 9 465 w/ Radeon 880M",
+  "atUtc": "2026-10-26T13:40:54.2902592Z",
+  "limitations": "One run on one Windows machine, run straight after the baseline; no paired peers; excludes desktop/WebView, transfer load, LAN throughput and Android battery. The extra working set comes from the new OS listener threads."
+}

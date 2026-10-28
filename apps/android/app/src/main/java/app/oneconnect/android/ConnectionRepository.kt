@@ -1,12 +1,17 @@
 package app.oneconnect.android
 
 import android.content.Context
+import android.content.Intent
+import android.os.SystemClock
 import android.net.Uri
-import android.os.Build
 import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
@@ -14,6 +19,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.*
@@ -31,9 +38,10 @@ object ConnectionRepository {
     private val operationLock = Any()
     private var activeOperations = 0
     private val queueScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private data class SelectedFile(val context: Context, val peerId: String, val uri: Uri)
+    private data class SelectedFile(val context: Context, val peerId: String, val uri: Uri, val expiresAt: Long, val releaseGrant: Boolean)
     private val fileQueue = OutgoingFileQueue<SelectedFile>(queueScope,
-        dispatch = { selection, progress, dispatched -> prepareAndDispatch(selection.context, selection.peerId, selection.uri, progress, dispatched) },
+        dispatch = { selection, progress, dispatched -> prepareAndDispatch(selection.context, selection.peerId, selection.uri, progress, dispatched, selection.expiresAt) },
+        onFinished = { files -> releaseFileGrants(files) },
         awaitTransfer = { id -> waitForTransfer(id) },
         cancelTransfer = { id -> call("cancelTransfer", mapOf("transferId" to JsonPrimitive(id))); refresh() },
         publish = { queue -> mutable.update {
@@ -64,9 +72,12 @@ object ConnectionRepository {
             mapOf(
                 "storageDir" to JsonPrimitive(File(context.filesDir, "engine").absolutePath),
                 "receiveDir" to JsonPrimitive(received.absolutePath),
-                "name" to JsonPrimitive(preferences.getString("device_name", defaultPhoneName()) ?: defaultPhoneName()),
+                // Only a first-run default: the engine keeps the chosen name itself.
+                "name" to JsonPrimitive(preferences.getString("device_name", null)?.let(::validDeviceName) ?: defaultPhoneName(context)),
                 "platform" to JsonPrimitive("android"),
+                "deviceType" to JsonPrimitive(deviceType(context)),
                 "port" to JsonPrimitive(listenPort),
+                "portAttempts" to JsonPrimitive(if (listenPort == 45454) 10 else 1),
                 "bindAddress" to JsonPrimitive("0.0.0.0"),
             ).forEach { (key, value) -> put(key, value) }
         }
@@ -91,7 +102,7 @@ object ConnectionRepository {
                     staged.completeFrom(snapshot.transfers)
                 }.onFailure { error ->
                     if (error !is kotlinx.coroutines.CancellationException) {
-                        mutable.update { it.copy(error = error.message ?: "Could not start connections.") }
+                        mutable.update { it.copy(error = error.toUiText(R.string.phone_start_failed)) }
                     }
                     throw error
                 }
@@ -99,7 +110,61 @@ object ConnectionRepository {
         }
     }
 
+    /** The engine state last pushed by [pumpEvents], and its revision. */
+    @Volatile private var mirror: Snapshot? = null
+    @Volatile private var mirrorRevision = -1L
+    @Volatile private var pumping = false
+
+    /**
+     * Push instead of polling: block in native code until engine state
+     * changes, then publish it. Runs on its own IO thread for as long as
+     * connections run; the native wait does not hold the engine gate.
+     */
+    private val channelFlow = MutableSharedFlow<ChannelMessage>(extraBufferCapacity = 64)
+    private val mediaCommandFlow = MutableSharedFlow<MediaCommand>(extraBufferCapacity = 32)
+    /** Playback commands for this phone's player. */
+    val mediaCommands: SharedFlow<MediaCommand> = mediaCommandFlow.asSharedFlow()
+    /** Requests and replies from other devices over channels; see crates/core/src/channel.rs. */
+    val channelMessages: SharedFlow<ChannelMessage> = channelFlow.asSharedFlow()
+
+    suspend fun pumpEvents() = withContext(Dispatchers.IO) {
+        pumping = true
+        try {
+            while (isActive && mutable.value.running) {
+                val since = mirrorRevision
+                val response = wireJson.parseToJsonElement(NativeBridge.awaitEvents(since, 30_000)).jsonObject
+                if (response["error"] != null) {
+                    if (!mutable.value.running) break
+                    delay(500)
+                    continue
+                }
+                val result = response.getValue("result").jsonObject
+                (result["messages"] as? JsonArray)?.forEach { element ->
+                    runCatching { wireJson.decodeFromJsonElement<ChannelMessage>(element) }.getOrNull()?.let(::onChannelMessage)
+                }
+                (result["mediaCommands"] as? JsonArray)?.forEach { element ->
+                    runCatching { wireJson.decodeFromJsonElement<MediaCommand>(element) }.getOrNull()?.let(mediaCommandFlow::tryEmit)
+                }
+                val batch = decodeBatch(result, mirror, since)
+                if (batch == null) { mirrorRevision = -1L; continue }
+                val changed = batch.snapshot != mirror
+                mirror = batch.snapshot
+                mirrorRevision = batch.revision
+                if (changed) {
+                    mutable.update { it.withPairingSnapshot(batch.snapshot) }
+                    staged.completeFrom(batch.snapshot.transfers)
+                }
+            }
+        } finally {
+            pumping = false
+            mirror = null
+            mirrorRevision = -1L
+        }
+    }
+
     suspend fun refresh() = withContext(Dispatchers.IO) {
+        // While the pump runs it delivers every change, and in order.
+        if (pumping) return@withContext
         nativeGate.readAndCommit(read = {
             runCatching {
                 if (mutable.value.running) wireJson.decodeFromJsonElement<Snapshot>(callLocked("snapshot")) else null
@@ -112,7 +177,7 @@ object ConnectionRepository {
                 }
             }.onFailure { error ->
                 if (error is kotlinx.coroutines.CancellationException) throw error
-                mutable.update { it.copy(error = error.message ?: "Connection interrupted.") }
+                mutable.update { it.copy(error = error.toUiText(R.string.phone_connection_lost)) }
             }
         })
     }
@@ -136,7 +201,64 @@ object ConnectionRepository {
         }
     }
 
-    suspend fun stop(serviceOwner: String? = null): Boolean {
+    /** This phone's signal, network, storage and ringer, for devices it allows to see them. */
+    internal suspend fun updateLocalStatus(status: PhoneStatus, serviceOwner: String): Boolean = withContext(Dispatchers.IO) {
+        nativeGate.transaction {
+            if (!mutable.value.running || !connectLifecycle.isOwnedBy(serviceOwner)) return@transaction false
+            runCatching { callLocked("updateStatus", mapOf("status" to wireJson.encodeToJsonElement(status))) }.isSuccess
+        }
+    }
+
+    /** Work that outlives the screen that started it, such as a channel request. */
+    internal fun launch(block: suspend CoroutineScope.() -> Unit) = queueScope.launch(block = block)
+
+    /** A short message for the person, wherever they are in the app. */
+    fun notice(text: UiText) = mutable.update { it.copy(notice = text) }
+
+    private fun onChannelMessage(message: ChannelMessage) {
+        // A quick action's outcome is said here, wherever the person is.
+        if (message.channel == "commands" && message.key == "result") {
+            val body = message.body as? JsonObject
+            val id = (body?.get("id") as? JsonPrimitive)?.contentOrNull.orEmpty()
+            val error = (body?.get("error") as? JsonPrimitive)?.contentOrNull
+            val peer = mutable.value.snapshot.peers.find { it.id == message.peerId }?.name.orEmpty()
+            val name = commandLabel(mutable.value.snapshot, message.peerId, id)
+            mutable.update { it.copy(notice = if (error == null) uiText(R.string.command_done, name, peer) else uiText(R.string.command_failed, name, error)) }
+        }
+        channelFlow.tryEmit(message)
+    }
+
+    /** What this phone is playing, for devices it lets control its media; null when nothing is. */
+    suspend fun updateLocalMedia(status: MediaStatus?): Boolean = withContext(Dispatchers.IO) {
+        if (!mutable.value.running) return@withContext false
+        runCatching { nativeGate.transaction { callLocked("updateMedia", mapOf("status" to (status?.let { wireJson.encodeToJsonElement(it) } ?: JsonNull))) } }.isSuccess
+    }
+
+    suspend fun finishMediaCommand(command: MediaCommand, error: String?) = withContext(Dispatchers.IO) {
+        if (mutable.value.running) runCatching { nativeGate.transaction {
+            callLocked("finishMediaCommand", mapOf("command" to wireJson.encodeToJsonElement(command), "error" to (error?.let(::JsonPrimitive) ?: JsonNull)))
+        } }
+    }
+
+    /** Share one piece of this phone's state with devices it allows; null stops sharing it. */
+    suspend fun channelSet(channel: String, key: String, body: JsonElement?): Boolean = withContext(Dispatchers.IO) {
+        if (!mutable.value.running) return@withContext false
+        runCatching { nativeGate.transaction { callLocked("channelSet", mapOf("channel" to JsonPrimitive(channel), "key" to JsonPrimitive(key), "body" to (body ?: JsonNull))) } }.isSuccess
+    }
+
+    /** A request or reply to one device; false when it isn't connected or allowed. */
+    suspend fun channelSend(peerId: String, channel: String, key: String, body: JsonElement): Boolean = withContext(Dispatchers.IO) {
+        if (!mutable.value.running) return@withContext false
+        runCatching { nativeGate.transaction { callLocked("channelSend", mapOf("peerId" to JsonPrimitive(peerId), "channel" to JsonPrimitive(channel), "key" to JsonPrimitive(key), "body" to body)) } }.isSuccess
+    }
+
+    /** Tell the engine the network changed so it announces and dials at once. */
+    suspend fun networkChanged() = withContext(Dispatchers.IO) {
+        if (mutable.value.running) runCatching { nativeGate.transaction { callLocked("networkChanged") } }
+    }
+
+    /** [reason] is "paused" when the person pauses connections, so devices say so. */
+    suspend fun stop(serviceOwner: String? = null, reason: String = "quit"): Boolean {
         // A pending native connect must not reopen its dialog after Disconnect was requested.
         connectLifecycle.invalidateForOwner(serviceOwner) {
             mutable.update { it.copy(outgoingConnection = null, incomingPairing = null, error = null) }
@@ -145,7 +267,7 @@ object ConnectionRepository {
             nativeGate.transaction {
                 if (serviceOwner != null && !connectLifecycle.isOwnedBy(serviceOwner)) return@transaction true
                 try {
-                    commitConfirmedStop(NativeBridge.transact("{\"action\":\"stop\"}")) {
+                    commitConfirmedStop(NativeBridge.transact(buildJsonObject { put("action", "stop"); put("reason", reason) }.toString())) {
                         fileQueue.cancel()
                         staged.engineStopped()
                         connectLifecycle.engineStopped {
@@ -156,7 +278,7 @@ object ConnectionRepository {
                     true
                 } catch (error: Throwable) {
                     if (error is CancellationException) throw error
-                    mutable.update { it.copy(error = "Could not disconnect. Try Disconnect again or restart OneConnect.") }
+                    mutable.update { it.copy(error = uiText(R.string.phone_disconnect_failed)) }
                     false
                 }
             }
@@ -168,6 +290,14 @@ object ConnectionRepository {
         connectRequest(address, false)
     }
 
+    /** Show my code: a fresh single-use invitation for this phone's addresses. */
+    suspend fun createInvitation(endpoints: List<String>): PairingCode {
+        ensure(endpoints.isNotEmpty(), R.string.phone_network_hint)
+        return wireJson.decodeFromJsonElement(PairingCode.serializer(), call("createInvitation", mapOf("endpoints" to JsonPrimitive(endpoints.joinToString(",")))))
+    }
+    suspend fun revokeInvitation(id: String) { runCatching { call("revokeInvitation", mapOf("invitationId" to JsonPrimitive(id))) } }
+    fun revokeInvitationLater(id: String) { queueScope.launch { revokeInvitation(id) } }
+
     suspend fun connectInvitation(payload: String) {
         connectRequest(payload, true)
     }
@@ -178,7 +308,7 @@ object ConnectionRepository {
         fun current() = connectLifecycle.isCurrent(replyOwner, mutable.value.running)
         execute(publishErrorIf = { current() }) {
             val value = if (fromScan) requirePairingCode(input) else requireManualAddress(input)
-            val endpoint = if (fromScan) "Scanned device" else value
+            val endpoint = if (fromScan) "" else value // A scan shows its own wording.
             if (!connectLifecycle.commitIfCurrent(replyOwner, { mutable.value.running }) {
                 mutable.update { it.copy(outgoingConnection = OutgoingConnection(attemptId, endpoint, fromScan = fromScan), incomingPairing = null) }
             }) return@execute
@@ -189,10 +319,9 @@ object ConnectionRepository {
                         val receipt = wireJson.decodeFromJsonElement<ConnectReceipt>(callLocked(
                             if (fromScan) "connectInvitation" else "connect",
                             mapOf((if (fromScan) "payload" else "address") to JsonPrimitive(value))))
-                        require(receipt.peerId.isNotBlank() && receipt.sessionId.isNotBlank() &&
-                            (if (receipt.paired) receipt.pairingRequestId == null else !receipt.pairingRequestId.isNullOrBlank())) {
-                            "The device did not return a complete connection confirmation. Try again."
-                        }
+                        ensure(receipt.peerId.isNotBlank() && receipt.sessionId.isNotBlank() &&
+                            (if (receipt.paired) receipt.pairingRequestId == null else !receipt.pairingRequestId.isNullOrBlank()),
+                            R.string.phone_connect_incomplete)
                         if (!current()) return@transaction
                         val snapshot = wireJson.decodeFromJsonElement<Snapshot>(callLocked("snapshot"))
                         connectLifecycle.commitIfCurrent(replyOwner, { mutable.value.running }) {
@@ -208,7 +337,7 @@ object ConnectionRepository {
                             mutable.update { state ->
                                 if (state.outgoingConnection?.attemptId != attemptId) state
                                 else state.copy(outgoingConnection = state.outgoingConnection.copy(phase = ConnectionPhase.ENDED,
-                                    failure = error.message ?: "Could not connect. Try again when both devices are ready."))
+                                    failure = error.toUiText(R.string.phone_connect_failed)))
                             }
                         }
                         throw error
@@ -235,6 +364,11 @@ object ConnectionRepository {
         if (action == "connect") { connect(fields.firstOrNull { it.first == "address" }?.second.orEmpty()); return }
         execute {
             call(action, fields.associate { it.first to JsonPrimitive(it.second) })
+            if (action == "requestAction" && fields.any { it == "kind" to "lock" }) {
+                val peer = fields.firstOrNull { it.first == "peerId" }?.second
+                val name = mutable.value.snapshot.peers.find { it.id == peer }?.name.orEmpty()
+                mutable.update { it.copy(notice = uiText(R.string.device_lock_sent, name)) }
+            }
             if (action == "rejectPairing") {
                 val rejected = fields.firstOrNull { it.first == "requestId" }?.second
                 mutable.update { state -> state.copy(
@@ -247,28 +381,45 @@ object ConnectionRepository {
     }
 
     suspend fun rename(context: Context, name: String) {
-        require(name.trim().length in 1..64) { "Use a name between 1 and 64 characters." }
         execute {
-            call("rename", mapOf("name" to JsonPrimitive(name.trim())))
-            context.getSharedPreferences("oneconnect", Context.MODE_PRIVATE).edit().putString("device_name", name.trim()).apply()
+            val valid = validDeviceName(name) ?: throw UiTextException(NAME_RULE)
+            call("rename", mapOf("name" to JsonPrimitive(valid)))
+            // The engine is the single source of truth for this phone's name.
+            context.getSharedPreferences("oneconnect", Context.MODE_PRIVATE).edit().remove("device_name").apply()
             refresh()
         }
     }
 
+    /** Ring, lock or keep awake another device (`active`), or stop. */
+    suspend fun requestAction(peerId: String, kind: String, active: Boolean) = execute {
+        call("requestAction", mapOf("peerId" to JsonPrimitive(peerId), "kind" to JsonPrimitive(kind), "active" to JsonPrimitive(active)))
+        if (kind == "lock") {
+            val name = mutable.value.snapshot.peers.find { it.id == peerId }?.name.orEmpty()
+            mutable.update { it.copy(notice = uiText(R.string.device_lock_sent, name)) }
+        }
+        refresh()
+    }
+
+    /** Stop a ring or keep-awake that another device started here. */
+    suspend fun stopAction(peerId: String, kind: String) = execute {
+        call("stopAction", mapOf("peerId" to JsonPrimitive(peerId), "kind" to JsonPrimitive(kind)))
+        refresh()
+    }
+
     suspend fun sendText(peerId: String, text: String, kind: String = "text") = execute {
-        require(text.isNotBlank()) { "Add some text to send." }
-        require(text.toByteArray().size <= 32 * 1024) { "Text is too long. Share it as a file instead." }
+        ensure(text.isNotBlank(), R.string.phone_text_empty)
+        ensure(text.toByteArray().size <= 32 * 1024, R.string.phone_text_too_long)
         call("sendText", mapOf("peerId" to JsonPrimitive(peerId), "text" to JsonPrimitive(text), "kind" to JsonPrimitive(kind)))
-        mutable.update { it.copy(notice = when (kind) { "clipboardSync" -> it.notice; "text" -> "Text sent"; else -> "Clipboard sent" }) }
+        mutable.update { it.copy(notice = when (kind) { "clipboardSync" -> it.notice; "text", "link" -> uiText(R.string.phone_text_sent); else -> uiText(R.string.phone_clipboard_sent) }) }
         refresh()
     }
 
     suspend fun publishFiles(context: Context, files: List<Uri>) = execute {
-        require(files.size <= 32) { "Choose up to 32 files at a time." }
+        ensure(files.size <= 32, R.string.phone_choose_up_to, 32)
         withContext(Dispatchers.IO) {
             for (uri in files) {
-                require(uri.scheme == "content") { "Choose a file from the picker." }
-                var name = "Shared file"
+                ensure(uri.scheme == "content", R.string.phone_choose_from_picker)
+                var name = FALLBACK_FILE_NAME
                 context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
                     if (cursor.moveToFirst()) name = cursor.getString(0) ?: name
                 }
@@ -285,56 +436,70 @@ object ConnectionRepository {
                                 val count = input.read(buffer)
                                 if (count < 0) break
                                 written += count
-                                require(written <= budget) { "Not enough storage to share this file." }
+                                ensure(written <= budget, R.string.phone_library_no_space)
                                 output.write(buffer, 0, count)
                             }
                         }
-                    } ?: error("Could not open this file.")
+                    } ?: throw UiTextException(uiText(R.string.phone_library_unreadable))
                     call("publishFile", mapOf("path" to JsonPrimitive(file.absolutePath)))
                 } finally { file.delete(); directory.delete() }
                 refresh()
             }
         }
-        mutable.update { it.copy(notice = "Added to shared library") }
+        mutable.update { it.copy(notice = uiText(R.string.phone_library_added)) }
     }
 
-    fun enqueueFiles(context: Context, peerId: String, selected: List<Uri>) {
+    @Synchronized fun enqueueFiles(context: Context, peerId: String, selected: List<Uri>) {
         val files = selected.filter { it.scheme == "content" }.distinct()
-        val peer = mutable.value.snapshot.peers.find { it.id == peerId && it.paired && it.online }
+        val peer = mutable.value.snapshot.peers.find { it.id == peerId && it.paired }
         val error = when {
-            !mutable.value.running || peer == null -> "Connect to this device before sending files."
-            files.isEmpty() -> "Choose a file to send."
-            files.size > OutgoingFileQueue.MAX_FILES -> "Choose up to ${OutgoingFileQueue.MAX_FILES} files at a time."
+            !mutable.value.running || peer == null -> uiText(R.string.phone_need_paired_device)
+            fileQueue.active -> uiText(R.string.phone_finish_queue)
+            files.isEmpty() -> uiText(R.string.phone_choose_file)
+            files.size > OutgoingFileQueue.MAX_FILES -> uiText(R.string.phone_choose_up_to, OutgoingFileQueue.MAX_FILES)
             else -> null
         }
         if (error != null) { mutable.update { it.copy(error = error) }; return }
-        if (!fileQueue.submit(peerId, peer!!.name, files.map { SelectedFile(context.applicationContext, peerId, it) })) {
-            mutable.update { it.copy(error = "Finish or cancel the current file queue first.") }
+        val resolver = context.contentResolver
+        val retained = resolver.persistedUriPermissions.filter { it.isReadPermission }.map { it.uri }.toSet()
+        val deadline = SystemClock.elapsedRealtime() + FILE_QUEUE_LIFETIME_MS
+        val selections = files.map { uri ->
+            val acquired = uri !in retained && runCatching {
+                resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }.isSuccess // Share targets may offer a temporary grant only.
+            SelectedFile(context.applicationContext, peerId, uri, deadline, acquired)
         }
+        if (!fileQueue.submit(peerId, peer!!.name, selections)) {
+            releaseFileGrants(selections)
+            mutable.update { it.copy(error = uiText(R.string.phone_finish_queue)) }
+        }
+    }
+
+    private fun releaseFileGrants(files: List<SelectedFile>) {
+        files.filter { it.releaseGrant }.forEach { selection -> runCatching {
+            selection.context.contentResolver.releasePersistableUriPermission(selection.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } }
     }
 
     fun cancelFileQueue() { fileQueue.cancel() }
 
     private suspend fun waitForTransfer(id: String): Transfer = mutable.map { state ->
         state.snapshot.transfers.firstOrNull { it.id == id && it.isFinished() }.also {
-            if (it == null && !state.running) throw CancellationException("Connections stopped.")
+            if (it == null && !state.running) throw CancellationException("connections stopped")
         }
     }.first { it != null }!!
 
-    private suspend fun waitForOutgoingCapacity(peerId: String) {
-        mutable.map { state ->
-            if (!state.running) throw FileQueueStoppedException("Connections stopped. Connect again to send the remaining files.")
-            hasOutgoingCapacity(state.snapshot, peerId)
-        }.first { it }
+    private suspend fun waitForOutgoingCapacity(peerId: String, expiresAt: Long, onWaiting: (String) -> Unit) {
+        awaitOutgoingCapacity(mutable, peerId, expiresAt - SystemClock.elapsedRealtime(), onWaiting)
     }
 
     /** SAF providers may not expose a path. Keep one staged source, with bounded, throttled preparation progress. */
     private suspend fun prepareAndDispatch(context: Context, peerId: String, uri: Uri,
-        progress: (FilePreparation) -> Unit, onDispatched: (String) -> Unit) {
+        progress: (FilePreparation) -> Unit, onDispatched: (String) -> Unit, expiresAt: Long = SystemClock.elapsedRealtime() + FILE_QUEUE_LIFETIME_MS) {
         withContext(Dispatchers.IO) {
-            progress(FilePreparation("Selected file", status = "waiting"))
-            waitForOutgoingCapacity(peerId)
-            var displayName = "Shared file"
+            progress(FilePreparation("", status = "waiting"))
+            waitForOutgoingCapacity(peerId, expiresAt) { progress(FilePreparation("", status = it)) }
+            var displayName = FALLBACK_FILE_NAME
             var size: Long? = null
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst()) {
@@ -346,8 +511,8 @@ object ConnectionRepository {
             progress(FilePreparation(displayName, totalBytes = size))
             val directory = File(context.cacheDir, "outgoing").apply { mkdirs() }
             val reserve = 32L * 1024 * 1024
-            require(size == null || size!! <= directory.usableSpace - reserve) { "There isn't enough free space to prepare this file." }
-            require(size == null || size!! <= 10L * 1024 * 1024 * 1024) { "Files can be up to 10 GB for now." }
+            ensure(size == null || size!! <= directory.usableSpace - reserve, R.string.phone_no_space_to_prepare)
+            ensure(size == null || size!! <= 10L * 1024 * 1024 * 1024, R.string.phone_file_too_large)
             val uniqueDirectory = File(directory, UUID.randomUUID().toString()).apply { mkdirs() }
             val file = File(uniqueDirectory, safeFileName(displayName))
             var dispatched = false
@@ -363,7 +528,7 @@ object ConnectionRepository {
                             val count = input.read(buffer)
                             if (count < 0) break
                             written += count
-                            require(written <= budget) { "This file is larger than the available storage." }
+                            ensure(written <= budget, R.string.phone_file_exceeds_storage)
                             output.write(buffer, 0, count)
                             val now = System.nanoTime()
                             if (now - lastProgress >= 250_000_000L) {
@@ -373,22 +538,23 @@ object ConnectionRepository {
                         }
                         progress(FilePreparation(displayName, written, written))
                     }
-                } ?: error("This file could not be opened. Choose it again.")
+                } ?: throw UiTextException(uiText(R.string.phone_file_unreadable))
                 val caller = coroutineContext
                 while (!dispatched) {
-                    waitForOutgoingCapacity(peerId)
+                    waitForOutgoingCapacity(peerId, expiresAt) { progress(FilePreparation(displayName, file.length(), file.length(), it)) }
                     withContext(NonCancellable) {
                         nativeGate.transaction {
                             caller.ensureActive()
                             // Other senders may have filled capacity since the last service poll.
                             val snapshot = try { wireJson.decodeFromJsonElement<Snapshot>(callLocked("snapshot")) }
-                            catch (error: Exception) { throw FileQueueStoppedException(error.message ?: "Connections are unavailable. Try again after reconnecting.") }
+                            catch (error: Exception) { throw FileQueueStoppedException(error.toUiText(R.string.phone_connections_unavailable)) }
                             mutable.update { it.withPairingSnapshot(snapshot) }
                             staged.completeFrom(snapshot.transfers)
+                            if (SystemClock.elapsedRealtime() >= expiresAt) throw FileQueueExpiredException()
                             if (hasOutgoingCapacity(snapshot, peerId)) {
                                 caller.ensureActive()
                                 val id = try { callLocked("sendFile", mapOf("peerId" to JsonPrimitive(peerId), "path" to JsonPrimitive(file.absolutePath))).jsonPrimitive.content }
-                                catch (error: Exception) { throw FileQueueStoppedException(error.message ?: "This device could not start the transfer.") }
+                                catch (error: Exception) { throw FileQueueStoppedException(error.toUiText(R.string.phone_transfer_not_started)) }
                                 // Register both source ownership and queue ownership before cancellation can discard the result.
                                 staged.accept(id, file)
                                 dispatched = true
@@ -421,7 +587,7 @@ object ConnectionRepository {
         try { operation() }
         catch (error: kotlinx.coroutines.CancellationException) { throw error }
         catch (error: Exception) { mutable.update {
-            if (publishErrorIf()) it.copy(error = error.message ?: "Something went wrong. Try again.") else it
+            if (publishErrorIf()) it.copy(error = error.toUiText(R.string.error_generic)) else it
         } }
         finally {
             synchronized(operationLock) {
@@ -433,5 +599,14 @@ object ConnectionRepository {
 
     fun clearMessage() { mutable.update { it.copy(error = null, notice = null) } }
 
-    private fun defaultPhoneName() = if (Build.MODEL.startsWith("sdk_") || Build.FINGERPRINT.startsWith("generic")) "Android phone" else Build.MODEL
+    /** The name the owner gave this phone in system settings, never a model code. */
+    private fun defaultPhoneName(context: Context): String {
+        val tablet = deviceType(context) == "tablet"
+        val owner = runCatching { android.provider.Settings.Global.getString(context.contentResolver, android.provider.Settings.Global.DEVICE_NAME) }.getOrNull()
+        // Build.MODEL can be a code such as 2509FPN0BC, so it is never used.
+        return validDeviceName(owner.orEmpty()) ?: context.getString(if (tablet) R.string.phone_default_tablet_name else R.string.phone_default_name)
+    }
+
+    private fun deviceType(context: Context) =
+        if (context.resources.configuration.smallestScreenWidthDp >= 600) "tablet" else "phone"
 }

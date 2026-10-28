@@ -96,9 +96,14 @@ fn clipboard_sync_requires_both_grants_and_manual_clipboard_keeps_its_kind() {
     a.set_permission(&bid, "clipboard", "allow").unwrap();
     a.send_text(&bid, "ignored", "clipboardSync").unwrap();
     a.send_text(&bid, "manual", "clipboard").unwrap();
-    wait(|| b.snapshot().messages.iter().any(|m| m.text == "manual"));
-    assert_eq!(b.snapshot().messages.len(), 1);
-    assert_eq!(b.snapshot().messages[0].kind, "clipboard");
+    wait(|| {
+        b.snapshot()
+            .received_messages()
+            .iter()
+            .any(|m| m.text == "manual")
+    });
+    assert_eq!(b.snapshot().received_messages().len(), 1);
+    assert_eq!(b.snapshot().received_messages()[0].kind, "clipboard");
     b.set_permission(&aid, "clipboard", "allow").unwrap();
     a.send_text(&bid, "synced", "clipboardSync").unwrap();
     wait(|| {
@@ -110,8 +115,17 @@ fn clipboard_sync_requires_both_grants_and_manual_clipboard_keeps_its_kind() {
     b.set_permission(&aid, "clipboard", "block").unwrap();
     a.send_text(&bid, "blocked", "clipboardSync").unwrap();
     a.send_text(&bid, "barrier", "text").unwrap();
-    wait(|| b.snapshot().messages.iter().any(|m| m.text == "barrier"));
-    assert!(!b.snapshot().messages.iter().any(|m| m.text == "blocked"));
+    wait(|| {
+        b.snapshot()
+            .received_messages()
+            .iter()
+            .any(|m| m.text == "barrier")
+    });
+    assert!(!b
+        .snapshot()
+        .received_messages()
+        .iter()
+        .any(|m| m.text == "blocked"));
     a.stop();
     b.stop();
 }

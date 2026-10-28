@@ -12,8 +12,8 @@ internal const val MAX_PAIRING_CODE_BYTES = 2048
 internal const val MAX_QR_FRAME_PIXELS = 1280 * 720
 
 internal fun requirePairingCode(value: String): String {
-    require(value.length <= MAX_PAIRING_CODE_BYTES && value.startsWith(PAIRING_CODE_PREFIX) &&
-        value.all { it.code in 33..126 }) { "This is not a OneConnect pairing code. Ask for a new code on your other device." }
+    ensure(value.length <= MAX_PAIRING_CODE_BYTES && value.startsWith(PAIRING_CODE_PREFIX) &&
+        value.all { it.code in 33..126 }, R.string.phone_not_pairing_code)
     return value
 }
 
