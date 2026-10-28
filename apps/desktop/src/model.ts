@@ -67,6 +67,12 @@ export interface RemoteMedia { peerId: string; status: MediaStatus; updatedAt: n
 /** A phone's signal (0-4), network, storage in bytes and ringer; each absent when unknown. */
 export interface PhoneStatus { signal?: number | null; network?: 'wifi' | 'cellular' | 'ethernet' | 'none' | null; storageFree?: number | null; storageTotal?: number | null; ringer?: 'normal' | 'vibrate' | 'silent' | null }
 export interface RemoteStatus { peerId: string; status: PhoneStatus; updatedAt: number }
+/** State another device shares over a channel (crates/core/src/channel.rs); id is "peer/channel/key". */
+export interface ChannelState { id: string; peerId: string; channel: string; key: string; body: unknown; updatedAt: number }
+/** One piece of shared channel state from a device, typed by the caller. */
+export function channelState<T>(data: Snapshot, peerId: string, channel: string, key: string): T | undefined {
+  return data.channels?.find((s) => s.peerId === peerId && s.channel === channel && s.key === key)?.body as T | undefined;
+}
 export interface Snapshot {
   invitationMatch?: InvitationMatchState | null;
   localDevice: LocalDevice;
@@ -81,6 +87,7 @@ export interface Snapshot {
   libraries?: RemoteLibrary[];
   media?: RemoteMedia[];
   statuses?: RemoteStatus[];
+  channels?: ChannelState[];
   grantRequests?: GrantRequest[];
   /** Activity kept for 0 (until restart), 7 or 30 days. */
   historyRetentionDays?: number;

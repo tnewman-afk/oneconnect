@@ -2,6 +2,7 @@
 //! Same-user IPC for the desktop background process. No TCP control endpoint.
 pub mod actions;
 pub mod battery;
+pub mod channels;
 pub mod clipboard;
 pub mod device;
 pub mod media;
@@ -268,6 +269,19 @@ pub fn dispatch(engine: &Arc<Engine>, request: Value) -> Value {
             "stop_action" => {
                 engine.stop_action(field(&request, "peerId")?, field(&request, "kind")?)
             }
+            "pc_settings" => return Ok(Some(serde_json::to_string(&channels::settings())?)),
+            "set_pc_settings" => channels::save(
+                engine,
+                serde_json::from_value(
+                    request.get("settings").context("Missing settings")?.clone(),
+                )?,
+            )?,
+            "channel_send" => engine.channel_send(
+                field(&request, "peerId")?,
+                field(&request, "channel")?,
+                field(&request, "key")?,
+                request["body"].clone(),
+            )?,
             "media_command" => engine.send_media_command(
                 field(&request, "peerId")?,
                 field(&request, "sessionId")?,

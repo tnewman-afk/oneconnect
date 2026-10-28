@@ -137,6 +137,7 @@ impl Engine {
         if let Some(p) = state.snapshot.peers.iter_mut().find(|p| p.id == peer) {
             p.grants_from_peer = Some(allowed);
         }
+        Self::drop_withdrawn_channels(&mut state, peer);
         Ok(())
     }
     pub(crate) fn receive_capabilities(
@@ -159,6 +160,7 @@ impl Engine {
         }
         drop(state);
         self.send_status(peer, session);
+        self.send_channel_state(peer, session);
         Ok(())
     }
     /// "Ask Pixel 9": ask a device for access that only it can grant.
@@ -166,12 +168,18 @@ impl Engine {
         ensure!(GRANT_FEATURES.contains(&feature), "Unknown feature");
         let session = self.authorized_session(peer)?;
         // Builds before actions reject requests for them, so ask only devices that list them.
-        if ACTIONS.contains(&feature) || feature == "status" {
+        if ACTIONS.contains(&feature) || feature == "status" || channel::needs_channel(feature) {
+            let shown_by: Vec<&str> = channel::CHANNELS
+                .iter()
+                .filter(|(_, grant)| *grant == feature)
+                .map(|(c, _)| *c)
+                .chain([feature])
+                .collect();
             ensure!(
                 lock(&self.state).snapshot.peers.iter().any(|p| p.id == peer
                     && p.capabilities
                         .as_ref()
-                        .is_some_and(|c| c.contains_key(feature))),
+                        .is_some_and(|c| shown_by.iter().any(|f| c.contains_key(*f)))),
                 "Update OneConnect on that device to use this"
             );
         }

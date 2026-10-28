@@ -95,8 +95,27 @@ enum FeaturePermission {
     Lock,
     Awake,
     Open,
-    /// Local only: lock this PC when the device leaves.
+    Status,
+    Notifications,
+    Input,
+    Commands,
+    Photos,
+    /// Local only: lock this PC when the device leaves, pause media here
+    /// during its calls, receive its new screenshots.
     Proximity,
+    Calls,
+    Screenshots,
+}
+
+/// Channels the interface may send on; see crates/core/src/channel.rs.
+#[derive(Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+enum ChannelName {
+    Volume,
+    Notifications,
+    Commands,
+    Folders,
+    Photos,
 }
 
 /// Ring, Lock and Keep awake on another device.
@@ -222,6 +241,13 @@ enum ServiceAction {
         #[serde(rename = "peerId")]
         peer_id: String,
         url: String,
+    },
+    ChannelSend {
+        #[serde(rename = "peerId")]
+        peer_id: String,
+        channel: ChannelName,
+        key: String,
+        body: serde_json::Value,
     },
 }
 
@@ -1117,7 +1143,28 @@ mod tests {
             json!({"action":"set_battery","level":99,"charging":true})
         )
         .is_err());
-        assert!(serde_json::from_value::<ServiceAction>(json!({"action":"set_permission","peerId":"peer","permission":"commands","value":"allow"})).is_err());
+        assert!(serde_json::from_value::<ServiceAction>(
+            json!({"action":"set_permission","peerId":"peer","permission":"shell","value":"allow"})
+        )
+        .is_err());
+        for feature in [
+            "status",
+            "notifications",
+            "input",
+            "commands",
+            "photos",
+            "calls",
+            "screenshots",
+        ] {
+            assert!(serde_json::from_value::<ServiceAction>(json!({"action":"set_permission","peerId":"peer","permission":feature,"value":"allow"})).is_ok());
+            assert!(serde_json::from_value::<ServiceAction>(
+                json!({"action":"request_grant","peerId":"peer","feature":feature})
+            )
+            .is_ok());
+        }
+        assert!(serde_json::from_value::<ServiceAction>(json!({"action":"channel_send","peerId":"peer","channel":"volume","key":"set","body":{"level":40}})).is_ok());
+        // The PC never sends input or call events from its interface.
+        assert!(serde_json::from_value::<ServiceAction>(json!({"action":"channel_send","peerId":"peer","channel":"input","key":"move","body":{}})).is_err());
         for kind in ["ring", "lock", "awake"] {
             assert!(serde_json::from_value::<ServiceAction>(
                 json!({"action":"set_permission","peerId":"peer","permission":kind,"value":"allow"})

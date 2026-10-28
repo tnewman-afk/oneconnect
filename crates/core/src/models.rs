@@ -168,6 +168,16 @@ pub struct PeerPermissions {
     pub lock_when_away: bool,
     /// Signal, network, storage and ringer mode (a phone shares these).
     pub share_status: bool,
+    /// See and answer notifications; use the touchpad, keyboard and
+    /// presenter; run quick actions; see recent photos.
+    pub share_notifications: bool,
+    pub remote_input: bool,
+    pub run_commands: bool,
+    pub share_photos: bool,
+    /// Local only, never grants: pause media here while the device has a
+    /// call, and send it new screenshots taken here.
+    pub pause_for_calls: bool,
+    pub send_screenshots: bool,
 }
 impl PeerPermissions {
     /// A new pairing, or forgetting a device, needs fresh consent for
@@ -194,6 +204,12 @@ impl Default for PeerPermissions {
             open_links: false,
             lock_when_away: false,
             share_status: false,
+            share_notifications: false,
+            remote_input: false,
+            run_commands: false,
+            share_photos: false,
+            pause_for_calls: false,
+            send_screenshots: false,
         }
     }
 }
@@ -325,6 +341,9 @@ pub struct Snapshot {
     pub actions: Vec<DeviceAction>,
     #[serde(default)]
     pub statuses: Vec<RemoteStatus>,
+    /// What other devices share over channels; see channel.rs.
+    #[serde(default)]
+    pub channels: Vec<ChannelState>,
     /// How long Activity is kept: 0 (until restart), 7 or 30 days.
     #[serde(default = "default_retention")]
     pub history_retention_days: u32,
@@ -370,6 +389,18 @@ pub struct PhoneStatus {
     pub storage_total: Option<u64>,
     #[serde(default)]
     pub ringer: Option<String>,
+}
+/// One piece of state another device shares, such as its volume or one
+/// notification. `id` is "peer/channel/key".
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelState {
+    pub id: String,
+    pub peer_id: String,
+    pub channel: String,
+    pub key: String,
+    pub body: serde_json::Value,
+    pub updated_at: u64,
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

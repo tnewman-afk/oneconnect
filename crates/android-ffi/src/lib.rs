@@ -32,6 +32,14 @@ fn battery_status(request: &Value) -> Result<Option<BatteryStatus>> {
     .context("Invalid battery status")
 }
 
+/// A channel body: JSON, or from the app's string commands, JSON text.
+fn body(request: &Value) -> Result<Value> {
+    match &request["body"] {
+        Value::String(text) => serde_json::from_str(text).context("Invalid channel body"),
+        value => Ok(value.clone()),
+    }
+}
+
 fn dispatch(
     engine: &mut Option<Arc<Engine>>,
     request: &Value,
@@ -83,6 +91,23 @@ fn dispatch(
         "snapshot" => Ok(serde_json::to_value(engine.snapshot())?),
         "updateBattery" => {
             engine.update_local_battery(battery_status(request)?)?;
+            Ok(Value::Null)
+        }
+        "channelSet" => {
+            engine.channel_set(
+                string(request, "channel")?,
+                string(request, "key")?,
+                Some(body(request)?).filter(|b| !b.is_null()),
+            )?;
+            Ok(Value::Null)
+        }
+        "channelSend" => {
+            engine.channel_send(
+                string(request, "peerId")?,
+                string(request, "channel")?,
+                string(request, "key")?,
+                body(request)?,
+            )?;
             Ok(Value::Null)
         }
         "updateStatus" => {
@@ -280,12 +305,17 @@ fn await_events(since: i64, timeout_ms: i64) -> Result<Value> {
     engine.wait_for_change(since, timeout);
     let (revision, snapshot) = engine.snapshot_with_revision();
     let mut delivered = lock_delivered();
-    let response = match delivered.as_ref() {
+    let mut response = match delivered.as_ref() {
         Some((base, previous)) if *base == since && revision >= since => {
             json!({"base": since, "revision": revision, "events": oneconnect_core::events::diff(previous, &snapshot)})
         }
         _ => json!({"revision": revision, "snapshot": snapshot}),
     };
+    // Channel requests ride along with the batch that woke for them.
+    let messages = engine.take_channel_messages();
+    if !messages.is_empty() {
+        response["messages"] = serde_json::to_value(messages)?;
+    }
     *delivered = Some((revision, snapshot));
     Ok(response)
 }

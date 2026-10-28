@@ -84,6 +84,14 @@ pub(crate) enum Control {
     PhoneStatus {
         status: Option<crate::PhoneStatus>,
     },
+    /// Only sent to devices that list `channel`; see channel.rs.
+    Channel {
+        channel: String,
+        key: String,
+        op: String,
+        #[serde(default)]
+        body: serde_json::Value,
+    },
     FileOffer {
         id: String,
         name: String,

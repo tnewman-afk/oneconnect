@@ -1,4 +1,4 @@
-import type { FileOffer, GrantRequest, InvitationMatchState, LocalBattery, LocalDevice, Message, PairingRequest, Peer, RemoteLibrary, RemoteMedia, RemoteStatus, SharedItem, Snapshot, Transfer } from './model';
+import type { FileOffer, GrantRequest, InvitationMatchState, LocalBattery, LocalDevice, Message, PairingRequest, Peer, RemoteLibrary, ChannelState, DeviceAction, RemoteMedia, RemoteStatus, SharedItem, Snapshot, Transfer } from './model';
 
 /** Mirrors crates/core/src/events.rs. Lists are keyed upserts and removals. */
 export type EngineEvent =
@@ -26,7 +26,11 @@ export type EngineEvent =
   | { type: 'statusRemoved'; peerId: string }
   | { type: 'historyRetention'; days: number }
   | { type: 'fileOffer'; offer: FileOffer }
-  | { type: 'fileOfferRemoved'; id: string };
+  | { type: 'fileOfferRemoved'; id: string }
+  | { type: 'action'; action: DeviceAction }
+  | { type: 'actionRemoved'; id: string }
+  | { type: 'channel'; state: ChannelState }
+  | { type: 'channelRemoved'; id: string };
 
 /** Frames pushed by the native host over one ordered channel. */
 export type ServiceFrame =
@@ -72,6 +76,10 @@ export function applyEvents(snapshot: Snapshot, events: readonly EngineEvent[]):
       case 'historyRetention': next = { ...next, historyRetentionDays: event.days }; break;
       case 'fileOffer': next = { ...next, fileOffers: upsert(next.fileOffers, event.offer, (o) => o.id) }; break;
       case 'fileOfferRemoved': next = { ...next, fileOffers: (next.fileOffers ?? []).filter((o) => o.id !== event.id) }; break;
+      case 'action': next = { ...next, actions: upsert(next.actions, event.action, (a) => a.id) }; break;
+      case 'actionRemoved': next = { ...next, actions: (next.actions ?? []).filter((a) => a.id !== event.id) }; break;
+      case 'channel': next = { ...next, channels: upsert(next.channels, event.state, (s) => s.id) }; break;
+      case 'channelRemoved': next = { ...next, channels: (next.channels ?? []).filter((s) => s.id !== event.id) }; break;
     }
   }
   return next;

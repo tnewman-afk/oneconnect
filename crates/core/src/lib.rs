@@ -20,6 +20,7 @@ mod offers;
 #[cfg(test)]
 mod offers_tests;
 pub use invitation::PairingInvitation;
+mod channel;
 #[cfg(test)]
 mod permissions_tests;
 #[cfg(test)]
@@ -29,6 +30,7 @@ mod publication;
 pub mod security;
 #[cfg(test)]
 mod security_tests;
+pub use channel::{ChannelMessage, CHANNELS};
 mod status;
 mod sync;
 #[cfg(test)]
@@ -223,7 +225,7 @@ fn liveness_interval(local: &str, peer: &str) -> Duration {
     }
 }
 /// Feature ids exchanged in grants, one per local permission switch.
-const GRANT_FEATURES: [&str; 11] = [
+const GRANT_FEATURES: [&str; 15] = [
     "open",
     "files",
     "text",
@@ -235,6 +237,10 @@ const GRANT_FEATURES: [&str; 11] = [
     "lock",
     "awake",
     "status",
+    "notifications",
+    "input",
+    "commands",
+    "photos",
 ];
 fn granted(permissions: &PeerPermissions) -> Vec<String> {
     [
@@ -249,6 +255,10 @@ fn granted(permissions: &PeerPermissions) -> Vec<String> {
         ("awake", permissions.keep_awake),
         ("open", permissions.open_links),
         ("status", permissions.share_status),
+        ("notifications", permissions.share_notifications),
+        ("input", permissions.remote_input),
+        ("commands", permissions.run_commands),
+        ("photos", permissions.share_photos),
     ]
     .into_iter()
     .filter(|(_, allowed)| *allowed)
@@ -454,6 +464,9 @@ struct State {
     local_battery_received: Option<Instant>,
     local_media: Option<MediaStatus>,
     local_status: Option<PhoneStatus>,
+    /// What this device shares over channels, and requests waiting for the platform.
+    local_channels: BTreeMap<(String, String), serde_json::Value>,
+    channel_inbox: Vec<ChannelMessage>,
     media_commands: Vec<MediaCommand>,
     /// Devices that asked to lock this computer, and links to open; see actions.rs.
     lock_requests: Vec<String>,
@@ -486,6 +499,7 @@ pub struct Engine {
     beacon_now: Arc<tokio::sync::Notify>,
     media_commands_ready: Arc<tokio::sync::Notify>,
     actions_ready: Arc<tokio::sync::Notify>,
+    channel_ready: Arc<tokio::sync::Notify>,
     trust_changed: Arc<tokio::sync::Notify>,
     trust_dirty: AtomicBool,
     /// What was last written to the Activity history file.
@@ -589,6 +603,7 @@ impl Engine {
             local_battery: None,
             actions: vec![],
             statuses: vec![],
+            channels: vec![],
             shared_items: vec![],
             libraries: vec![],
             media: vec![],
@@ -608,6 +623,8 @@ impl Engine {
                 local_battery_received: None,
                 local_media: None,
                 local_status: None,
+                local_channels: BTreeMap::new(),
+                channel_inbox: vec![],
                 media_commands: vec![],
                 lock_requests: vec![],
                 open_requests: vec![],
@@ -628,6 +645,7 @@ impl Engine {
             beacon_now: Arc::new(tokio::sync::Notify::new()),
             media_commands_ready: Arc::new(tokio::sync::Notify::new()),
             actions_ready: Arc::new(tokio::sync::Notify::new()),
+            channel_ready: Arc::new(tokio::sync::Notify::new()),
             trust_changed: Arc::new(tokio::sync::Notify::new()),
             trust_dirty: AtomicBool::new(false),
             history_saved: Mutex::new(stored_history),
@@ -1215,7 +1233,8 @@ impl Engine {
     /// active transfers unchanged; callers receive an error and may retry.
     pub fn set_permission(&self, peer: &str, permission: &str, value: &str) -> Result<()> {
         ensure!(
-            GRANT_FEATURES.contains(&permission) || permission == "proximity",
+            GRANT_FEATURES.contains(&permission)
+                || ["proximity", "calls", "screenshots"].contains(&permission),
             "Unknown sharing permission"
         );
         let allowed = match value {
@@ -1248,6 +1267,12 @@ impl Engine {
                 "open" => paired.permissions.open_links = allowed,
                 "status" => paired.permissions.share_status = allowed,
                 "proximity" => paired.permissions.lock_when_away = allowed,
+                "calls" => paired.permissions.pause_for_calls = allowed,
+                "screenshots" => paired.permissions.send_screenshots = allowed,
+                "notifications" => paired.permissions.share_notifications = allowed,
+                "input" => paired.permissions.remote_input = allowed,
+                "commands" => paired.permissions.run_commands = allowed,
+                "photos" => paired.permissions.share_photos = allowed,
                 _ => unreachable!(),
             }
             let permissions = paired.permissions.clone();
@@ -1296,6 +1321,9 @@ impl Engine {
             }
             if permission == "status" {
                 self.send_status(peer, &session);
+            }
+            if allowed && channel::CHANNELS.iter().any(|(_, g)| *g == permission) {
+                self.send_channel_state(peer, &session);
             }
             if permission == "files" && !allowed {
                 session.incoming_changed.notify_one();
@@ -1554,6 +1582,9 @@ impl Engine {
         state.local_media = None;
         state.local_status = None;
         state.snapshot.statuses.clear();
+        state.local_channels.clear();
+        state.channel_inbox.clear();
+        state.snapshot.channels.clear();
         state.snapshot.libraries.clear();
         state.snapshot.discovery_running = false;
         state.snapshot.pairing_requests.clear();
@@ -1821,6 +1852,8 @@ impl Engine {
         s.snapshot.actions.retain(|a| a.peer_id != peer);
         s.snapshot.media.retain(|m| m.peer_id != peer);
         s.snapshot.statuses.retain(|m| m.peer_id != peer);
+        s.snapshot.channels.retain(|m| m.peer_id != peer);
+        s.channel_inbox.retain(|m| m.peer_id != peer);
         s.snapshot.libraries.retain(|m| m.peer_id != peer);
         s.battery_received.remove(peer);
         for t in &mut s.snapshot.transfers {
@@ -2397,6 +2430,7 @@ impl Engine {
                         p.permissions.share_status = false;
                     }
                     s.snapshot.statuses.retain(|m| m.peer_id != peer);
+                    s.snapshot.channels.retain(|m| m.peer_id != peer);
                     s.battery_received.remove(peer);
                     self.save_trust(&s)?;
                     bail!("Device removed pairing");
@@ -2479,6 +2513,14 @@ impl Engine {
                         }
                         Frame::Control(Control::PhoneStatus { status }) => {
                             self.receive_status(peer, status)?;
+                        }
+                        Frame::Control(Control::Channel {
+                            channel,
+                            key,
+                            op,
+                            body,
+                        }) => {
+                            self.receive_channel(peer, &channel, &key, &op, body)?;
                         }
                         Frame::Control(Control::MediaCommand {
                             session_id,

@@ -6,8 +6,8 @@
 //! converges on exactly the engine's snapshot.
 use crate::{BatteryStatus, DeviceAction, FileOffer, GrantRequest};
 use crate::{
-    InvitationMatch, LocalDevice, Message, PairingRequest, Peer, RemoteLibrary, RemoteMedia,
-    RemoteStatus, SharedItem, Snapshot, Transfer,
+    ChannelState, InvitationMatch, LocalDevice, Message, PairingRequest, Peer, RemoteLibrary,
+    RemoteMedia, RemoteStatus, SharedItem, Snapshot, Transfer,
 };
 use serde::{Deserialize, Serialize};
 
@@ -85,6 +85,12 @@ pub enum EngineEvent {
     },
     StatusRemoved {
         peer_id: String,
+    },
+    Channel {
+        state: ChannelState,
+    },
+    ChannelRemoved {
+        id: String,
     },
     HistoryRetention {
         days: u32,
@@ -248,6 +254,14 @@ pub fn diff(before: &Snapshot, after: &Snapshot) -> Vec<EngineEvent> {
         |peer_id| EngineEvent::StatusRemoved { peer_id },
         &mut events,
     );
+    keyed(
+        &before.channels,
+        &after.channels,
+        |s| &s.id,
+        |state| EngineEvent::Channel { state },
+        |id| EngineEvent::ChannelRemoved { id },
+        &mut events,
+    );
     events
 }
 
@@ -304,6 +318,8 @@ pub fn apply(snapshot: &mut Snapshot, events: &[EngineEvent]) {
             EngineEvent::StatusRemoved { peer_id } => {
                 snapshot.statuses.retain(|s| s.peer_id != peer_id)
             }
+            EngineEvent::Channel { state } => upsert(&mut snapshot.channels, state, |s| &s.id),
+            EngineEvent::ChannelRemoved { id } => snapshot.channels.retain(|s| s.id != id),
             EngineEvent::HistoryRetention { days } => snapshot.history_retention_days = days,
             EngineEvent::FileOffer { offer } => upsert(&mut snapshot.file_offers, offer, |o| &o.id),
             EngineEvent::FileOfferRemoved { id } => snapshot.file_offers.retain(|o| o.id != id),

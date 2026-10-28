@@ -35,6 +35,13 @@ fn main() -> Result<()> {
         "lock",
         "awake",
         "open",
+        "volume",
+        "calls",
+        "notifications",
+        "input",
+        "commands",
+        "folders",
+        "photos",
     ]
     .map(String::from)
     .to_vec();
@@ -85,6 +92,10 @@ fn main() -> Result<()> {
         let actions = tokio::spawn(oneconnect_daemon::actions::monitor(
             std::sync::Arc::downgrade(&engine),
         ));
+        let channels = tokio::spawn(oneconnect_daemon::channels::monitor(
+            std::sync::Arc::downgrade(&engine),
+            storage.clone(),
+        ));
         let result = tokio::select! {
             result = oneconnect_daemon::serve(engine.clone(), &storage) => result,
             _ = tokio::signal::ctrl_c() => Ok(()),
@@ -95,6 +106,8 @@ fn main() -> Result<()> {
         let _ = battery.await;
         actions.abort();
         let _ = actions.await;
+        channels.abort();
+        let _ = channels.await;
         result
     });
     engine.stop();

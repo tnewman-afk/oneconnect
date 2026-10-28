@@ -8,6 +8,11 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Lock this computer now, for a quick action.
+pub async fn lock_now() -> Result<(), String> {
+    platform::lock().await
+}
+
 /// A ring stops on its own after this long (plan §11.2).
 pub const RING_LIMIT: Duration = Duration::from_secs(30);
 

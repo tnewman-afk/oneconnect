@@ -69,6 +69,33 @@ pub async fn monitor(engine: Weak<Engine>) {
     }
 }
 
+/// Pause what is playing here, for a phone's call; the player to resume.
+pub async fn pause_playing() -> Option<String> {
+    let status = read().await?;
+    if !status.playing || !status.actions.iter().any(|a| a == "pause") {
+        return None;
+    }
+    control(MediaCommand {
+        peer_id: String::new(),
+        session_id: status.session_id.clone(),
+        action: "pause".into(),
+        position_ms: 0,
+    })
+    .await
+    .ok()?;
+    Some(status.session_id)
+}
+/// Play again after the call, if the same player is still there.
+pub async fn resume(session_id: String) {
+    let _ = control(MediaCommand {
+        peer_id: String::new(),
+        session_id,
+        action: "play".into(),
+        position_ms: 0,
+    })
+    .await;
+}
+
 #[cfg(windows)]
 mod platform {
     use super::*;
