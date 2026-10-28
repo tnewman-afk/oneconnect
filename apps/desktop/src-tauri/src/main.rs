@@ -8,6 +8,7 @@ mod memory;
 mod notify;
 #[rustfmt::skip]
 mod strings;
+mod subscriptions;
 
 use oneconnect_daemon::{Client, Pool};
 use serde::Deserialize;
@@ -351,40 +352,51 @@ async fn service_snapshot(app: tauri::AppHandle) -> Result<Value, String> {
 
 /// Stream engine state to the webview: a snapshot, then event batches. If the
 /// service is missing it is started; if it stops, the stream resumes with a
-/// fresh snapshot. Ends when the webview's channel goes away.
+/// fresh snapshot. Replaced on reload and cancelled on cleanup or window close.
 #[tauri::command]
-fn subscribe_service(app: tauri::AppHandle, channel: Channel<Value>) {
-    std::thread::spawn(move || {
-        let storage = app.state::<ServiceState>().storage.clone();
-        let mut open = true;
-        let mut delay = Duration::from_millis(250);
-        while open {
-            let mut delivered = false;
-            let result = Client::subscribe(&storage, |frame| {
-                delivered = true;
-                open = channel.send(frame).is_ok();
-                open
-            });
-            if !open {
-                break;
-            }
-            if delivered {
-                delay = Duration::from_millis(250);
-            }
-            let error = match result {
-                Ok(()) => "The connection service stopped.".to_owned(),
-                Err(_) => {
-                    let _ = launch_service(&app.state::<ServiceState>());
-                    "The connection service hasn’t responded yet.".to_owned()
+fn subscribe_service(app: tauri::AppHandle, subscription_id: String, channel: Channel<Value>) {
+    let handle = app.clone();
+    app.state::<subscriptions::Subscriptions>()
+        .replace(subscription_id, move || {
+            tauri::async_runtime::spawn(async move {
+                let app = handle;
+                let storage = app.state::<ServiceState>().storage.clone();
+                let mut open = true;
+                let mut delay = Duration::from_millis(250);
+                while open {
+                    let mut delivered = false;
+                    let result = Client::subscribe_async(&storage, |frame| {
+                        delivered = true;
+                        open = channel.send(frame).is_ok();
+                        open
+                    })
+                    .await;
+                    if !open {
+                        break;
+                    }
+                    if delivered {
+                        delay = Duration::from_millis(250);
+                    }
+                    let error = match result {
+                        Ok(()) => "The connection service stopped.".to_owned(),
+                        Err(_) => {
+                            let _ = launch_service(&app.state::<ServiceState>());
+                            "The connection service hasn’t responded yet.".to_owned()
+                        }
+                    };
+                    open = channel
+                        .send(json!({"type":"unavailable","error":error}))
+                        .is_ok();
+                    tokio::time::sleep(delay).await;
+                    delay = (delay * 2).min(Duration::from_secs(5));
                 }
-            };
-            open = channel
-                .send(json!({"type":"unavailable","error":error}))
-                .is_ok();
-            std::thread::sleep(delay);
-            delay = (delay * 2).min(Duration::from_secs(5));
-        }
-    });
+            })
+        });
+}
+
+#[tauri::command]
+fn unsubscribe_service(state: State<'_, subscriptions::Subscriptions>, subscription_id: String) {
+    state.stop(Some(&subscription_id));
 }
 
 #[tauri::command]
@@ -1028,6 +1040,7 @@ fn main() {
             #[cfg(windows)]
             tauri::WindowEvent::Focused(active) => memory::set_active(window, *active),
             tauri::WindowEvent::Destroyed if window.label() == host::MAIN => {
+                window.state::<subscriptions::Subscriptions>().stop(None);
                 host::window_closed(window.app_handle());
             }
             tauri::WindowEvent::DragDrop(drop) => {
@@ -1081,6 +1094,7 @@ fn main() {
                 resource_binary
             };
             let pool = Arc::new(Pool::new(&storage)?);
+            app.manage(subscriptions::Subscriptions::default());
             app.manage(BatchState(batch::Queue::new(std::sync::Arc::new(
                 BatchBackend { pool: pool.clone() },
             ))));
@@ -1143,6 +1157,7 @@ fn main() {
             revoke_pairing_code,
             service_snapshot,
             subscribe_service,
+            unsubscribe_service,
             service_action,
             select_files,
             send_dropped,
@@ -1218,7 +1233,26 @@ mod tests {
 
     #[test]
     fn permissions_allow_only_supported_feature_grants() {
-        for feature in ["files", "text", "battery", "clipboard", "library", "media"] {
+        for feature in [
+            "files",
+            "text",
+            "battery",
+            "clipboard",
+            "library",
+            "media",
+            "ring",
+            "lock",
+            "awake",
+            "open",
+            "status",
+            "notifications",
+            "input",
+            "commands",
+            "photos",
+            "proximity",
+            "calls",
+            "screenshots",
+        ] {
             let request = json!({"action":"set_permission","peerId":"peer","permission":feature,"value":"allow"});
             let parsed = serde_json::from_value::<ServiceAction>(request.clone()).unwrap();
             assert_eq!(serde_json::to_value(parsed).unwrap(), request);
@@ -1275,5 +1309,105 @@ mod tests {
             json!({"action":"set_permission","peerId":"peer","permission":"text","value":true})
         )
         .is_err());
+    }
+
+    #[test]
+    fn every_permission_switch_reaches_the_service_and_persists() {
+        use oneconnect_core::{Engine, EngineConfig};
+        let dir = tempfile::tempdir().unwrap();
+        let config = EngineConfig {
+            storage_dir: dir.path().join("pc"),
+            receive_dir: dir.path().join("received"),
+            bind_address: "127.0.0.1".into(),
+            ..Default::default()
+        };
+        let pc = Engine::start(config.clone()).unwrap();
+        let phone = Engine::start(EngineConfig {
+            storage_dir: dir.path().join("phone"),
+            receive_dir: dir.path().join("phone-received"),
+            bind_address: "127.0.0.1".into(),
+            ..Default::default()
+        })
+        .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let wait = |ready: &dyn Fn() -> bool| {
+            while !ready() {
+                assert!(Instant::now() < deadline, "Permission fixture did not pair");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        phone
+            .connect(&format!("127.0.0.1:{}", pc.snapshot().local_device.port))
+            .unwrap();
+        wait(&|| {
+            !pc.snapshot().pairing_requests.is_empty()
+                && !phone.snapshot().pairing_requests.is_empty()
+        });
+        pc.approve_pairing(&pc.snapshot().pairing_requests[0].id)
+            .unwrap();
+        phone
+            .approve_pairing(&phone.snapshot().pairing_requests[0].id)
+            .unwrap();
+        wait(&|| {
+            pc.snapshot().peers.iter().any(|p| p.paired)
+                && phone.snapshot().peers.iter().any(|p| p.paired)
+        });
+        let peer = phone.snapshot().local_device.id;
+        phone.stop();
+        let permissions = [
+            ("files", "receiveFiles"),
+            ("text", "receiveText"),
+            ("battery", "shareBattery"),
+            ("clipboard", "syncClipboard"),
+            ("library", "shareLibrary"),
+            ("media", "shareMedia"),
+            ("ring", "ringDevice"),
+            ("lock", "lockDevice"),
+            ("awake", "keepAwake"),
+            ("open", "openLinks"),
+            ("status", "shareStatus"),
+            ("notifications", "shareNotifications"),
+            ("input", "remoteInput"),
+            ("commands", "runCommands"),
+            ("photos", "sharePhotos"),
+            ("proximity", "lockWhenAway"),
+            ("calls", "pauseForCalls"),
+            ("screenshots", "sendScreenshots"),
+        ];
+        for (feature, field) in permissions {
+            // Decode exactly as the native command does, then use the actual
+            // daemon dispatcher and trust store with disposable paired devices.
+            for value in ["block", "allow"] {
+                let action: ServiceAction = serde_json::from_value(json!({
+                    "action":"set_permission", "peerId":peer, "permission":feature, "value":value,
+                }))
+                .unwrap();
+                let response =
+                    oneconnect_daemon::dispatch(&pc, serde_json::to_value(action).unwrap());
+                assert_eq!(response["ok"], true, "{feature}: {response}");
+                assert_eq!(
+                    response["snapshot"]["peers"][0]["permissions"][field],
+                    value == "allow",
+                    "{feature}"
+                );
+            }
+        }
+        pc.stop();
+        drop(pc);
+        let restarted = Engine::start(config).unwrap();
+        let saved = serde_json::to_value(
+            restarted
+                .snapshot()
+                .peers
+                .into_iter()
+                .find(|p| p.id == peer)
+                .unwrap()
+                .permissions,
+        )
+        .unwrap();
+        for (_, field) in permissions {
+            assert_eq!(saved[field], true, "{field} was not saved");
+        }
+        restarted.stop();
     }
 }

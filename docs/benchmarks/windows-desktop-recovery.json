@@ -1,0 +1,47 @@
+{
+  "date": "2026-10-28",
+  "source": {
+    "baseCommit": "13c248d",
+    "workingTreeChanges": true,
+    "platform": "Windows x86_64 MSVC",
+    "profile": "debug"
+  },
+  "binaries": {
+    "desktopSha256": "659D54FF62905C0E33F03B1C2679EC1AB5A32E28574F84BE9B5178D987BDDC8A",
+    "daemonSha256": "1587F02B54A5EB8F41B9A2B3FD7BB51BDA07EEE90C1C48C2E6D5EAE5E27E887A",
+    "daemonTargetStagedAndLoadedCopiesMatch": true
+  },
+  "checks": {
+    "coreTests": 94,
+    "daemonTests": 15,
+    "ipcTests": 3,
+    "desktopNativeTests": 29,
+    "desktopFrontendTests": 155,
+    "permissionNamesTested": 18,
+    "quietSubscriptionCancellationCycles": 40,
+    "productionFrontendBuild": "passed",
+    "affectedPackagesStrictClippy": "passed",
+    "workspaceFormatting": "passed"
+  },
+  "runtime": {
+    "serviceSnapshotResponds": true,
+    "pairedPeers": 2,
+    "onlinePeers": 1,
+    "onlinePairedPeers": 1,
+    "pendingPairingRequests": 0,
+    "activeTransfers": 0,
+    "existingIdentityUnchanged": true,
+    "existingPrivateKeyUnchanged": true,
+    "existingTrustFileUnchangedAtRebuild": true,
+    "trustChangedDuringLaterUserInteraction": true,
+    "reconnect": "LAN endpoint reached; pairing completed during user interaction after unlock; stored Tailscale endpoint unreachable",
+    "finalVisualCheck": "passed after unlock: current phone connected with live latency and battery",
+    "featureControls": "Ring, Lock, Keep awake, Open links, Input and Commands visibly enabled without parser errors",
+    "assistantChangedRealDeviceGrants": false,
+    "physicalFeatureActionsTested": false
+  },
+  "limitations": [
+    "Permission tests use disposable mutually paired engine identities.",
+    "No new Android, Linux, installer, physical feature-action or performance evidence."
+  ]
+}

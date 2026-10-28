@@ -3051,6 +3051,7 @@ dependencies = [
  "tauri-plugin-window-state",
  "tauri-winrt-notification",
  "tempfile",
+ "tokio",
  "uuid",
  "webview2-com",
  "windows-core",

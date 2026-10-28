@@ -18,6 +18,12 @@ Build Windows with `npm --prefix apps/desktop run native:build -- --bundles nsis
 
 For browser-only layout work run `npm --prefix apps/desktop run dev`. No devices or transfers are simulated. Native clipboard access, file picking and pairing require the native host.
 
+### Refreshing a development desktop
+
+`npm run build` updates the frontend assets only. After changing native commands or permission names, rebuild the Tauri host as well as the daemon using `native:dev` or `native:build`. A raw `unknown variant` error listing only the original six grants means an older native host is still running. A service with an existing per-user identity continues independently of the window and can also remain older than the newly staged binary.
+
+On Windows, the running resource daemon locks its executable under `target/debug/binaries` (or the corresponding release/isolated target directory). Confirm there are no active transfers, quit the desktop, and stop only the daemon at that exact development path before replacing its resources. Keep `org.oneconnect.app` and the Downloads folder intact to retain identity, pairings, grants and received files. Reopen the rebuilt app and verify its executable path, service path and an online peer; merely closing and reopening the window does not update the service. An isolated `CARGO_TARGET_DIR` avoids build-file locks, but using the same storage still attaches to the already-running daemon.
+
 ## Android
 
 Set `JAVA_HOME` to JDK 21 and `ANDROID_HOME` to your SDK. Install SDK platform 36, build-tools 36.0.0 and NDK 28.2.13676358. The legacy SDK manager accepts `"platforms;android-36"`; newer Android CLI tools accept `android sdk install platforms/android-36`.

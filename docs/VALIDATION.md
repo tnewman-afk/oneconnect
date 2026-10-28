@@ -1,6 +1,26 @@
 # Validation record
 
-Development began 11 October 2026; verification continued through 25 October. This record distinguishes implemented checks from pending hardware/CI evidence. Exact final results are updated after builds finish.
+Development began 11 October 2026; verification continued through 28 October. This record distinguishes implemented checks from pending hardware/CI evidence. Exact final results are updated after builds finish.
+
+## Phase 2 manual-check waiver, 28 October
+
+The owner explicitly waived the remaining Phase 2 manual accessibility and participant usability acceptance checks because participants are unavailable. The waiver covers the 6–8-person task round, observed completion/timing/step-count measurements, SUS ≥ 80, and manual screen-reader, keyboard, display-scaling/large-text, high-contrast and reduced-motion passes. Their status is **waived, not performed or passed**. No SUS score, participant feedback, manual accessibility conformance or new test evidence is claimed.
+
+These requirements no longer block Phase 2 progression. Existing automated accessibility and step-count results remain valid. The waiver does not close outstanding platform checks, Phase 3 physical-device validation, or unrelated security and release gates.
+
+## Windows desktop recovery and Phase 3 grants, 28 October
+
+The running development desktop rejected `ring`, `lock`, `input` and `commands` permission changes with a parser listing only the original six names. Its executable and resource daemon were older than the source checkout and staged service. The daemon still had an online phone session, but local IPC probes were immediately disconnected. Restarting only the desktop released its abandoned connections and restored snapshots without restarting the phone connection.
+
+The fix gives the main window one abortable service stream, cancelled on replacement, effect cleanup and window destruction, including quiet streams. Tests cover 40 successive quiet subscriptions (beyond the 16-connection limit), stale cleanup not cancelling a newer stream, and unmount before native registration. Main-window capabilities now explicitly include cleanup, shared-library picking/previews and PC quick-action/folder settings; a source-boundary test checks every frontend invocation against enabled command permissions.
+
+All 18 permission names pass native command deserialization, actual daemon dispatch, block/allow state changes and trust persistence after an engine restart with disposable mutually paired identities. This includes Ring, Lock, Keep awake, Open links, Input, Commands and the local proximity/call/screenshot preferences. It does not exercise those physical actions or change the existing phone's grants.
+
+An initial unrestricted core run also reproduced the goodbye test's Offline-versus-Paused failure. Inspection found the reader could exit after `stopped` was set but before the writer sent the queued goodbye, aborting the writer. Draining now begins before the write completes, under the existing bounded shutdown; a deterministic regression holds `bye_written` false and verifies the reader waits and ignores input. The final unrestricted run passes **94 core, 15 daemon, 3 IPC and 29 native desktop tests**. **155 frontend tests**, TypeScript/production assets, workspace formatting and strict affected-package Clippy pass. Android, Linux, installers and physical feature actions were not rerun for this follow-up.
+
+The current development desktop and daemon were rebuilt and relaunched. All three generated/staged/loaded daemon copies match. Identity, private-key and trust-file hashes were unchanged immediately after replacement. A direct reconnect reached the previously observed LAN endpoint while the saved Tailscale endpoint was unreachable; online and paired counts were initially separate observations, not proof that the same peer was both. After Windows was unlocked, the visual pass observed a pairing request complete during user interaction. The final snapshot confirms two paired entries (the older one offline), one online paired phone and no pending requests. Identity/key hashes remain unchanged; the trust file reflects the later pairing/settings changes.
+
+The updated native window visibly shows the current phone Connected, live latency and battery. Ring, Lock, Keep awake, Open links, touchpad/keyboard and quick-action settings render enabled without parser errors. The assistant inspected the settings without changing grants or triggering physical feature actions. The [recovery receipt](benchmarks/windows-desktop-recovery.json) records executable hashes and the limited scope of this evidence. This completes the visual check that was initially blocked by the locked desktop.
 
 ## Device tools and Xiaomi checks, 25 October
 
@@ -120,4 +140,4 @@ The battery-enabled packaged daemon at `7f42667` was measured separately: 30.37 
 
 ## Release gates still open
 
-Full KDE parity, physical QR scanning acceptance, persistent resume/directories, photo browsing, remote relays, grants for additional features, system integrations, compatibility adapter, signed installers/updates, security review, accessibility/localization, Linux installation/servicing and physical-device validation remain open. Development artifacts are alpha builds, not a consumer release.
+Full KDE parity, physical QR scanning acceptance, persistent resume/directories, photo browsing, remote relays, grants for additional features, system integrations, compatibility adapter, signed installers/updates, security review, localization, Linux installation/servicing and physical-device validation remain open. The Phase 2 manual accessibility and participant usability checks are waived under the decision above; that waiver is not a claim of accessibility conformance. Development artifacts are alpha builds, not a consumer release.

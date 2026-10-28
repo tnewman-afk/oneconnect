@@ -22,10 +22,18 @@ export async function snapshot(): Promise<ServiceResponse> {
 export function subscribe(onFrame: (frame: ServiceFrame) => void): () => void {
   if (!nativeAvailable) return () => {};
   let active = true;
+  const subscriptionId = crypto.randomUUID();
   const channel = new Channel<ServiceFrame>();
   channel.onmessage = (frame) => { if (active) onFrame(frame); };
-  invoke<void>('subscribe_service', { channel }).catch(() => { if (active) onFrame({ type: 'unavailable', error: t('error.serviceUnreachable') }); });
-  return () => { active = false; };
+  const started = invoke<void>('subscribe_service', { channel, subscriptionId });
+  started.catch(() => { if (active) onFrame({ type: 'unavailable', error: t('error.serviceUnreachable') }); });
+  return () => {
+    if (!active) return;
+    active = false;
+    // Wait for registration so cleanup also works when an effect unmounts
+    // before its native command has run.
+    void started.then(() => invoke<void>('unsubscribe_service', { subscriptionId })).catch(() => {});
+  };
 }
 export async function perform(action: Action): Promise<ServiceResponse> {
   if (!nativeAvailable) throw desktopOnly();

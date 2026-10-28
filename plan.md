@@ -2,7 +2,7 @@
 
 Prepared 26 October 2026 on branch `vs/gifted-pascal-hzfm9o`.
 
-**Implementation status (26 Oct 2026, branch `codex/redesign-plan`):** Phase 0 and Phase 1 of the [roadmap](#14-roadmap) are implemented and covered by automated tests. Phase 2 is mostly implemented; what remains is listed under [Phase 2 progress](#phase-2-progress). Phases 3–5 are not started. Gate items that need physical devices, an Android emulator run, a usability round or manual screen-reader passes are not yet verified. The [feature ledger](docs/FEATURES.md) records what is implemented.
+**Implementation status (28 Oct 2026, branch `codex/redesign-plan`):** Phases 0–2 of the [roadmap](#14-roadmap) are implemented with automated checks. The owner waived Phase 2 manual accessibility and participant usability checks on 28 October because participants are unavailable; these checks were not performed or passed. Other outstanding platform checks remain recorded under [Phase 2 progress](#phase-2-progress). Phase 3 is implemented and undergoing device validation; Phases 4–5 are not started. The [feature ledger](docs/FEATURES.md) records what is implemented.
 
 **Decisions confirmed (26 Oct 2026):** skip code comparison after a QR scan; default-on clipboard, media and battery sharing for devices marked "My device"; Activity history kept 7 days by default, encrypted on the device. See [16](#16-decisions-needed-and-risks).
 
@@ -1257,12 +1257,12 @@ Can ship before the redesign; touches existing screens only.
 **Gate:**
 
 - Step counts in [3.2](#32-unnecessary-steps) met.
-- Usability round passes ([15](#15-how-we-will-measure-success)).
-- WCAG 2.2 AA automated checks and manual screen-reader and keyboard runs pass on Windows, Linux (GNOME and KDE) and Android.
+- Automated WCAG 2.2 AA checks pass.
+- **Waived by owner, 28 Oct 2026:** the participant usability round, SUS ≥ 80 target, observed participant timings/step counts, and manual accessibility passes (screen readers, keyboard, scaling/large text, high contrast and reduced motion). No participants are available. These are waived acceptance requirements, not completed tests or accessibility certification; they do not block Phase 2 progression.
 
 #### Phase 2 progress
 
-Status on 28 Oct 2026. "Done" means implemented with automated tests on this branch; nothing here has been checked on physical devices, an emulator or with users yet. Every implementation item is now done; what remains is the gate.
+Status on 28 Oct 2026. "Done" means implemented with automated tests on this branch. Emulator and Linux evidence is recorded in the Gate row; the Windows follow-up below verifies the desktop command boundary and connection lifecycle. Every implementation item is done. Manual accessibility and participant usability requirements are waived by the owner's 28 October decision; other outstanding physical-device/platform checks remain open.
 
 | Item | Status |
 | --- | --- |
@@ -1272,7 +1272,7 @@ Status on 28 Oct 2026. "Done" means implemented with automated tests on this bra
 | Android structure | Done: stable Devices / Activity / Settings, device screen pushed on phones, navigation rail at ≥ 600 dp and list-detail at ≥ 840 dp; device cards with Send files and Send clipboard; quick-action grid; one Activity thread and composer; device settings in both directions with Ask; Add device sheet (Scan code, Nearby, Other ways); Choose what to share after pairing; Show my code (single-use QR shown by the phone); after a QR scan, one question on the device that showed the code ("Add Pixel 9 (Android phone)? Not now / Add") instead of a code comparison, on both platforms (the scanner consents once its secret is acknowledged over the identity pinned in the code); unread counts; privacy overview and connection checks (service, network, discovery, local network access, battery optimisation) in Settings. `NavigationSuiteScaffold` picks the bar or rail by window size. `ListDetailPaneScaffold` was tried and not kept: on an emulator it lost taps in a device's Activity after scrolling in about half the runs, and the Back key needed two presses, so devices keep the hand-built split at ≥ 840 dp. |
 | Android integrations | Done: received files saved to Downloads/OneConnect via MediaStore (option to keep them private); notification actions Open, Share, Copy, Open link and Accept/Decline; Direct Share target per device; app shortcuts (Send clipboard, Add device); Send clipboard and Pause connections Quick Settings tiles; target and compile SDK 37, so the Android 17 local-network permission flow is live (asked before connecting, status and Fix in Settings). **Not verified:** Tailscale ranges under the local-network permission need a device on Android 17. |
 | Engine features | Done: ask before receiving (`files` = allow / ask / block, `fileWaiting` protocol message gated by the `files.ask` capability, 110 s answer window); send later for text, links and clipboard (sealed outbox, sent on reconnect, expires after 7 days); send later for files through desktop/Android session queues (paired offline devices, seven-day expiry for unsent files, cancellation, Android SAF read grants; queue clears on process exit and UI explains this); Activity history kept across restarts (7-day default, until restart / 7 / 30 days, clear), sealed with ChaCha20-Poly1305 under a key derived from the device identity key, clipboard never stored; trust profiles through the pairing step; grant requests and Test connection from Phase 1. On Linux the identity key file is sealed with ChaCha20-Poly1305 under a key held in the Secret Service (GNOME Keyring, KWallet); older plain keys are sealed on next start, and sessions with no Secret Service keep the private file. |
-| Gate | Automated: WCAG 2.2 AA checks pass on the main desktop screens (axe-core) and Android screens at phone and tablet width (Accessibility Test Framework; it found and we fixed an unlabelled Add device button and a 32 dp sheet handle); step counts for each §3.2 task are asserted through the real screens on both platforms and meet the targets (Android opens a received file in 2 taps in the app, 1 from the notification); the Android UI suite passes on an API 36 emulator; Linux builds, tests and the Secret Service path pass on Ubuntu. **Not verified (needs people or devices):** the usability round and SUS, observed timings, manual screen-reader passes, an Android 17 device, and desktop notification clicks on real Windows and GNOME/KDE sessions. |
+| Gate | Automated: WCAG 2.2 AA checks pass on the main desktop screens (axe-core) and Android screens at phone and tablet width (Accessibility Test Framework; it found and we fixed an unlabelled Add device button and a 32 dp sheet handle); step counts for each §3.2 task are asserted through the real screens on both platforms and meet the targets (Android opens a received file in 2 taps in the app, 1 from the notification); the Android UI suite passes on an API 36 emulator; Linux builds, tests and the Secret Service path pass on Ubuntu. **Waived by owner, 28 Oct:** participant usability/SUS, observed participant timings/step counts and manual accessibility passes; no participant or assistive-technology results are claimed. **Other platform checks remain unverified:** the Android 17-specific permission flows and desktop notification clicks on real Windows and GNOME/KDE sessions. |
 
 ### Phase 3 — Daily-use parity (XL)
 
@@ -1281,6 +1281,10 @@ Ring, Lock, Media both ways with Volume, Pause media during calls, Notifications
 **Gate:** each feature has its direction-specific integration test and permission-denial test in the ledger; physical-device checks per `docs/VALIDATION.md` practice.
 
 #### Phase 3 progress
+
+28 Oct desktop follow-up: the running native host and resource daemon were stale, explaining the six-grant parser errors despite the current interface showing Phase 3 switches. Rebuilt components must be refreshed together. All 18 permission settings now pass native decoding, real daemon dispatch, enable/disable and restart-persistence checks with disposable peers. Window stream replacement/cleanup now releases IPC slots, and shutdown draining preserves queued goodbye reasons. These checks verify permission wiring and lifecycle; the physical actions below still need their direction-specific device pass. See `HANDOFF.md` and `docs/VALIDATION.md` for the evidence.
+
+The unlocked Windows visual pass confirms the current phone connected with battery and live latency, and Ring/Lock/Keep awake/Open links/Input/Commands enabled without parser errors. No physical action was triggered by that inspection; the wider Phase 3 device gate remains open.
 
 | Item | Status |
 | --- | --- |
@@ -1301,7 +1305,7 @@ Ring, Lock, Media both ways with Volume, Pause media during calls, Notifications
 | Photos, Recent photos, Instant screenshots | Done, phone → PC: newest photo thumbnails for devices allowed "See your recent photos", copied with a click; new screenshots sent to devices set to receive them. |
 | Clipboard images and history | Done: images over the shared clipboard both ways (PNG file, announced first); Clipboard history in Activity on the PC. |
 | Widgets | Done: Android home-screen device widget (status, battery, Send clipboard, Ring); Ring in the desktop tray's device menu. |
-| Checks | Windows and Linux: fmt, clippy `-D warnings`, all workspace and desktop host tests; desktop 152 tests and build; Android unit tests, lint and 25 emulator UI tests (API 36). Not yet on physical devices: notification access, media sessions, photo access, call pausing and input need the `docs/VALIDATION.md` device pass. |
+| Checks | Prior Windows/Linux and Android evidence remains as recorded. The 28 Oct Windows follow-up passes 94 core, 15 daemon, 3 IPC and 29 native host tests; desktop 155 tests and production build; formatting and strict Clippy for affected packages. Includes all 18 grants, native capability coverage, 40 quiet subscription replacements and a pending-goodbye-writer regression. Android and Linux were not rerun in this follow-up. Notification access, media sessions, photo access, call pausing and input still need the `docs/VALIDATION.md` physical-device pass. |
 
 ### Phase 4 — Advanced parity (XL)
 
@@ -1333,7 +1337,9 @@ Second screen, Phone camera, Phone screen, Remote connections, Share by link, Br
 | WCAG 2.2 AA | Several failures ([3.5](#35-accessibility-findings)) | Automated pass plus a manual pass on three screen readers |
 | System Usability Scale (moderated tests) | Not measured | ≥ 80 |
 
-**Usability rounds:** 6–8 participants per round, half desktop-first and half phone-first, including at least one screen-reader user and one keyboard-only user.
+**Phase 2 acceptance decision, 28 Oct 2026:** the owner waived the participant usability round, its SUS/time/observed-step targets and manual accessibility passes because participants are unavailable. The targets above remain design goals for future evaluation, not measured results or current Phase 2 blockers. Automated accessibility and step-count checks remain in force. This decision does not waive Phase 3 device validation or unrelated security, platform and release checks.
+
+**Original usability-round design (waived for Phase 2):** 6–8 participants per round, half desktop-first and half phone-first, including at least one screen-reader user and one keyboard-only user.
 
 Six key tasks:
 

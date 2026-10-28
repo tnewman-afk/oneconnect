@@ -134,20 +134,28 @@ impl Client {
     }
     /// Stream state pushes until `on_frame` returns false or the service goes
     /// away. The first frame is a full snapshot; later frames carry events.
-    pub fn subscribe(storage_dir: &Path, mut on_frame: impl FnMut(Value) -> bool) -> Result<()> {
+    pub fn subscribe(storage_dir: &Path, on_frame: impl FnMut(Value) -> bool) -> Result<()> {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?;
-        runtime.block_on(async {
-            let mut stream = open(storage_dir).await?;
-            write_json(&mut stream, &json!({"action":"subscribe"})).await?;
-            loop {
-                let frame = read_json(&mut stream).await?;
-                if !on_frame(frame) {
-                    return Ok(());
-                }
+        runtime.block_on(Self::subscribe_async(storage_dir, on_frame))
+    }
+
+    /// Dropping this future closes the pipe immediately, even while the engine
+    /// is quiet. Window subscriptions must not wait for another state change
+    /// before releasing their connection slot.
+    pub async fn subscribe_async(
+        storage_dir: &Path,
+        mut on_frame: impl FnMut(Value) -> bool,
+    ) -> Result<()> {
+        let mut stream = open(storage_dir).await?;
+        write_json(&mut stream, &json!({"action":"subscribe"})).await?;
+        loop {
+            let frame = read_json(&mut stream).await?;
+            if !on_frame(frame) {
+                return Ok(());
             }
-        })
+        }
     }
 }
 
