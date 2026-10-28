@@ -208,7 +208,10 @@ mod platform {
     }
 
     /// A systemd inhibitor held by a child process, released when dropped.
-    pub struct Awake(tokio::process::Child);
+    pub struct Awake {
+        // Held, not read: dropping it kills the inhibitor (kill_on_drop).
+        _inhibitor: tokio::process::Child,
+    }
     impl Awake {
         pub fn start() -> Option<Self> {
             Command::new("systemd-inhibit")
@@ -223,7 +226,7 @@ mod platform {
                 .kill_on_drop(true)
                 .spawn()
                 .ok()
-                .map(Awake)
+                .map(|child| Awake { _inhibitor: child })
         }
     }
 
