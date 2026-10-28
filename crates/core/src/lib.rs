@@ -307,8 +307,10 @@ struct Session {
     ping_now: tokio::sync::Notify,
     /// Set by a goodbye, so the device can show why it went away.
     bye_reason: Mutex<Option<String>>,
-    /// Our own goodbye reached the socket.
+    /// Our own goodbye reached the socket, or nothing more will be written.
     bye_written: AtomicBool,
+    /// The reader ended: the other device closed its side, or this one stopped reading.
+    reader_done: AtomicBool,
 }
 impl Session {
     fn new(
@@ -334,6 +336,7 @@ impl Session {
             ping_now: tokio::sync::Notify::new(),
             bye_reason: Mutex::new(None),
             bye_written: AtomicBool::new(false),
+            reader_done: AtomicBool::new(false),
         }
     }
 }
@@ -2213,7 +2216,11 @@ impl Engine {
                     },
                     _ = tokio::time::sleep_until(tokio::time::Instant::from_std(battery_due)) => {
                         let Some(engine) = writer_engine.upgrade() else { break };
-                        if engine.stopped.load(Ordering::SeqCst) { break; }
+                        // Stopping still writes what is queued (the goodbye); no more readings.
+                        if engine.stopped.load(Ordering::SeqCst) {
+                            battery_due = Instant::now() + Duration::from_secs(3600);
+                            continue;
+                        }
                         let instant = Instant::now();
                         let mut guard = lock(&engine.state);
                         let (frame, next, expired) = battery.prepare(
@@ -2250,9 +2257,13 @@ impl Engine {
                     break;
                 }
                 if goodbye {
-                    writer_session.bye_written.store(true, Ordering::SeqCst);
+                    // A goodbye is the last frame: close our side cleanly (close_notify, FIN),
+                    // so the device reads it rather than a reset.
+                    let _ = write.shutdown().await;
+                    break;
                 }
             }
+            writer_session.bye_written.store(true, Ordering::SeqCst);
         });
         let ping_session = session.clone();
         let heartbeat = tokio::spawn(async move {
@@ -2304,6 +2315,7 @@ impl Engine {
                 .map_err(|_| anyhow::anyhow!("Connection attempt was cancelled"))?;
         }
         let outcome = reader.await;
+        session.reader_done.store(true, Ordering::SeqCst);
         writer.abort();
         heartbeat.abort();
         outcome.context("Device session ended")?
@@ -2321,7 +2333,13 @@ impl Engine {
         let mut profile_times = std::collections::VecDeque::<Instant>::new();
         let mut deferred_profile: Option<(String, String)> = None;
         loop {
-            ensure!(!self.stopped.load(Ordering::SeqCst), "OneConnect stopped");
+            // After our goodbye, keep reading (and ignoring) until the device
+            // closes its side, so closing ours never resets the connection.
+            let draining = self.stopped.load(Ordering::SeqCst);
+            ensure!(
+                !draining || session.bye_written.load(Ordering::SeqCst),
+                "OneConnect stopped"
+            );
             ensure!(
                 session.authorized.load(Ordering::SeqCst)
                     || Instant::now() < session.pairing_deadline,
@@ -2347,6 +2365,9 @@ impl Engine {
                     }
                 }
             };
+            if draining || self.stopped.load(Ordering::SeqCst) {
+                continue;
+            }
             // A frame and expiry can become ready together. Check again before
             // applying any approval or protected operation from that frame.
             ensure!(

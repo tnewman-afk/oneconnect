@@ -189,9 +189,18 @@ jobs:
           api-level: 36
           arch: x86_64
           target: google_apis
+          # A phone-sized screen: the default 320x640 device leaves controls off screen.
+          profile: pixel_6
+          ram-size: 4096M
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          # Wait for the unlocked user, keep the screen on and unlocked, and hide
+          # "isn't responding" dialogs, which otherwise take touches meant for the app.
           script: |
+            adb -s emulator-5554 wait-for-device shell 'while [ "$(getprop sys.user.0.ce_available)" != "true" ]; do sleep 1; done'
+            adb -s emulator-5554 shell settings put global hide_error_dialogs 1
+            adb -s emulator-5554 shell svc power stayon true
+            adb -s emulator-5554 shell wm dismiss-keyguard
             node scripts/test-android-ui.mjs --serial emulator-5554 --disposable-device
             node scripts/test-android-peer.mjs --serial emulator-5554 --disposable-device --report-id repeat-1
             node scripts/test-android-peer.mjs --serial emulator-5554 --disposable-device --report-id repeat-2

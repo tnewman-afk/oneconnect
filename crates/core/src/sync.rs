@@ -335,11 +335,15 @@ impl Engine {
             })
             .cloned()
             .collect();
-        let deadline = Instant::now() + Duration::from_millis(300);
+        // Wait, briefly, for each goodbye to be written and for the device to
+        // close its side after reading it. Closing first with its frames
+        // unread would reset the connection, and Windows then drops the
+        // goodbye before the device reads it.
+        let deadline = Instant::now() + Duration::from_millis(500);
         while Instant::now() < deadline
-            && sessions
-                .iter()
-                .any(|s| !s.bye_written.load(Ordering::SeqCst))
+            && sessions.iter().any(|s| {
+                !s.bye_written.load(Ordering::SeqCst) || !s.reader_done.load(Ordering::SeqCst)
+            })
         {
             std::thread::sleep(Duration::from_millis(5));
         }
