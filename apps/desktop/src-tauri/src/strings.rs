@@ -35,6 +35,7 @@ pub fn text(key: &str, args: &[(&str, &str)]) -> String {
         "notify.ringing" => &[Part::Arg("device"), Part::Text(" is ringing this device")],
         "notify.ringingBody" => &[Part::Text("Stop it here or on "), Part::Arg("device"), Part::Text(".")],
         "notify.stop" => &[Part::Text("Stop")],
+        "notify.phoneNote" => &[Part::Arg("app"), Part::Text(" on "), Part::Arg("device")],
         "notify.backgroundBody" => &[Part::Text("Files and messages keep arriving. Open OneConnect from your app launcher to see them.")],
         _ => return key.to_owned(),
     };

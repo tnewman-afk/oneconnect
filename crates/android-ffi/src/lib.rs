@@ -110,6 +110,20 @@ fn dispatch(
             engine.update_local_battery(battery_status(request)?)?;
             Ok(Value::Null)
         }
+        "updateMedia" => {
+            engine.update_local_media(
+                serde_json::from_value(request["status"].clone())
+                    .context("Invalid media status")?,
+            )?;
+            Ok(Value::Null)
+        }
+        "finishMediaCommand" => {
+            let command: oneconnect_core::MediaCommand =
+                serde_json::from_value(request["command"].clone())
+                    .context("Invalid media command")?;
+            engine.finish_media_command(&command, request["error"].as_str().map(str::to_owned));
+            Ok(Value::Null)
+        }
         "channelSet" => {
             engine.channel_set(
                 string(request, "channel")?,
@@ -332,6 +346,15 @@ fn await_events(since: i64, timeout_ms: i64) -> Result<Value> {
     let messages = engine.take_channel_messages();
     if !messages.is_empty() {
         response["messages"] = serde_json::to_value(messages)?;
+    }
+    // Playback commands from a device this phone lets control its media.
+    let commands: Vec<_> = engine
+        .take_media_commands()
+        .into_iter()
+        .filter(|c| engine.media_command_allowed(c))
+        .collect();
+    if !commands.is_empty() {
+        response["mediaCommands"] = serde_json::to_value(commands)?;
     }
     *delivered = Some((revision, snapshot));
     Ok(response)

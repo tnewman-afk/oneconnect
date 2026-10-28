@@ -417,3 +417,20 @@ html[data-motion='reduced'] *, html[data-motion='reduced'] *::before, html[data-
 .command-form label.grow { flex: 1 1 200px; }
 .command-form input { width: 100%; }
 .setting-row code { font-size: var(--type-body-s-size); overflow-wrap: anywhere; }
+.notification-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.notification-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card, 12px); padding: 12px 14px; display: grid; gap: 6px; }
+.notification-card p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.notification-head { display: flex; align-items: center; gap: 8px; }
+.notification-head time { margin-left: auto; color: var(--muted); font-size: var(--type-body-s-size); }
+.notification-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.notification-reply { display: flex; gap: 6px; align-items: center; }
+.notification-reply .grow { flex: 1; display: flex; }
+.notification-reply input { width: 100%; }
+.volume-row { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
+.volume-row input[type=range] { flex: 1; }
+.volume-value { min-width: 3.5ch; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.recent-photos { margin-bottom: 12px; }
+.recent-photos ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; gap: 8px; overflow-x: auto; }
+.recent-photo { position: relative; padding: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; width: 72px; height: 72px; background: var(--surface); cursor: pointer; }
+.recent-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.recent-photo-badge { position: absolute; right: 4px; bottom: 4px; color: #fff; filter: drop-shadow(0 0 2px rgba(0,0,0,.7)); }

@@ -684,6 +684,7 @@
     <string name="notify_ringing">%1$s is ringing this device</string>
     <string name="notify_ringing_body">Stop it here or on %1$s.</string>
     <string name="notify_stop" formatted="false">Stop</string>
+    <string name="notify_phone_note">%1$s on %2$s</string>
     <string name="notify_background_body" formatted="false">Files and messages keep arriving. Open OneConnect from your app launcher to see them.</string>
     <string name="settings_shortcuts" formatted="false">Shortcuts</string>
     <string name="settings_global_shortcut" formatted="false">Send clipboard with Ctrl+Alt+V from any app</string>

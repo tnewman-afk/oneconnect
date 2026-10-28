@@ -33,6 +33,7 @@ class ConnectionService : Service() {
     private val owner = java.util.UUID.randomUUID().toString()
     private var batteryObserver: BatteryObserver? = null
     private var statusObserver: StatusObserver? = null
+    private var phoneShare: PhoneShare? = null
     private var destroyed = false
     private var activityNotifications: ActivityNotifications? = null
     private var lastConnected: List<String>? = null
@@ -88,6 +89,8 @@ class ConnectionService : Service() {
                         batteryObserver = null
                         statusObserver?.close()
                         statusObserver = null
+                        phoneShare?.close()
+                        phoneShare = null
                         stopForeground(STOP_FOREGROUND_REMOVE)
                         stopSelf()
                     }
@@ -107,6 +110,7 @@ class ConnectionService : Service() {
                         if (!destroyed && ConnectionRepository.state.value.running) {
                             batteryObserver = BatteryObserver(applicationContext, scope, owner).also { it.start() }
                             statusObserver = StatusObserver(applicationContext, scope, owner).also { it.start() }
+                            phoneShare = PhoneShare(applicationContext, scope).also { it.start() }
                         }
                     }
                     lastMessageId = ConnectionRepository.state.value.snapshot.received.lastOrNull()?.id
@@ -269,6 +273,8 @@ class ConnectionService : Service() {
         batteryObserver = null
         statusObserver?.close()
         statusObserver = null
+        phoneShare?.close()
+        phoneShare = null
         multicast?.let { if (it.isHeld) it.release() }
         scope.cancel()
         // Android may destroy a foreground service; release native sockets and runtime too.

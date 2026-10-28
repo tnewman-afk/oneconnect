@@ -647,6 +647,7 @@
   "notify.ringing": "{device} is ringing this device",
   "notify.ringingBody": "Stop it here or on {device}.",
   "notify.stop": "Stop",
+  "notify.phoneNote": "{app} on {device}",
   "notify.backgroundBody": "Files and messages keep arriving. Open OneConnect from your app launcher to see them.",
   "settings.shortcuts": "Shortcuts",
   "settings.globalShortcut": "Send clipboard with Ctrl+Alt+V from any app",

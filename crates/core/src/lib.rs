@@ -2535,8 +2535,9 @@ impl Engine {
                             };
                             if self.media_command_allowed(&command) {
                                 let mut state = lock(&self.state);
-                                if state.quiet().media_commands.len() < 32 {
-                                    state.quiet().media_commands.push(command);
+                                if state.media_commands.len() < 32 {
+                                    // Not quiet: waiters on state changes (the Android pump) wake for it.
+                                    state.media_commands.push(command);
                                     // The player provider acts at once, not on a tick.
                                     self.media_commands_ready.notify_one();
                                 }

@@ -34,6 +34,8 @@ internal val wireJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 @Serializable data class GrantRequest(val id: String, val peerId: String, val feature: String, val requestedAt: Long = 0)
 @Serializable data class SharedItem(val id: String, val name: String, val size: Long, val photo: Boolean = false)
 @Serializable data class RemoteLibrary(val peerId: String, val requestId: String = "", val items: List<SharedItem> = emptyList(), val nextOffset: Int? = null, val loading: Boolean = false, val error: String? = null)
+/** A playback command from a device this phone lets control its media. */
+@Serializable data class MediaCommand(val peerId: String, val sessionId: String, val action: String, val positionMs: Long = 0)
 @Serializable data class MediaStatus(val sessionId: String, val title: String = "", val artist: String = "", val playing: Boolean = false, val positionMs: Long = 0, val durationMs: Long = 0, val actions: List<String> = emptyList())
 @Serializable data class RemoteMedia(val peerId: String, val status: MediaStatus, val updatedAt: Long, val error: String? = null)
 /** Signal (0-4), network, storage in bytes and ringer, shared with devices this phone allows. */

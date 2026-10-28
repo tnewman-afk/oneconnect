@@ -505,6 +505,34 @@ pub fn notifications(before: &Snapshot, list: &[EngineEvent]) -> Vec<Note> {
                     )],
                 });
             }
+            // A phone notification that is new here, not one updated in place.
+            EngineEvent::Channel { state }
+                if state.channel == "notifications"
+                    && !before.channels.iter().any(|s| s.id == state.id) =>
+            {
+                let field = |name: &str| state.body[name].as_str().unwrap_or_default().to_owned();
+                let device = peer_name(before, &state.peer_id);
+                let (title, app) = (field("title"), field("appName"));
+                let body = short(&field("text"), 200);
+                let source = text("notify.phoneNote", &[("app", &app), ("device", &device)]);
+                notes.push(Note {
+                    title: if title.is_empty() {
+                        app.clone()
+                    } else {
+                        short(&title, 120)
+                    },
+                    body: Some(if body.is_empty() {
+                        source
+                    } else {
+                        format!(
+                            "{body}
+{source}"
+                        )
+                    }),
+                    target: format!("device/{}", state.peer_id),
+                    buttons: vec![],
+                });
+            }
             EngineEvent::PairingRequest { request }
                 if !before.pairing_requests.iter().any(|r| r.id == request.id) =>
             {
@@ -914,6 +942,19 @@ mod tests {
         let ring: EngineEvent = serde_json::from_value(json!({"type":"action","action":{"id":"in:p:ring","peerId":"p","kind":"ring","incoming":true,"since":1}})).unwrap();
         let rang = notifications(&before, &[ring]);
         assert_eq!(rang[0].title, "Pixel 9 is ringing this device");
+        let note: EngineEvent = serde_json::from_value(json!({"type":"channel","state":{"id":"p/notifications/n1","peerId":"p","channel":"notifications","key":"n1","body":{"title":"Sam","appName":"Chat","text":"Lunch?"},"updatedAt":1}})).unwrap();
+        let shown = notifications(&before, &[note.clone()]);
+        assert_eq!(shown[0].title, "Sam");
+        assert_eq!(
+            shown[0].body.as_deref(),
+            Some(
+                "Lunch?
+Chat on Pixel 9"
+            )
+        );
+        // Volume and other channel state never notify.
+        let volume: EngineEvent = serde_json::from_value(json!({"type":"channel","state":{"id":"p/volume/output","peerId":"p","channel":"volume","key":"output","body":{"level":3},"updatedAt":1}})).unwrap();
+        assert!(notifications(&before, &[volume]).is_empty());
         assert_eq!(
             rang[0].buttons,
             [("Stop".to_owned(), "stopring:p".to_owned())]

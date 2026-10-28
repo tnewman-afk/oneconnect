@@ -649,6 +649,7 @@ export interface StringParams {
   "notify.ringing": { "device": string | number };
   "notify.ringingBody": { "device": string | number };
   "notify.stop": undefined;
+  "notify.phoneNote": { "app": string | number; "device": string | number };
   "notify.backgroundBody": undefined;
   "settings.shortcuts": undefined;
   "settings.globalShortcut": undefined;
@@ -3693,6 +3694,17 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "notify.stop": [
     "Stop"
+  ],
+  "notify.phoneNote": [
+    {
+      "type": "arg",
+      "name": "app"
+    },
+    " on ",
+    {
+      "type": "arg",
+      "name": "device"
+    }
   ],
   "notify.backgroundBody": [
     "Files and messages keep arriving. Open OneConnect from your app launcher to see them."

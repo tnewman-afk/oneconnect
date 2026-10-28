@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -200,6 +201,13 @@ private val YOU_CAN = mapOf("files" to R.string.you_can_files, "text" to R.strin
     val editable = state.running
     val online = state.running && peer.paired && peer.online
     val requests = state.snapshot.grantRequests.filter { it.peerId == peer.id && it.feature in FEATURES }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // Notification and photo sharing need Android's own permission as well as this device's.
+    var listenerAccess by remember { mutableStateOf(PhoneListener.hasAccess(context)) }
+    var muted by remember { mutableStateOf(PhoneListener.mutedApps(context)) }
+    LifecycleResumeEffect(Unit) { listenerAccess = PhoneListener.hasAccess(context); muted = PhoneListener.mutedApps(context); onPauseOrDispose {} }
+    val photoPermission = if (android.os.Build.VERSION.SDK_INT >= 33) android.Manifest.permission.READ_MEDIA_IMAGES else android.Manifest.permission.READ_EXTERNAL_STORAGE
+    val askPhotos = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         requests.forEach { request ->
             item(key = "ask-${request.id}") {
@@ -233,7 +241,32 @@ private val YOU_CAN = mapOf("files" to R.string.you_can_files, "text" to R.strin
             item(key = "can-$feature") {
                 DevicePermissionToggle(stringResource(GRANT_LABELS.getValue(feature)), peer.permissions.allows(feature), editable, motion) { allow ->
                     onCommand("setPermission", listOf("peerId" to peer.id, "permission" to feature, "value" to if (allow) "allow" else "block"))
+                    if (allow && feature == "notifications" && !listenerAccess) context.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                    if (allow && feature == "photos" && context.checkSelfPermission(photoPermission) != android.content.pm.PackageManager.PERMISSION_GRANTED) askPhotos.launch(photoPermission)
                 }
+            }
+            if (feature == "notifications" && peer.permissions.shareNotifications && !listenerAccess) item(key = "access-notifications") {
+                AccessRow(stringResource(R.string.notifications_access), stringResource(R.string.notifications_access_help)) {
+                    context.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                }
+            }
+            if (feature == "notifications" && peer.permissions.shareNotifications) muted.sorted().forEach { app ->
+                item(key = "muted-$app") {
+                    val label = remember(app) { runCatching { context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(app, 0)).toString() }.getOrDefault(app) }
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.notifications_muted) + " · " + label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TextButton(onClick = { PhoneListener.setMuted(context, app, false); muted = PhoneListener.mutedApps(context) }) { Text(stringResource(R.string.notifications_unmute, label)) }
+                    }
+                }
+            }
+            if (feature == "photos" && peer.permissions.sharePhotos && context.checkSelfPermission(photoPermission) != android.content.pm.PackageManager.PERMISSION_GRANTED) item(key = "access-photos") {
+                AccessRow(stringResource(R.string.photos_access), stringResource(R.string.photos_access_help)) { askPhotos.launch(photoPermission) }
+            }
+        }
+        item(key = "screenshots") {
+            DevicePermissionToggle(stringResource(R.string.device_settings_send_screenshots), peer.permissions.sendScreenshots, editable, motion) { allow ->
+                onCommand("setPermission", listOf("peerId" to peer.id, "permission" to "screenshots", "value" to if (allow) "allow" else "block"))
+                if (allow && context.checkSelfPermission(photoPermission) != android.content.pm.PackageManager.PERMISSION_GRANTED) askPhotos.launch(photoPermission)
             }
         }
         item { Text(stringResource(R.string.grant_off_note), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -268,4 +301,14 @@ private val YOU_CAN = mapOf("files" to R.string.you_can_files, "text" to R.strin
 
 @Composable private fun SectionTitle(text: String) {
     Text(text, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp).semantics { heading() })
+}
+
+/** "Allow notification access": Android's own permission, next to the switch that needs it. */
+@Composable private fun AccessRow(title: String, help: String, onClick: () -> Unit) {
+    Surface(shape = RoundedCornerShape(Tokens.Radius.card), color = MaterialTheme.colorScheme.secondaryContainer) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(help, style = MaterialTheme.typography.bodyMedium)
+            Button(onClick = onClick) { Text(title) }
+        }
+    }
 }

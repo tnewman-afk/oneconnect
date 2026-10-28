@@ -98,6 +98,41 @@ describe('device-first desktop shell', () => {
     render(<App />);
     expect(await screen.findByText('See its status: Pixel 9 hasn’t allowed this.')).toBeVisible();
   });
+  it('answers, dismisses and mutes the phone’s notifications, and copies a recent photo', async () => {
+    const user = userEvent.setup();
+    const sharing = { ...phone, capabilities: { 'notifications.share': 1, 'photos.share': 1, notifications: 1, photos: 1 }, grantsFromPeer: ['files', 'text', 'notifications', 'photos', 'media'] };
+    const note = { app: 'com.chat', appName: 'Chat', title: 'Sam', text: 'Lunch?', time: now, actions: [{ index: 0, title: 'Reply', reply: true }, { index: 1, title: 'Mark read', reply: false }] };
+    const photo = { id: 7, name: 'IMG_7.jpg', size: 10, taken: now, thumb: 'AA==' };
+    start({ ...data, peers: [sharing], channels: [
+      { id: 'phone/notifications/n1', peerId: 'phone', channel: 'notifications', key: 'n1', body: note, updatedAt: now },
+      { id: 'phone/photos/recent:7', peerId: 'phone', channel: 'photos', key: 'recent:7', body: photo, updatedAt: now },
+    ] });
+    vi.mocked(service.perform).mockResolvedValue({ ok: true, revision: 2 });
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'Copy IMG_7.jpg to this PC' }));
+    expect(service.perform).toHaveBeenCalledWith({ action: 'channel_send', peerId: 'phone', channel: 'photos', key: 'get', body: { id: 7 } });
+    await user.click(screen.getByRole('tab', { name: 'Notifications' }));
+    expect(screen.getByText('Lunch?')).toBeVisible();
+    await user.type(screen.getByRole('textbox', { name: 'Reply to Sam' }), 'Sure');
+    await user.click(screen.getByRole('button', { name: 'Send reply' }));
+    expect(service.perform).toHaveBeenCalledWith({ action: 'channel_send', peerId: 'phone', channel: 'notifications', key: 'reply', body: { key: 'n1', index: 0, text: 'Sure' } });
+    await user.click(screen.getByRole('button', { name: 'Mark read' }));
+    expect(service.perform).toHaveBeenCalledWith({ action: 'channel_send', peerId: 'phone', channel: 'notifications', key: 'action', body: { key: 'n1', index: 1 } });
+    await user.click(screen.getByRole('button', { name: 'Dismiss: Sam' }));
+    expect(service.perform).toHaveBeenCalledWith({ action: 'channel_send', peerId: 'phone', channel: 'notifications', key: 'dismiss', body: { key: 'n1' } });
+    await user.click(screen.getByRole('button', { name: 'Don’t share Chat' }));
+    expect(service.perform).toHaveBeenCalledWith({ action: 'channel_send', peerId: 'phone', channel: 'notifications', key: 'mute', body: { app: 'com.chat' } });
+  });
+  it('changes the volume of a device that lets this PC control its media', async () => {
+    const user = userEvent.setup();
+    start({ ...data, peers: [{ ...phone, grantsFromPeer: ['files', 'text', 'media'] }], channels: [{ id: 'phone/volume/output', peerId: 'phone', channel: 'volume', key: 'output', body: { level: 40, muted: false }, updatedAt: now }] });
+    vi.mocked(service.perform).mockResolvedValue({ ok: true, revision: 2 });
+    render(<App />);
+    await user.click(await screen.findByRole('tab', { name: 'Media' }));
+    expect(screen.getByRole('slider', { name: 'Volume' })).toHaveValue('40');
+    await user.click(screen.getByRole('button', { name: 'Mute' }));
+    expect(service.perform).toHaveBeenCalledWith({ action: 'channel_send', peerId: 'phone', channel: 'volume', key: 'set', body: { muted: true } });
+  });
   it('never offers Ring or Lock to a device that can’t do them', async () => {
     start({ ...data, peers: [{ ...phone, grantsFromPeer: ['files', 'text', 'ring', 'lock'] }] });
     render(<App />);

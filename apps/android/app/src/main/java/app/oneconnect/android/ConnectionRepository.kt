@@ -121,6 +121,9 @@ object ConnectionRepository {
      * connections run; the native wait does not hold the engine gate.
      */
     private val channelFlow = MutableSharedFlow<ChannelMessage>(extraBufferCapacity = 64)
+    private val mediaCommandFlow = MutableSharedFlow<MediaCommand>(extraBufferCapacity = 32)
+    /** Playback commands for this phone's player. */
+    val mediaCommands: SharedFlow<MediaCommand> = mediaCommandFlow.asSharedFlow()
     /** Requests and replies from other devices over channels; see crates/core/src/channel.rs. */
     val channelMessages: SharedFlow<ChannelMessage> = channelFlow.asSharedFlow()
 
@@ -138,6 +141,9 @@ object ConnectionRepository {
                 val result = response.getValue("result").jsonObject
                 (result["messages"] as? JsonArray)?.forEach { element ->
                     runCatching { wireJson.decodeFromJsonElement<ChannelMessage>(element) }.getOrNull()?.let(::onChannelMessage)
+                }
+                (result["mediaCommands"] as? JsonArray)?.forEach { element ->
+                    runCatching { wireJson.decodeFromJsonElement<MediaCommand>(element) }.getOrNull()?.let(mediaCommandFlow::tryEmit)
                 }
                 val batch = decodeBatch(result, mirror, since)
                 if (batch == null) { mirrorRevision = -1L; continue }
@@ -220,6 +226,18 @@ object ConnectionRepository {
             mutable.update { it.copy(notice = if (error == null) uiText(R.string.command_done, name, peer) else uiText(R.string.command_failed, name, error)) }
         }
         channelFlow.tryEmit(message)
+    }
+
+    /** What this phone is playing, for devices it lets control its media; null when nothing is. */
+    suspend fun updateLocalMedia(status: MediaStatus?): Boolean = withContext(Dispatchers.IO) {
+        if (!mutable.value.running) return@withContext false
+        runCatching { nativeGate.transaction { callLocked("updateMedia", mapOf("status" to (status?.let { wireJson.encodeToJsonElement(it) } ?: JsonNull))) } }.isSuccess
+    }
+
+    suspend fun finishMediaCommand(command: MediaCommand, error: String?) = withContext(Dispatchers.IO) {
+        if (mutable.value.running) runCatching { nativeGate.transaction {
+            callLocked("finishMediaCommand", mapOf("command" to wireJson.encodeToJsonElement(command), "error" to (error?.let(::JsonPrimitive) ?: JsonNull)))
+        } }
     }
 
     /** Share one piece of this phone's state with devices it allows; null stops sharing it. */
