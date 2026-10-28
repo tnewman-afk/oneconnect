@@ -150,3 +150,44 @@ fn trust_saved_before_actions_existed_keeps_them_off() {
         .iter()
         .all(|g| !ACTIONS.contains(&g.as_str())));
 }
+
+#[test]
+fn forgetting_or_pairing_again_clears_actions_and_proximity_but_keeps_basics() {
+    let mut permissions = PeerPermissions {
+        receive_files: false,
+        ring_device: true,
+        lock_device: true,
+        keep_awake: true,
+        lock_when_away: true,
+        share_media: true,
+        ..PeerPermissions::default()
+    };
+    permissions.reset_consent();
+    assert_eq!(
+        permissions,
+        PeerPermissions {
+            receive_files: false,
+            ..PeerPermissions::default()
+        }
+    );
+}
+
+#[test]
+fn proximity_lock_is_a_local_setting_never_sent_as_a_grant() {
+    let root = tempfile::tempdir().unwrap();
+    let phone = engine(root.path(), "Phone", &["ring"]);
+    let pc = engine(root.path(), "PC", &["ring", "lock", "awake"]);
+    let (phone_id, pc_id) = pair(&phone, &pc);
+    pc.set_permission(&phone_id, "proximity", "allow").unwrap();
+    assert!(pc
+        .snapshot()
+        .peers
+        .iter()
+        .any(|p| p.id == phone_id && p.permissions.lock_when_away));
+    pc.set_permission(&phone_id, "ring", "allow").unwrap();
+    until(|| grants(&phone, &pc_id).iter().any(|g| g == "ring"));
+    assert!(!grants(&phone, &pc_id).iter().any(|g| g == "proximity"));
+    assert!(phone.request_grant(&pc_id, "proximity").is_err());
+    phone.stop();
+    pc.stop();
+}

@@ -149,6 +149,18 @@ describe('device-first desktop shell', () => {
     await user.click(row);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Pixel 9, Android phone, Connected, Battery 78%, charging' })).toBeVisible());
   });
+  it('locks this PC when a device leaves only after it is switched on', async () => {
+    const user = userEvent.setup();
+    start({ ...data, peers: [phone] });
+    vi.mocked(service.perform).mockResolvedValue({ ok: true, revision: 2 });
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'Pixel 9 settings' }));
+    const toggle = await screen.findByRole('switch', { name: 'Lock this PC automatically' });
+    expect(toggle).not.toBeChecked();
+    expect(screen.getByText('Locks as soon as Pixel 9 disconnects, unless you paused it there. Unlocking is always up to you.')).toBeVisible();
+    await user.click(toggle);
+    expect(service.perform).toHaveBeenCalledWith({ action: 'set_permission', peerId: 'phone', permission: 'proximity', value: 'allow' });
+  });
   it('opens device settings with both directions and asks for missing access', async () => {
     const user = userEvent.setup();
     start({ ...data, peers: [phone] });

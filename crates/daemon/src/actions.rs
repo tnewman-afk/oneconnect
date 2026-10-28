@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Ring, Lock and Keep awake on this computer, for devices allowed to ask.
 //! The engine holds the requests; consent is checked again here before acting.
-use oneconnect_core::Engine;
+use oneconnect_core::{Engine, Peer, Presence};
 use std::{
+    collections::HashMap,
     sync::Weak,
     time::{Duration, Instant},
 };
@@ -18,6 +19,7 @@ pub async fn monitor(engine: Weak<Engine>) {
     drop(first);
     let mut ringing: Option<(String, Instant, platform::Ring)> = None;
     let mut awake: Option<platform::Awake> = None;
+    let mut online: HashMap<String, bool> = HashMap::new();
     loop {
         tokio::select! {
             _ = signal.notified() => {}
@@ -34,8 +36,17 @@ pub async fn monitor(engine: Weak<Engine>) {
             };
             engine.finish_lock(&peer, error);
         }
-        let incoming: Vec<_> = engine
-            .snapshot()
+        let snapshot = engine.snapshot();
+        // Proximity lock: an opted-in device left (not paused on purpose).
+        if !departed(&online, &snapshot.peers).is_empty() {
+            let _ = platform::lock().await;
+        }
+        online = snapshot
+            .peers
+            .iter()
+            .map(|p| (p.id.clone(), p.online))
+            .collect();
+        let incoming: Vec<_> = snapshot
             .actions
             .into_iter()
             .filter(|a| a.incoming && engine.action_allowed(&a.peer_id, &a.kind))
@@ -63,6 +74,57 @@ pub async fn monitor(engine: Weak<Engine>) {
         } else if !keep {
             awake = None;
         }
+    }
+}
+
+/// Devices with "Lock this PC when it leaves" that were online and no longer
+/// are. A pause the person chose doesn't count; unlocking is never automatic.
+pub fn departed(was_online: &HashMap<String, bool>, peers: &[Peer]) -> Vec<String> {
+    peers
+        .iter()
+        .filter(|p| {
+            p.paired
+                && p.permissions.lock_when_away
+                && !p.online
+                && p.presence != Presence::Paused
+                && was_online.get(&p.id) == Some(&true)
+        })
+        .map(|p| p.id.clone())
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn locks_only_when_an_opted_in_device_leaves_without_a_pause() {
+        let mut phone = Peer::unpaired("phone", "Pixel 9", "android", "phone", "");
+        phone.paired = true;
+        phone.permissions.lock_when_away = true;
+        let was = HashMap::from([("phone".to_owned(), true)]);
+        assert_eq!(departed(&was, std::slice::from_ref(&phone)), ["phone"]);
+        // Still here, never seen online, paused on purpose, or not opted in: no lock.
+        assert!(departed(
+            &was,
+            &[Peer {
+                online: true,
+                ..phone.clone()
+            }]
+        )
+        .is_empty());
+        assert!(departed(&HashMap::new(), std::slice::from_ref(&phone)).is_empty());
+        assert!(departed(
+            &was,
+            &[Peer {
+                presence: Presence::Paused,
+                ..phone.clone()
+            }]
+        )
+        .is_empty());
+        let mut off = phone.clone();
+        off.permissions.lock_when_away = false;
+        assert!(departed(&was, &[off]).is_empty());
     }
 }
 

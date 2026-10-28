@@ -1,5 +1,5 @@
 import { t } from './i18n';
-export interface PeerPermissions { receiveFiles: boolean; receiveText: boolean; shareBattery?: boolean; syncClipboard?: boolean; shareLibrary?: boolean; shareMedia?: boolean; askFiles?: boolean; ringDevice?: boolean; lockDevice?: boolean; keepAwake?: boolean }
+export interface PeerPermissions { receiveFiles: boolean; receiveText: boolean; shareBattery?: boolean; syncClipboard?: boolean; shareLibrary?: boolean; shareMedia?: boolean; askFiles?: boolean; ringDevice?: boolean; lockDevice?: boolean; keepAwake?: boolean; lockWhenAway?: boolean }
 /** A ring or keep-awake in progress; `incoming` when another device is doing it here. */
 export interface DeviceAction { id: string; peerId: string; kind: 'ring' | 'awake'; incoming: boolean; since: number; error?: string | null }
 /** "Pixel 9 wants to send report.pdf", waiting for Accept or Decline. */
@@ -110,7 +110,7 @@ export type Action =
   | { action: 'connect'; address: string }
   | { action: 'approve_pairing' | 'reject_pairing'; requestId: string }
   | { action: 'unpair'; peerId: string }
-  | { action: 'set_permission'; peerId: string; permission: Feature; value: 'allow' | 'block' | 'ask' }
+  | { action: 'set_permission'; peerId: string; permission: Feature | 'proximity'; value: 'allow' | 'block' | 'ask' }
   | { action: 'request_action'; peerId: string; kind: ActionKind; active: boolean }
   | { action: 'stop_action'; peerId: string; kind: ActionKind }
   | { action: 'send_text'; peerId: string; text: string; kind: 'text' | 'clipboard' | 'clipboardSync' | 'link' }

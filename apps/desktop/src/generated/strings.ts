@@ -206,6 +206,9 @@ export interface StringParams {
   "deviceSettings.youCan": undefined;
   "deviceSettings.youCanHelp": { "device": string | number };
   "deviceSettings.youCanUnknown": { "device": string | number };
+  "deviceSettings.whenAway": { "device": string | number };
+  "deviceSettings.lockWhenAway": undefined;
+  "deviceSettings.lockWhenAwayHelp": { "device": string | number };
   "deviceSettings.sharedCount": { "count": number };
   "deviceSettings.connection": undefined;
   "deviceSettings.status": undefined;
@@ -1633,6 +1636,25 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
       "name": "device"
     },
     " to see this."
+  ],
+  "deviceSettings.whenAway": [
+    "When ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " leaves"
+  ],
+  "deviceSettings.lockWhenAway": [
+    "Lock this PC automatically"
+  ],
+  "deviceSettings.lockWhenAwayHelp": [
+    "Locks as soon as ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " disconnects, unless you paused it there. Unlocking is always up to you."
   ],
   "deviceSettings.sharedCount": [
     {

@@ -162,6 +162,17 @@ pub struct PeerPermissions {
     pub ring_device: bool,
     pub lock_device: bool,
     pub keep_awake: bool,
+    /// Local only, never a grant: lock this computer when the device leaves.
+    pub lock_when_away: bool,
+}
+impl PeerPermissions {
+    /// A new pairing, or forgetting a device, needs fresh consent for
+    /// everything beyond the basics.
+    pub fn reset_consent(&mut self) {
+        let basics = (self.receive_files, self.receive_text);
+        *self = Self::default();
+        (self.receive_files, self.receive_text) = basics;
+    }
 }
 impl Default for PeerPermissions {
     fn default() -> Self {
@@ -176,6 +187,7 @@ impl Default for PeerPermissions {
             ring_device: false,
             lock_device: false,
             keep_awake: false,
+            lock_when_away: false,
         }
     }
 }

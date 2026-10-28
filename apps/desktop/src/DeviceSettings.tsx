@@ -103,6 +103,14 @@ export default function DeviceSettings({ peer, data, localBattery, available, se
       })}</ul>}
     </section>
 
+    <section className="settings-section" aria-labelledby="when-away"><h2 id="when-away">{t('deviceSettings.whenAway', { device: peer.name })}</h2>
+      {(() => {
+        const on = peer.permissions?.lockWhenAway === true;
+        const action: Action = { action: 'set_permission', peerId: peer.id, permission: 'proximity', value: on ? 'block' : 'allow' };
+        return <PermissionSwitch label={t('deviceSettings.lockWhenAway')} description={t('deviceSettings.lockWhenAwayHelp', { device: peer.name })} allowed={on} disabled={!editable} pending={service.pending(actionKey(action))} error={service.errorFor(actionKey(action))} onChange={() => void service.run(action)} />;
+      })()}
+    </section>
+
     <section className="settings-section" aria-labelledby="connection"><h2 id="connection">{t('deviceSettings.connection')}</h2>
       <div className="setting-row"><div><strong>{t('deviceSettings.status')}</strong><p>{deviceStatus(available, peer)}</p></div><button className="button small secondary" disabled={!online} aria-busy={service.pending(testKey) || undefined} onClick={() => void service.run({ action: 'test_connection', peerId: peer.id })}>{service.pending(testKey) ? <LoaderCircle size={15} className="spin" /> : <Wifi size={15} />}{t('action.testConnection')}</button></div>
       {service.errorFor(testKey) && <p className="error-text inline" role="alert">{service.errorFor(testKey)}</p>}

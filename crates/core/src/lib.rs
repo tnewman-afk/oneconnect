@@ -1180,11 +1180,7 @@ impl Engine {
             if let Some(p) = s.snapshot.peers.iter_mut().find(|p| p.id == peer) {
                 p.paired = false;
                 p.battery = None;
-                p.permissions.share_battery = false;
-                p.permissions.sync_clipboard = false;
-                p.permissions.share_library = false;
-                p.permissions.share_media = false;
-                p.permissions.ask_files = false;
+                p.permissions.reset_consent();
             }
             s.battery_received.remove(peer);
             // Forgetting a device drops what was waiting for it.
@@ -1209,7 +1205,7 @@ impl Engine {
     /// active transfers unchanged; callers receive an error and may retry.
     pub fn set_permission(&self, peer: &str, permission: &str, value: &str) -> Result<()> {
         ensure!(
-            GRANT_FEATURES.contains(&permission),
+            GRANT_FEATURES.contains(&permission) || permission == "proximity",
             "Unknown sharing permission"
         );
         let allowed = match value {
@@ -1239,6 +1235,7 @@ impl Engine {
                 "ring" => paired.permissions.ring_device = allowed,
                 "lock" => paired.permissions.lock_device = allowed,
                 "awake" => paired.permissions.keep_awake = allowed,
+                "proximity" => paired.permissions.lock_when_away = allowed,
                 _ => unreachable!(),
             }
             let permissions = paired.permissions.clone();
@@ -2024,10 +2021,7 @@ impl Engine {
                 // A new pairing requires a new disclosure decision. Retaining an
                 // old battery opt-in after either side forgets trust is unsafe.
                 if !(trusted && paired) {
-                    permissions.share_battery = false;
-                    permissions.sync_clipboard = false;
-                    permissions.share_library = false;
-                    permissions.share_media = false;
+                    permissions.reset_consent();
                 }
                 let endpoint = SocketAddr::new(address.ip(), port).to_string();
                 let mut peer = Peer::unpaired(&peer_id, &name, &platform, &device_type, &endpoint);

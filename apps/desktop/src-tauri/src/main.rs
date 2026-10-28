@@ -94,6 +94,8 @@ enum FeaturePermission {
     Ring,
     Lock,
     Awake,
+    /// Local only: lock this PC when the device leaves.
+    Proximity,
 }
 
 /// Ring, Lock and Keep awake on another device.

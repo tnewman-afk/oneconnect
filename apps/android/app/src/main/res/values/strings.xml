@@ -214,6 +214,9 @@
     <string name="device_settings_you_can" formatted="false">You can</string>
     <string name="device_settings_you_can_help">%1$s controls these. Ask for anything that’s missing.</string>
     <string name="device_settings_you_can_unknown">%1$s hasn’t said what it allows yet. Update OneConnect on %1$s to see this.</string>
+    <string name="device_settings_when_away">When %1$s leaves</string>
+    <string name="device_settings_lock_when_away" formatted="false">Lock this PC automatically</string>
+    <string name="device_settings_lock_when_away_help">Locks as soon as %1$s disconnects, unless you paused it there. Unlocking is always up to you.</string>
     <plurals name="device_settings_shared_count">
         <item quantity="one">%1$d file shared from this PC</item>
         <item quantity="other">%1$d files shared from this PC</item>
