@@ -56,6 +56,13 @@ Left for a device pass (see `docs/VALIDATION.md`): notification access, media se
 
 CI follow-up (PR #2 was merged before its last CI run finished): the "Android UI and encrypted desktop integration" job had failed on this branch since Phase 1. Fixed in the merge: the emulator setup (phone-sized device, unlocked user, hidden ANR dialogs), the native integration test's stale expectations (scan consent, sent messages in Activity) and the report checker's test count (25). Locally the UI suite passes 25/25 and the desktop round trip 3/3, but confirm the job is green on `main`'s next run and fix anything left.
 
+## Next session (2026-10-28, picked up from here)
+
+- `main` = PR #2 merge (ad8c5ce). `codex/redesign-plan` is ahead of `main` by ChatGPT's `ade2fd8` (desktop service lifecycle, Tauri permissions for `pc_settings`/`set_pc_settings`/`add_shared_folder` and library commands, IPC tests) plus a test-timing fix for `cancelled_caller_before_hello_cannot_register_a_late_session` (it asserted before session cleanup could run).
+- To do, in order: confirm CI on `codex/redesign-plan` is green (fix anything red); open a PR into `main` and merge; confirm the Android emulator job on `main` (a re-run of run 40775601689 was in progress: one UI test, `opensALinkOnAPcThatAllowsIt`, failed with "No compose hierarchies found", which looks like emulator timing; if it repeats, make that test wait for the screen); rebuild the Windows installer (`cd apps/desktop && CARGO_TARGET_DIR=../../target/phase2 npx tauri build`; output lands in `apps/target/phase2/release/bundle/`) and the Android APK (`./gradlew.bat :app:assembleDebug`; release builds need signing).
+- The Windows installer built before `ade2fd8` lacks the Settings > Quick actions / Shared folders permissions: don't hand that build out.
+- Then Phase 4 (plan.md §14).
+
 ## How to work in this repo (learned the hard way)
 
 - Shared text and colours: edit `packages/strings/en.json` / `packages/design-tokens/tokens.json`, then run `node scripts/generate-shared.mjs`. No `=0` plural branches (Android can't express them). Desktop TSX must use `t()`. On Android every Kotlin file is checked: composables use `stringResource`, other code returns `UiText` (`UiText.kt`) or resolves resources; mark a deliberate literal `// not interface text`. Host Rust strings come from keys under `notify.`, `tray.` and a few others (`HOST_PREFIXES`).
