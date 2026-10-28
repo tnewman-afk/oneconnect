@@ -40,6 +40,8 @@ See `plan.md` → "Phase 3 progress"; every Phase 3 feature is built. Two engine
 
 Left for a device pass (see `docs/VALIDATION.md`): notification access, media sessions, photo permission, call pausing, `SendInput`/`xdotool` input and the widget on real hardware. PC → phone notifications and phone-side shared folders are not built.
 
+CI follow-up (PR #2 was merged before its last CI run finished): the "Android UI and encrypted desktop integration" job had failed on this branch since Phase 1. Fixed in the merge: the emulator setup (phone-sized device, unlocked user, hidden ANR dialogs), the native integration test's stale expectations (scan consent, sent messages in Activity) and the report checker's test count (25). Locally the UI suite passes 25/25 and the desktop round trip 3/3, but confirm the job is green on `main`'s next run and fix anything left.
+
 ## How to work in this repo (learned the hard way)
 
 - Shared text and colours: edit `packages/strings/en.json` / `packages/design-tokens/tokens.json`, then run `node scripts/generate-shared.mjs`. No `=0` plural branches (Android can't express them). Desktop TSX must use `t()`. On Android every Kotlin file is checked: composables use `stringResource`, other code returns `UiText` (`UiText.kt`) or resolves resources; mark a deliberate literal `// not interface text`. Host Rust strings come from keys under `notify.`, `tray.` and a few others (`HOST_PREFIXES`).

@@ -25,7 +25,7 @@ async function findFile(suffix) {
 }
 const readJson = async suffix => JSON.parse(await readFile(await findFile(suffix), 'utf8'));
 const ui = await readJson('android-ui/result.json');
-assert.equal(ui.passed, true); assert.equal(ui.tests, 12); assert.equal(ui.screenshots.length, 2);
+assert.equal(ui.passed, true); assert.equal(ui.tests, 25); assert.equal(ui.screenshots.length, 2);
 const instrumentation = await readFile(await findFile('android-ui/instrumentation.txt'), 'utf8');
 assert.match(instrumentation, /\bOK \(12 tests\)/);
 assert.doesNotMatch(instrumentation, /FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed/i);
