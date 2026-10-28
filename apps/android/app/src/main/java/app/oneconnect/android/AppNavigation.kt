@@ -14,6 +14,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteItem
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -47,9 +52,11 @@ class NavigationCallbacks(
 )
 
 /**
- * Phone: bottom navigation, with the device screen pushed full screen.
- * Medium width: a navigation rail. Expanded width: devices and the open
- * device side by side, like the desktop app.
+ * The window size picks the chrome: a navigation bar on phones, a rail on
+ * wider windows (NavigationSuiteScaffold). On phones the device screen is
+ * pushed full screen; at expanded width (≥ 840 dp) devices and the open device
+ * sit side by side, like the desktop app. The list-detail split stays hand-built:
+ * ListDetailPaneScaffold lost taps in the device's Activity after scrolling.
  */
 @Composable internal fun AppNavigation(
     state: AppState, motion: Boolean, snackbar: SnackbarHostState,
@@ -59,35 +66,35 @@ class NavigationCallbacks(
     settings: @Composable () -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        val rail = maxWidth >= 600.dp
         val twoPane = maxWidth >= 840.dp
         val selected = state.snapshot.peers.find { it.id == selectedId }
         val pushed = !twoPane && destination == Destination.DEVICES && selected != null
         BackHandler(enabled = pushed) { onSelect(null) }
         BackHandler(enabled = !pushed && destination != Destination.DEVICES) { onDestination(Destination.DEVICES) }
-        Row(Modifier.fillMaxSize()) {
-            if (rail && !pushed) NavigationRail(containerColor = MaterialTheme.colorScheme.background, header = {
-                FloatingActionButton(onClick = navigation.onAdd, modifier = Modifier.padding(vertical = 12.dp)) { Icon(Icons.Outlined.Add, stringResource(R.string.action_add_device)) }
-            }) {
+        val type = if (pushed) NavigationSuiteType.None else NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo())
+        val rail = type == NavigationSuiteType.NavigationRail || type == NavigationSuiteType.NavigationDrawer
+        NavigationSuiteScaffold(
+            navigationItems = {
                 Destination.entries.forEach { item ->
-                    NavigationRailItem(selected = destination == item, onClick = { onDestination(item) }, icon = { Icon(item.icon, null) }, label = { Text(stringResource(item.label)) })
+                    NavigationSuiteItem(selected = destination == item, onClick = { onDestination(item) }, icon = { Icon(item.icon, null) },
+                        label = { Text(stringResource(item.label)) }, navigationSuiteType = type)
                 }
-            }
+            },
+            navigationSuiteType = type,
+            containerColor = MaterialTheme.colorScheme.background,
+            primaryActionContent = {
+                if (rail) FloatingActionButton(onClick = navigation.onAdd, modifier = Modifier.padding(vertical = 12.dp)) { Icon(Icons.Outlined.Add, stringResource(R.string.action_add_device)) }
+            },
+        ) {
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
                 snackbarHost = { SnackbarHost(snackbar) },
-                bottomBar = {
-                    if (!rail && !pushed) NavigationBar(containerColor = MaterialTheme.colorScheme.background, tonalElevation = 0.dp) {
-                        Destination.entries.forEach { item ->
-                            NavigationBarItem(selected = destination == item, onClick = { onDestination(item) }, icon = { Icon(item.icon, null) }, label = { Text(stringResource(item.label)) })
-                        }
+                floatingActionButton = {
+                    // The `expanded` overload hides its label from accessibility services; this one keeps it.
+                    if (!rail && !pushed && destination == Destination.DEVICES) ExtendedFloatingActionButton(onClick = navigation.onAdd) {
+                        Icon(Icons.Outlined.Add, null); Spacer(Modifier.width(12.dp)); Text(stringResource(R.string.action_add_device))
                     }
                 },
-                floatingActionButton = {
-                    if (!rail && !pushed && destination == Destination.DEVICES) ExtendedFloatingActionButton(onClick = navigation.onAdd,
-                        icon = { Icon(Icons.Outlined.Add, null) }, text = { Text(stringResource(R.string.action_add_device)) }, expanded = true)
-                },
-                modifier = Modifier.weight(1f),
             ) { padding ->
                 Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
                     when (destination) {
@@ -209,7 +216,10 @@ class NavigationCallbacks(
     var address by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<UiText?>(null) }
     val nearby = state.snapshot.peers.filter { !it.paired }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    // The default handle is a 32 dp target; the sheet's expand and dismiss actions sit on it.
+    ModalBottomSheet(onDismissRequest = onDismiss, dragHandle = {
+        Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) { BottomSheetDefaults.DragHandle() }
+    }) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(stringResource(R.string.pairing_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
             Button(onClick = onScan, enabled = state.running, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {

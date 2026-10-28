@@ -200,6 +200,10 @@
     <string name="device_settings_you_can" formatted="false">You can</string>
     <string name="device_settings_you_can_help">%1$s controls these. Ask for anything that’s missing.</string>
     <string name="device_settings_you_can_unknown">%1$s hasn’t said what it allows yet. Update OneConnect on %1$s to see this.</string>
+    <plurals name="device_settings_shared_count">
+        <item quantity="one">%1$d file shared from this PC</item>
+        <item quantity="other">%1$d files shared from this PC</item>
+    </plurals>
     <string name="device_settings_connection" formatted="false">Connection</string>
     <string name="device_settings_status" formatted="false">Status</string>
     <string name="device_settings_addresses" formatted="false">Known addresses</string>

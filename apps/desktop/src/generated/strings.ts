@@ -192,6 +192,7 @@ export interface StringParams {
   "deviceSettings.youCan": undefined;
   "deviceSettings.youCanHelp": { "device": string | number };
   "deviceSettings.youCanUnknown": { "device": string | number };
+  "deviceSettings.sharedCount": { "count": number };
   "deviceSettings.connection": undefined;
   "deviceSettings.status": undefined;
   "deviceSettings.addresses": undefined;
@@ -1516,6 +1517,28 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
       "name": "device"
     },
     " to see this."
+  ],
+  "deviceSettings.sharedCount": [
+    {
+      "type": "plural",
+      "name": "count",
+      "branches": {
+        "one": [
+          {
+            "type": "count",
+            "name": "count"
+          },
+          " file shared from this PC"
+        ],
+        "other": [
+          {
+            "type": "count",
+            "name": "count"
+          },
+          " files shared from this PC"
+        ]
+      }
+    }
   ],
   "deviceSettings.connection": [
     "Connection"

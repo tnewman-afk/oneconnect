@@ -95,20 +95,23 @@ class InterfaceTest {
         compose.onNodeWithText("Laptop").performClick()
         compose.onNodeWithContentDescription("Laptop settings").performClick()
         compose.onNodeWithText("Laptop can").assertExists()
-        compose.onNodeWithContentDescription("Send you files").performScrollTo().assertIsOn().assertIsEnabled().performClick()
+        // Files are three choices since Ask before receiving; Accept automatically is the default.
+        compose.onNodeWithText("Accept automatically").performScrollTo().assertIsSelected()
+        compose.onNodeWithText("Don’t allow").assertIsEnabled().performClick()
         assertEquals("setPermission" to mapOf("peerId" to "offline-peer", "permission" to "files", "value" to "block"), commands.single())
-        // A pending command does not change the switch without an engine snapshot.
-        compose.onNodeWithContentDescription("Send you files").assertIsOn()
+        // A pending command does not change the choice without an engine snapshot.
+        compose.onNodeWithText("Accept automatically").assertIsSelected()
         compose.runOnIdle { state.value = state.value.copy(snapshot = Snapshot(peers = listOf(peer.copy(permissions = PeerPermissions(receiveFiles = false))))) }
-        compose.onNodeWithContentDescription("Send you files").assertIsOff().performClick()
+        compose.onNodeWithText("Don’t allow").assertIsSelected()
+        compose.onNodeWithText("Accept automatically").performClick()
         assertEquals("setPermission" to mapOf("peerId" to "offline-peer", "permission" to "files", "value" to "allow"), commands.last())
         compose.onNodeWithContentDescription("Send you text and links").performScrollTo().assertIsOn().performClick()
         assertEquals("setPermission" to mapOf("peerId" to "offline-peer", "permission" to "text", "value" to "block"), commands.last())
         // No global lock: other controls stay usable while one change is in flight.
         compose.runOnIdle { state.value = state.value.copy(busy = true) }
-        compose.onNodeWithContentDescription("Send you files").assertIsEnabled()
+        compose.onNodeWithText("Ask each time").assertIsEnabled()
         compose.runOnIdle { state.value = state.value.copy(running = false) }
-        compose.onNodeWithContentDescription("Send you files").assertIsNotEnabled()
+        compose.onNodeWithText("Ask each time").assertIsNotEnabled()
     }
 
     @androidx.compose.runtime.Composable

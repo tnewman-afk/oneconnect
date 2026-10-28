@@ -1,14 +1,16 @@
 import { useState } from 'react';
-import { ArrowLeft, Check, Copy, LoaderCircle, Minus, Unplug, Wifi } from 'lucide-react';
+import { ArrowLeft, Check, Copy, LoaderCircle, Minus, Plus, Unplug, Wifi } from 'lucide-react';
 import { DeviceIcon, PermissionSwitch, deviceTypeLabel } from './components';
 import { FEATURES, PERMISSION_FIELD, canSend, deviceStatus, peerAllows } from './model';
 import type { Action, Feature, LocalBattery, Peer, Snapshot } from './model';
+import * as native from './service';
 import { actionKey } from './use-service';
 import type { ServiceState } from './use-service';
 import { t } from './i18n';
 import type { PlainKey } from './i18n';
 
 type Service = Pick<ServiceState, 'run' | 'pending' | 'errorFor'>;
+const ADD_SHARED = 'shared-files';
 interface Props {
   peer: Peer;
   data: Snapshot;
@@ -79,7 +81,10 @@ export default function DeviceSettings({ peer, data, localBattery, available, se
         const allowed = peer.permissions?.[field] === true;
         const action: Action = { action: 'set_permission', peerId: peer.id, permission: feature, value: allowed ? 'block' : 'allow' };
         const key = actionKey(action);
-        return <PermissionSwitch key={feature} label={t(CAN[feature].label)} description={describe(feature)} allowed={allowed} disabled={!editable} pending={service.pending(key)} error={service.errorFor(key)} onChange={() => void service.run(action)} />;
+        const toggle = <PermissionSwitch key={feature} label={t(CAN[feature].label)} description={describe(feature)} allowed={allowed} disabled={!editable} pending={service.pending(key)} error={service.errorFor(key)} onChange={() => void service.run(action)} />;
+        if (feature !== 'library' || !allowed) return toggle;
+        // Choosing what to share sits next to the switch, not on another screen.
+        return <div key={feature}>{toggle}<div className="setting-row"><div><strong>{t('library.yours')}</strong><p>{t('deviceSettings.sharedCount', { count: data.sharedItems?.length ?? 0 })}</p></div><button className="button small secondary" disabled={!available} aria-busy={service.pending(ADD_SHARED) || undefined} onClick={() => { if (!service.pending(ADD_SHARED)) void service.run(() => native.publishLibraryFiles(false), ADD_SHARED); }}><Plus size={15} />{t('library.add')}</button></div></div>;
       })}
       <p className="sharing-note">{t('grant.offNote')}</p>
     </section>

@@ -39,7 +39,7 @@ Incoming files are stored in the app's private internal received folder, where t
 
 ## Build
 
-Use JDK 21, Android SDK platform 36/build-tools 36.0.0 and NDK 28.2.13676358. Gradle 8.13 distribution checksum, AGP 8.13.2, Kotlin 2.2.21 and Compose BOM 2025.12.01 are pinned. Run the repository Android build script to compile `oneconnect-android-ffi` for aarch64-linux-android and x86_64-linux-android and put `liboneconnect_android.so` into `app/src/main/jniLibs/<ABI>/` before assembling the app. Native libraries use 16 KiB ELF page alignment, and modern uncompressed packaging.
+Use JDK 21, Android SDK platform 37 (installed as `platforms;android-37.0`)/build-tools 36.0.0 and NDK 28.2.13676358. Gradle 8.13 distribution checksum, AGP 8.13.2, Kotlin 2.2.21 and Compose BOM 2025.12.01 are pinned. Run the repository Android build script to compile `oneconnect-android-ffi` for aarch64-linux-android and x86_64-linux-android and put `liboneconnect_android.so` into `app/src/main/jniLibs/<ABI>/` before assembling the app. Native libraries use 16 KiB ELF page alignment, and modern uncompressed packaging.
 
 From this directory:
 

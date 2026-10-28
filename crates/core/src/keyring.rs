@@ -157,4 +157,52 @@ mod tests {
         assert_ne!(seal(&wrapping, secret).unwrap(), sealed);
         assert!(!is_sealed(secret));
     }
+
+    /// Writes to the session's real keyring, so it runs only when asked, in a
+    /// throwaway session: `ONECONNECT_KEYRING_TEST=1 dbus-run-session -- …`.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn identity_keys_are_sealed_in_the_secret_service_and_old_plain_keys_migrate() {
+        if std::env::var_os("ONECONNECT_KEYRING_TEST").is_none() {
+            return;
+        }
+        assert!(
+            secret_service_present(),
+            "Start a Secret Service for this test"
+        );
+        let fresh = tempfile::tempdir().unwrap();
+        let first = crate::security::Identity::load(fresh.path()).unwrap();
+        assert!(is_sealed(
+            &std::fs::read(fresh.path().join("identity.key")).unwrap()
+        ));
+        let again = crate::security::Identity::load(fresh.path()).unwrap();
+        assert_eq!((first.id, first.key), (again.id, again.key));
+
+        let legacy = tempfile::tempdir().unwrap();
+        let material = crate::security::create_identity().unwrap();
+        crate::security::secure_directory(legacy.path()).unwrap();
+        std::fs::write(
+            legacy.path().join("identity.der"),
+            &material.certificate_der,
+        )
+        .unwrap();
+        std::fs::write(
+            legacy.path().join("identity.key"),
+            &material.private_key_pkcs8,
+        )
+        .unwrap();
+        let migrated = crate::security::Identity::load(legacy.path()).unwrap();
+        assert_eq!(migrated.key, material.private_key_pkcs8);
+        assert_eq!(
+            migrated.id,
+            crate::security::fingerprint(&material.certificate_der)
+        );
+        assert!(is_sealed(
+            &std::fs::read(legacy.path().join("identity.key")).unwrap()
+        ));
+        assert_eq!(
+            crate::security::Identity::load(legacy.path()).unwrap().id,
+            migrated.id
+        );
+    }
 }

@@ -190,6 +190,7 @@
   "deviceSettings.youCan": "You can",
   "deviceSettings.youCanHelp": "{device} controls these. Ask for anything that’s missing.",
   "deviceSettings.youCanUnknown": "{device} hasn’t said what it allows yet. Update OneConnect on {device} to see this.",
+  "deviceSettings.sharedCount": "{count, plural, one {# file shared from this PC} other {# files shared from this PC}}",
   "deviceSettings.connection": "Connection",
   "deviceSettings.status": "Status",
   "deviceSettings.addresses": "Known addresses",
