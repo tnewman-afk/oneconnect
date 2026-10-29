@@ -27,6 +27,9 @@ mod permissions_tests;
 mod profile_tests;
 mod protocol;
 mod publication;
+mod resume;
+#[cfg(test)]
+mod resume_tests;
 pub mod security;
 #[cfg(test)]
 mod security_tests;
@@ -514,6 +517,8 @@ struct State {
     /// Offers waiting for Accept or Decline, and accepted ones not yet started.
     pending_offers: HashMap<String, offers::PendingOffer>,
     accepted_offers: HashMap<String, offers::PendingOffer>,
+    /// Where an accepted send starts, when the receiver kept part of it.
+    resume_from: HashMap<String, u64>,
     /// Text for offline devices, sent when they connect.
     outbox: Vec<offers::Queued>,
 }
@@ -666,6 +671,7 @@ impl Engine {
                 grant_requested: HashMap::new(),
                 pending_offers: HashMap::new(),
                 accepted_offers: HashMap::new(),
+                resume_from: HashMap::new(),
                 outbox: vec![],
             }),
             runtime,
@@ -1256,6 +1262,7 @@ impl Engine {
             self.save_outbox(&outbox);
             (session, self.save_trust(&s))
         };
+        self.remove_partials(Some(peer));
         if let Some(session) = session {
             let _ = session.tx.try_send(Frame::Control(Control::Unpair));
             for h in lock(&session.abort).drain(..) {
@@ -1550,17 +1557,44 @@ impl Engine {
         let path = path.to_path_buf();
         let peer = peer.to_string();
         let task = self.runtime.spawn(async move {
-            let sender = session.tx.clone();
-            if let Err(err) = e
-                .send_file_async(&peer, session, id, &path, (&name, metadata.len()), library)
-                .await
-            {
+            let mut session = session;
+            loop {
+                let sender = session.tx.clone();
+                let resumable = e.peer_lists(&peer, "files.resume");
+                let Err(mut err) = e
+                    .send_file_async(
+                        &peer,
+                        session.clone(),
+                        id,
+                        &path,
+                        (&name, metadata.len()),
+                        library,
+                    )
+                    .await
+                else {
+                    break;
+                };
+                // A device that can resume gets the file again when it returns.
+                let gone = session.tx.is_closed()
+                    || !e
+                        .authorized_session(&peer)
+                        .is_ok_and(|s| Arc::ptr_eq(&s, &session));
+                if resumable && gone {
+                    if e.await_resume(&peer, &id.to_string(), &session).await {
+                        if let Ok(next) = e.authorized_session(&peer) {
+                            session = next;
+                            continue;
+                        }
+                    }
+                    err = anyhow::anyhow!("Device disconnected");
+                }
                 if e.transfer_status(&id.to_string()) != "failed" {
                     e.update_transfer(&id.to_string(), "failed", None, Some(err.to_string()));
                 }
                 let _ = sender
                     .send(Frame::Control(Control::Cancel { id: id.to_string() }))
                     .await;
+                break;
             }
         });
         self.track_task(task.abort_handle());
@@ -1892,12 +1926,24 @@ impl Engine {
         s.channel_inbox.retain(|m| m.peer_id != peer);
         s.snapshot.libraries.retain(|m| m.peer_id != peer);
         s.battery_received.remove(peer);
+        // Sends to a device that can resume wait for it instead of failing.
+        let resumes = s.snapshot.peers.iter().any(|p| {
+            p.id == peer
+                && p.capabilities
+                    .as_ref()
+                    .is_some_and(|c| c.contains_key("files.resume"))
+        });
         for t in &mut s.snapshot.transfers {
             if t.peer_id == peer
                 && !["complete", "failed", "cancelled"].contains(&t.status.as_str())
             {
-                t.status = "failed".into();
-                t.error = Some("Device disconnected".into());
+                if resumes && t.direction == "send" {
+                    t.status = "queued".into();
+                    t.error = None;
+                } else {
+                    t.status = "failed".into();
+                    t.error = Some("Device disconnected".into());
+                }
             }
         }
     }
@@ -1911,10 +1957,17 @@ struct Incoming {
     bytes: u64,
     expected_hash: String,
     hasher: Sha256,
+    /// Started from bytes kept by an earlier session; `hasher` saw only the rest.
+    resumed: bool,
+    /// From a device that can resume, so a disconnect keeps what arrived.
+    resumable: bool,
+    keep: bool,
 }
 impl Drop for Incoming {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.temp);
+        if !self.keep {
+            let _ = std::fs::remove_file(&self.temp);
+        }
     }
 }
 impl Engine {
@@ -2359,7 +2412,7 @@ impl Engine {
         peer: &str,
         session: Arc<Session>,
     ) -> Result<()> {
-        let mut incoming: HashMap<String, Incoming> = HashMap::new();
+        let mut incoming = resume::IncomingFiles::default();
         let mut seen = HashSet::new();
         let mut last_library_request: Option<Instant> = None;
         let mut profile_revision = 0;
@@ -2776,6 +2829,10 @@ impl Engine {
                                     && hex::decode(&sha256)?.len() == 32,
                                 "Invalid file manifest"
                             );
+                            let partial =
+                                resume::partial_path(&self.config.receive_dir, peer, &sha256, size);
+                            let resumable = self.peer_lists(peer, "files.resume")
+                                && !incoming.values().any(|f| f.temp == partial);
                             let permit = session.tx.reserve().await?;
                             let accepted = (|| -> Result<Option<Incoming>> {
                                 let mut state = lock(&self.state);
@@ -2820,7 +2877,21 @@ impl Engine {
                                     return Ok(None);
                                 }
                                 ensure!(incoming.len() < 4, "Too many incoming files");
-                                let pending = self.open_incoming(&name, size, &sha256)?;
+                                let pending = self.open_incoming(
+                                    resumable.then_some(peer),
+                                    true,
+                                    &name,
+                                    size,
+                                    &sha256,
+                                )?;
+                                // A resumed file takes over the row its interrupted
+                                // attempt left behind.
+                                state.snapshot.transfers.retain(|t| {
+                                    !(t.id == id
+                                        && t.peer_id == peer
+                                        && t.direction == "receive"
+                                        && t.status == "failed")
+                                });
                                 Self::add_transfer_locked(
                                     &mut state,
                                     Transfer {
@@ -2828,7 +2899,7 @@ impl Engine {
                                         peer_id: peer.into(),
                                         file_name: name,
                                         total_bytes: size,
-                                        transferred_bytes: 0,
+                                        transferred_bytes: pending.bytes,
                                         direction: "receive".into(),
                                         status: "receiving".into(),
                                         error: None,
@@ -2837,7 +2908,14 @@ impl Engine {
                                 )?;
                                 // Queue acceptance before a concurrent revocation
                                 // can queue its negative completion.
-                                permit.send(Frame::Control(Control::FileAccept { id: id.clone() }));
+                                permit.send(Frame::Control(if pending.bytes > 0 {
+                                    Control::FileResume {
+                                        id: id.clone(),
+                                        offset: pending.bytes,
+                                    }
+                                } else {
+                                    Control::FileAccept { id: id.clone() }
+                                }));
                                 Ok(Some(pending))
                             })()?;
                             if let Some(pending) = accepted {
@@ -2855,7 +2933,14 @@ impl Engine {
                                 transfer.status = "waiting".into();
                             }
                         }
-                        Frame::Control(Control::FileAccept { id }) => {
+                        Frame::Control(
+                            Control::FileAccept { ref id } | Control::FileResume { ref id, .. },
+                        ) => {
+                            let offset = match &frame {
+                                Frame::Control(Control::FileResume { offset, .. }) => *offset,
+                                _ => 0,
+                            };
+                            let id = id.clone();
                             let terminal = {
                                 let mut state = lock(&self.state);
                                 let transfer = state
@@ -2869,6 +2954,9 @@ impl Engine {
                                 match transfer.status.as_str() {
                                     "queued" | "waiting" => {
                                         transfer.status = "sending".into();
+                                        if offset > 0 {
+                                            state.resume_from.insert(id.clone(), offset);
+                                        }
                                         false
                                     }
                                     "cancelled" | "failed" | "complete" => true,
@@ -2900,9 +2988,23 @@ impl Engine {
                                 };
                                 if let Some(offer) = accepted {
                                     ensure!(incoming.len() < 4, "Too many incoming files");
+                                    let partial = resume::partial_path(
+                                        &self.config.receive_dir,
+                                        peer,
+                                        &offer.sha256,
+                                        offer.size,
+                                    );
+                                    let resumable = self.peer_lists(peer, "files.resume")
+                                        && !incoming.values().any(|f| f.temp == partial);
                                     incoming.insert(
                                         id.clone(),
-                                        self.open_incoming(&offer.name, offer.size, &offer.sha256)?,
+                                        self.open_incoming(
+                                            resumable.then_some(peer),
+                                            false,
+                                            &offer.name,
+                                            offer.size,
+                                            &offer.sha256,
+                                        )?,
                                     );
                                 }
                             }
@@ -2927,12 +3029,16 @@ impl Engine {
                             }
                             let mut file =
                                 incoming.remove(&id).context("Unexpected file completion")?;
-                            let valid = file.bytes == file.size
-                                && hex::encode(file.hasher.clone().finalize())
-                                    == file.expected_hash;
+                            file.file.flush().await?;
+                            // A resumed file is hashed whole: its kept prefix included.
+                            let digest = if file.resumed {
+                                resume::hash_file(&file.temp).await?
+                            } else {
+                                hex::encode(file.hasher.clone().finalize())
+                            };
+                            let valid = file.bytes == file.size && digest == file.expected_hash;
                             let mut error = None;
                             let published = if valid {
-                                file.file.flush().await?;
                                 file.file.sync_all().await?;
                                 let published = self.publish_incoming(peer, &id, &file)?;
                                 if !published {
@@ -3174,6 +3280,7 @@ impl Engine {
             .await?;
         let offered = tokio::time::Instant::now();
         loop {
+            ensure!(!session.tx.is_closed(), "Device disconnected");
             let status = self.transfer_status(&id_text);
             let limit = match status.as_str() {
                 "queued" => Duration::from_secs(20),
@@ -3192,7 +3299,17 @@ impl Engine {
             "Transfer stopped"
         );
         file = tokio::fs::File::open(path).await?;
-        let mut sent = 0;
+        let offset = lock(&self.state).resume_from.remove(&id_text).unwrap_or(0);
+        ensure!(
+            offset <= size,
+            "Receiving device asked for an invalid resume point"
+        );
+        if offset > 0 {
+            use tokio::io::AsyncSeekExt;
+            file.seek(std::io::SeekFrom::Start(offset)).await?;
+            self.update_transfer(&id_text, "sending", Some(offset), None);
+        }
+        let mut sent = offset;
         loop {
             ensure!(
                 self.transfer_status(&id_text) == "sending",

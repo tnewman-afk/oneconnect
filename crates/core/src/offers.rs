@@ -166,31 +166,6 @@ impl Engine {
             state.accepted_offers.remove(id);
         }
     }
-    /// A private temporary file for an accepted incoming file.
-    pub(crate) fn open_incoming(&self, name: &str, size: u64, sha256: &str) -> Result<Incoming> {
-        let temp = self
-            .config
-            .receive_dir
-            .join(format!(".oneconnect-{}.part", uuid::Uuid::new_v4()));
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let file = options.open(&temp)?;
-        Ok(Incoming {
-            file: tokio::fs::File::from_std(file),
-            temp,
-            name: name.into(),
-            size,
-            bytes: 0,
-            expected_hash: sha256.into(),
-            hasher: Sha256::new(),
-        })
-    }
-
     /// Keep text for an offline device. It shows as queued in Activity.
     pub(crate) fn queue_text(&self, peer: &str, id: &str, text: &str, kind: &str) -> Result<()> {
         let mut state = lock(&self.state);

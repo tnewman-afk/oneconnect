@@ -101,6 +101,12 @@ pub(crate) enum Control {
     FileAccept {
         id: String,
     },
+    /// Accepts a file the receiver already holds `offset` bytes of. Sent
+    /// only to devices that list `files.resume`.
+    FileResume {
+        id: String,
+        offset: u64,
+    },
     /// The receiver is asking its owner; wait for FileAccept or FileResult.
     FileWaiting {
         id: String,
