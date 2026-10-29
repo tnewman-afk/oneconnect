@@ -354,6 +354,7 @@ fn missing_or_mismatched_claim_acknowledgement_never_returns_a_receipt() {
                         port: 53317,
                         paired: false,
                         invitation: None,
+                        guest: false,
                     }),
                 )
                 .await

@@ -372,6 +372,14 @@
     <string name="device_settings_battery_alert" formatted="false">Tell me when its battery is low</string>
     <string name="device_settings_battery_alert_help">A notification when %1$s drops below 15%% and isn’t charging.</string>
     <string name="notify_low_battery">%1$s battery is low: %2$s%%</string>
+    <string name="guest_title" formatted="false">Receive from anyone nearby</string>
+    <string name="guest_help" formatted="false">For 10 minutes, devices you haven’t paired can send you files. You accept or decline each one; they get no other access.</string>
+    <string name="guest_open" formatted="false">Open for 10 minutes</string>
+    <string name="guest_banner">Anyone nearby can send you files until %1$s. You’re asked about each one.</string>
+    <string name="guest_stop" formatted="false">Stop</string>
+    <string name="guest_send" formatted="false">Send as guest</string>
+    <string name="guest_send_named">Send a file to %1$s as a guest</string>
+    <string name="offer_guest_title">%1$s, not paired, wants to send %2$s</string>
     <string name="type_title">Type on %1$s</string>
     <string name="type_area" formatted="false">Select here and type. Keys go to the field selected on the other device.</string>
     <string name="type_help">Typing goes to the field selected on %1$s.</string>

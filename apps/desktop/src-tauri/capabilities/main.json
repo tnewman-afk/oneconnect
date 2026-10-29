@@ -15,6 +15,7 @@
     "allow-select-files",
     "allow-select-folder",
     "allow-select-files-for-group",
+    "allow-select-file-as-guest",
     "allow-shared-library",
     "allow-pc-settings",
     "allow-batch-snapshot",

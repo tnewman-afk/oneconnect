@@ -39,6 +39,11 @@ description = "Choose up to 32 files through the native picker for every device 
 commands.allow = ["select_files_for_group"]
 
 [[permission]]
+identifier = "allow-select-file-as-guest"
+description = "Choose one file through the native picker for a nearby device that receives from guests."
+commands.allow = ["select_file_as_guest"]
+
+[[permission]]
 identifier = "allow-shared-library"
 description = "Choose shared files through the native picker and preview library images by opaque item or transfer ID."
 commands.allow = ["publish_library_files", "library_preview"]

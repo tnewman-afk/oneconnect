@@ -192,6 +192,14 @@ fn dispatch(
             engine.rename_local(string(request, "name")?)?;
             Ok(Value::Null)
         }
+        "openGuestWindow" => {
+            engine.open_guest_window()?;
+            Ok(Value::Null)
+        }
+        "closeGuestWindow" => {
+            engine.close_guest_window();
+            Ok(Value::Null)
+        }
         "createGroup" => Ok(json!(
             engine.create_group(string(request, "name")?, &group_members(request)?)?
         )),

@@ -67,6 +67,9 @@ pub enum EngineEvent {
     Groups {
         groups: Vec<DeviceGroup>,
     },
+    GuestWindow {
+        until: Option<u64>,
+    },
     SharedItems {
         items: Vec<SharedItem>,
     },
@@ -170,6 +173,11 @@ pub fn diff(before: &Snapshot, after: &Snapshot) -> Vec<EngineEvent> {
     if before.history_retention_days != after.history_retention_days {
         events.push(EngineEvent::HistoryRetention {
             days: after.history_retention_days,
+        });
+    }
+    if before.guest_until != after.guest_until {
+        events.push(EngineEvent::GuestWindow {
+            until: after.guest_until,
         });
     }
     if before.groups != after.groups {
@@ -291,6 +299,7 @@ pub fn apply(snapshot: &mut Snapshot, events: &[EngineEvent]) {
             EngineEvent::InvitationMatch { value } => snapshot.invitation_match = value,
             EngineEvent::SharedItems { items } => snapshot.shared_items = items,
             EngineEvent::Groups { groups } => snapshot.groups = groups,
+            EngineEvent::GuestWindow { until } => snapshot.guest_until = until,
             EngineEvent::Peer { peer } => upsert(&mut snapshot.peers, peer, |p| &p.id),
             EngineEvent::PeerRemoved { id } => snapshot.peers.retain(|p| p.id != id),
             EngineEvent::PairingRequest { request } => {

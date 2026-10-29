@@ -354,6 +354,14 @@ pub fn dispatch(engine: &Arc<Engine>, request: Value) -> Value {
                     Path::new(field(&request, "path")?),
                 )?)?))
             }
+            "open_guest_window" => engine.open_guest_window()?,
+            "close_guest_window" => engine.close_guest_window(),
+            "send_as_guest" => {
+                return Ok(Some(engine.send_as_guest(
+                    field(&request, "address")?,
+                    Path::new(field(&request, "path")?),
+                )?))
+            }
             "cancel_transfer" => engine.cancel_transfer(field(&request, "transferId")?)?,
             "rename_local" => engine.rename_local(field(&request, "name")?)?,
             _ => anyhow::bail!("Unknown service action"),

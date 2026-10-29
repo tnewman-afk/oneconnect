@@ -24,6 +24,9 @@ pub(crate) enum Control {
         paired: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         invitation: Option<crate::invitation::InvitationClaim>,
+        /// A one-off guest send (guest.rs); only ever sent when true.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        guest: bool,
     },
     PairApprove {
         session: String,

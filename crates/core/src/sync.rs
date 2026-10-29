@@ -591,6 +591,7 @@ impl Engine {
                 drop(engine);
                 tokio::time::sleep(HOUSEKEEPING_INTERVAL).await;
                 let Some(engine) = weak.upgrade() else { break };
+                engine.expire_guest_window();
                 let mut state = lock(&engine.state);
                 if !state.pending_offers.is_empty() || !state.accepted_offers.is_empty() {
                     Self::expire_offers(&mut state);

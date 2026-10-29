@@ -27,7 +27,8 @@ fun lowBatteryNow(before: Peer?, now: Peer): Int? {
 /** A ring or keep-awake in progress; [incoming] when another device is doing it here. */
 @Serializable data class DeviceAction(val id: String, val peerId: String, val kind: String, val incoming: Boolean, val since: Long = 0, val error: String? = null)
 /** "Pixel 9 wants to send report.pdf", waiting for Accept or Decline. */
-@Serializable data class FileOffer(val id: String, val peerId: String, val fileName: String, val size: Long = 0, val offeredAt: Long = 0)
+@Serializable data class FileOffer(val id: String, val peerId: String, val fileName: String, val size: Long = 0, val offeredAt: Long = 0,
+    val files: Int? = null, /** A device that isn't paired, offering as a guest. */ val guestName: String? = null)
 @Serializable data class Peer(val id: String, val name: String, val platform: String = "", val deviceType: String = "unknown", val address: String = "", val paired: Boolean = false, val online: Boolean = false, val lastSeen: Long = 0, val permissions: PeerPermissions = PeerPermissions(), val battery: RemoteBattery? = null,
     val presence: String = "offline", val rttMs: Int? = null, val via: String? = null, val grantsFromPeer: List<String>? = null,
     val capabilities: Map<String, Int>? = null)
@@ -67,7 +68,9 @@ val Transfer.inFolder get() = folder != null && folder != id
     val grantRequests: List<GrantRequest> = emptyList(), val historyRetentionDays: Int = 7, val fileOffers: List<FileOffer> = emptyList(),
     val actions: List<DeviceAction> = emptyList(), val statuses: List<RemoteStatus> = emptyList(), val channels: List<ChannelState> = emptyList(),
     /** This phone's own groups of paired devices. */
-    val groups: List<DeviceGroup> = emptyList()) {
+    val groups: List<DeviceGroup> = emptyList(),
+    /** While devices that aren't paired may send here: when it ends, in seconds. */
+    val guestUntil: Long? = null) {
     /** One piece of state [peerId] shares over [channel]. */
     fun channel(peerId: String, channel: String, key: String): JsonElement? = channels.find { it.peerId == peerId && it.channel == channel && it.key == key }?.body
     /** Text, links and clipboard items that arrived from other devices. */

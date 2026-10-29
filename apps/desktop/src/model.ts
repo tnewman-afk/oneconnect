@@ -3,7 +3,7 @@ export interface PeerPermissions { receiveFiles: boolean; receiveText: boolean; 
 /** A ring or keep-awake in progress; `incoming` when another device is doing it here. */
 export interface DeviceAction { id: string; peerId: string; kind: 'ring' | 'awake'; incoming: boolean; since: number; error?: string | null }
 /** "Pixel 9 wants to send report.pdf", waiting for Accept or Decline. */
-export interface FileOffer { id: string; peerId: string; fileName: string; size: number; offeredAt: number }
+export interface FileOffer { id: string; peerId: string; fileName: string; size: number; offeredAt: number; files?: number | null; /** A device that isn't paired, offering as a guest. */ guestName?: string | null }
 export interface LocalBattery { level: number; charging: boolean }
 export interface PeerBattery extends LocalBattery { updatedAt: number }
 export type DeviceType = 'phone' | 'tablet' | 'laptop' | 'desktop' | 'tv' | 'unknown';
@@ -80,6 +80,8 @@ export function channelState<T>(data: Snapshot, peerId: string, channel: string,
   return data.channels?.find((s) => s.peerId === peerId && s.channel === channel && s.key === key)?.body as T | undefined;
 }
 export interface Snapshot {
+  /** While devices that aren't paired may send here: when it ends, in seconds. */
+  guestUntil?: number | null;
   /** This PC's own groups; older services omit it. */
   groups?: DeviceGroup[];
   invitationMatch?: InvitationMatchState | null;
@@ -140,6 +142,7 @@ export type Action =
   | { action: 'channel_send'; peerId: string; channel: 'volume' | 'notifications' | 'commands' | 'folders' | 'photos' | 'input'; key: string; body: unknown }
   | { action: 'send_text'; peerId: string; text: string; kind: 'text' | 'clipboard' | 'clipboardSync' | 'link' }
   | { action: 'create_group'; name: string; members: string[] }
+  | { action: 'open_guest_window' | 'close_guest_window' }
   | { action: 'rename_group'; groupId: string; name: string }
   | { action: 'set_group_members'; groupId: string; members: string[] }
   | { action: 'delete_group'; groupId: string }

@@ -23,11 +23,14 @@ pub use invitation::PairingInvitation;
 mod channel;
 mod folders;
 mod groups;
+mod guest;
 pub use groups::{GroupSend, MY_DEVICES};
 #[cfg(test)]
 mod folders_tests;
 #[cfg(test)]
 mod groups_tests;
+#[cfg(test)]
+mod guest_tests;
 #[cfg(test)]
 mod permissions_tests;
 #[cfg(test)]
@@ -355,6 +358,8 @@ struct Session {
     bye_written: AtomicBool,
     /// The reader ended: the other device closed its side, or this one stopped reading.
     reader_done: AtomicBool,
+    /// A device that isn't paired sending files here (guest.rs).
+    guest: AtomicBool,
 }
 impl Session {
     fn new(
@@ -381,6 +386,7 @@ impl Session {
             bye_reason: Mutex::new(None),
             bye_written: AtomicBool::new(false),
             reader_done: AtomicBool::new(false),
+            guest: AtomicBool::new(false),
         }
     }
 }
@@ -533,6 +539,8 @@ struct State {
     /// Where an accepted send starts, when the receiver kept part of it.
     resume_from: HashMap<String, u64>,
     folders_in: HashMap<String, folders::FolderIn>,
+    /// While devices that aren't paired may send here (guest.rs).
+    guest_until: Option<Instant>,
     /// Sends kept across restarts; see sends.rs.
     sends: Vec<sends::PendingSend>,
     /// Text for offline devices, sent when they connect.
@@ -663,6 +671,7 @@ impl Engine {
             history_retention_days: retention,
             file_offers: vec![],
             groups: vec![],
+            guest_until: None,
         };
         let engine = Arc::new(Self {
             config,
@@ -690,6 +699,7 @@ impl Engine {
                 accepted_offers: HashMap::new(),
                 resume_from: HashMap::new(),
                 folders_in: HashMap::new(),
+                guest_until: None,
                 sends: vec![],
                 outbox: vec![],
             }),
@@ -2057,6 +2067,7 @@ impl Engine {
                 port: local.port,
                 paired: trusted,
                 invitation,
+                guest: false,
             }),
         )
         .await?;
@@ -2072,6 +2083,7 @@ impl Engine {
             port,
             paired,
             invitation,
+            guest,
         }) = hello
         else {
             bail!("Expected device identity");
@@ -2092,6 +2104,20 @@ impl Engine {
                 && port != 0,
             "Invalid device identity"
         );
+        // A guest (guest.rs) may only dial in while the window is open and
+        // never as a paired device or with an invitation.
+        let guest_deadline = if guest {
+            ensure!(
+                accepts_invitation && invitation.is_none() && !trusted,
+                "Unexpected guest"
+            );
+            Some(
+                Self::guest_deadline(&lock(&self.state))
+                    .context("This device isn’t receiving from guests right now")?,
+            )
+        } else {
+            None
+        };
         let session_id = hex::encode(exporter);
         let mut transcript = Sha256::new();
         transcript.update(b"oneconnect-pair-v1");
@@ -2107,7 +2133,7 @@ impl Engine {
         let (tx, mut rx) = mpsc::channel(32);
         let session = Arc::new(Session::new(
             session_id.clone(),
-            Instant::now() + PAIRING_TIMEOUT,
+            guest_deadline.unwrap_or(Instant::now() + PAIRING_TIMEOUT),
             tx,
             !accepts_invitation,
             liveness_interval(&local.device_type, &device_type),
@@ -2130,6 +2156,11 @@ impl Engine {
                 state.sessions.len() < 16 || state.sessions.contains_key(&peer_id),
                 "Too many device sessions"
             );
+            ensure!(
+                !guest || !state.sessions.contains_key(&peer_id),
+                "Device is busy"
+            );
+            session.guest.store(guest, Ordering::SeqCst);
             if let Some(existing) = state.sessions.get(&peer_id).cloned() {
                 // Both devices may dial. Each side keeps the connection dialed by
                 // the lower identity; a newer dial from the same side replaces a
@@ -2188,7 +2219,7 @@ impl Engine {
                 peer.presence = Presence::Connected;
                 peer.last_seen = now();
                 peer.permissions = permissions;
-                peer.via = Some(link.via().into());
+                peer.via = Some(if guest { "guest" } else { link.via() }.into());
                 // The identity exchange is authenticated by the pinned certificate.
                 // Keep the saved record current so a restart shows the new name
                 // and dials the address the device is listening on now.
@@ -2219,7 +2250,7 @@ impl Engine {
                     );
                     state.snapshot.peers.push(peer);
                 }
-                if !session.authorized.load(Ordering::SeqCst) {
+                if !session.authorized.load(Ordering::SeqCst) && !guest {
                     state.snapshot.pairing_requests.push(PairingRequest {
                         id: session_id.clone(),
                         peer_id: peer_id.clone(),
@@ -2424,6 +2455,7 @@ impl Engine {
         session: Arc<Session>,
     ) -> Result<()> {
         let mut incoming = resume::IncomingFiles::default();
+        let guest = session.guest.load(Ordering::SeqCst);
         let mut seen = HashSet::new();
         let mut last_library_request: Option<Instant> = None;
         let mut profile_revision = 0;
@@ -2577,9 +2609,11 @@ impl Engine {
                     )?;
                 }
                 frame => {
+                    // A guest may only offer files (guest.rs); nothing else.
                     ensure!(
-                        session.authorized.load(Ordering::SeqCst)
-                            && lock(&self.state).trusted.contains_key(peer),
+                        (session.authorized.load(Ordering::SeqCst)
+                            && lock(&self.state).trusted.contains_key(peer))
+                            || (guest && Self::guest_frame(&frame)),
                         "Unpaired device attempted a protected action"
                     );
                     let (frame, placement) = self.place(peer, frame)?;
@@ -2856,10 +2890,11 @@ impl Engine {
                                     }));
                                     return Ok(None);
                                 }
-                                if !state
-                                    .trusted
-                                    .get(peer)
-                                    .is_some_and(|p| p.permissions.receive_files)
+                                if !guest
+                                    && !state
+                                        .trusted
+                                        .get(peer)
+                                        .is_some_and(|p| p.permissions.receive_files)
                                 {
                                     permit.send(Frame::Control(Control::FileResult {
                                         id: id.clone(),
@@ -2868,22 +2903,40 @@ impl Engine {
                                     }));
                                     return Ok(None);
                                 }
+                                // A guest's files are always asked about.
                                 if matches!(placement, folders::Placement::Plain)
-                                    && state
-                                        .trusted
-                                        .get(peer)
-                                        .is_some_and(|p| p.permissions.ask_files)
+                                    && (guest
+                                        || state
+                                            .trusted
+                                            .get(peer)
+                                            .is_some_and(|p| p.permissions.ask_files))
                                 {
                                     // Ask the person; a sender that understands waits longer.
                                     if Self::hold_offer(
                                         &mut state, peer, &id, &name, size, &sha256, None,
                                     ) {
-                                        let waits = state.snapshot.peers.iter().any(|p| {
-                                            p.id == peer
-                                                && p.capabilities
-                                                    .as_ref()
-                                                    .is_some_and(|c| c.contains_key("files.ask"))
-                                        });
+                                        let guest_name = state
+                                            .snapshot
+                                            .peers
+                                            .iter()
+                                            .find(|p| p.id == peer)
+                                            .map(|p| p.name.clone())
+                                            .filter(|_| guest);
+                                        if let Some(offer) = state
+                                            .snapshot
+                                            .file_offers
+                                            .iter_mut()
+                                            .find(|o| o.id == id)
+                                        {
+                                            offer.guest_name = guest_name;
+                                        }
+                                        let waits = guest
+                                            || state.snapshot.peers.iter().any(|p| {
+                                                p.id == peer
+                                                    && p.capabilities.as_ref().is_some_and(|c| {
+                                                        c.contains_key("files.ask")
+                                                    })
+                                            });
                                         if waits {
                                             permit.send(Frame::Control(Control::FileWaiting {
                                                 id: id.clone(),
@@ -3289,7 +3342,11 @@ impl Engine {
         let allowed = state
             .trusted
             .get(peer)
-            .is_some_and(|p| p.permissions.receive_files);
+            .is_some_and(|p| p.permissions.receive_files)
+            || state
+                .sessions
+                .get(peer)
+                .is_some_and(|s| s.guest.load(Ordering::SeqCst));
         let active = state.snapshot.transfers.iter().any(|t| {
             t.id == id && t.peer_id == peer && t.direction == "receive" && t.status == "receiving"
         });

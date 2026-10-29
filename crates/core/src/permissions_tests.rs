@@ -27,6 +27,7 @@ async fn paired_wire(engine: &Engine, identity: &Identity) -> Wire {
             device_type: "unknown".into(),
             port: 53317,
             paired: false,
+            guest: false,
             invitation: None,
         }),
     )
@@ -130,6 +131,7 @@ fn revocation_cancels_active_receive_mid_frame_without_losing_framing() {
                 device_type: "unknown".into(),
                 port: 53317,
                 paired: false,
+                guest: false,
                 invitation: None,
             }),
         )

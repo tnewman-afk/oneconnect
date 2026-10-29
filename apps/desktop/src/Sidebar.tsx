@@ -6,6 +6,7 @@ import BatteryStatus from './BatteryStatus';
 import { canQueue, canSend, currentBattery, deviceStatus, nameProblem } from './model';
 import type { Peer, Snapshot } from './model';
 import { t } from './i18n';
+import * as service from './service';
 
 export type View = { kind: 'device'; id: string; settings?: boolean } | { kind: 'group'; id: string } | { kind: 'activity' } | { kind: 'settings' } | { kind: 'home' };
 interface Props {
@@ -121,7 +122,7 @@ export default function Sidebar({ data, available, view, nicknames, unread, rena
       </section>
 
       {nearby.length > 0 && <section className="sidebar-nearby" aria-labelledby="nearby-heading"><div className="sidebar-heading"><h2 id="nearby-heading">{t('nearby.title')}</h2><span className="scanning-label">{data?.discoveryRunning ? t('nearby.looking') : t('nearby.unavailable')}</span></div>
-        <ul className="device-list">{nearby.map((peer) => <li key={peer.id} className="device-row nearby"><span className="device-icon"><DeviceIcon type={peer.deviceType} platform={peer.platform} size={19} /></span><span className="device-row-text"><strong>{peer.name}</strong><small>{deviceTypeLabel(peer.deviceType, peer.platform)}</small></span><button className="button small secondary" disabled={!available} aria-label={t('nearby.addNamed', { device: peer.name, type: deviceTypeLabel(peer.deviceType, peer.platform) })} onClick={() => onAdd(peer)}>{t('action.add')}</button></li>)}</ul>
+        <ul className="device-list">{nearby.map((peer) => <li key={peer.id} className="device-row nearby"><span className="device-icon"><DeviceIcon type={peer.deviceType} platform={peer.platform} size={19} /></span><span className="device-row-text"><strong>{peer.name}</strong><small>{deviceTypeLabel(peer.deviceType, peer.platform)}</small></span><button className="button small secondary" disabled={!available} aria-label={t('nearby.addNamed', { device: peer.name, type: deviceTypeLabel(peer.deviceType, peer.platform) })} onClick={() => onAdd(peer)}>{t('action.add')}</button><button className="icon-button" disabled={!available || !peer.address} aria-label={t('guest.sendNamed', { device: peer.name })} title={t('guest.sendNamed', { device: peer.name })} onClick={() => void service.selectFileAsGuest(peer.address).catch(() => undefined)}><FileUp size={15} /></button></li>)}</ul>
       </section>}
     </nav>
 

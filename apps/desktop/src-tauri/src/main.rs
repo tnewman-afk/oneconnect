@@ -182,6 +182,8 @@ enum ServiceAction {
         name: String,
         members: Vec<String>,
     },
+    OpenGuestWindow,
+    CloseGuestWindow,
     RenameGroup {
         #[serde(rename = "groupId")]
         group_id: String,
@@ -552,6 +554,42 @@ fn start_batch(
     let queue = queue.clone();
     std::thread::spawn(move || queue.run(id));
     Ok(response)
+}
+
+/// One file for a nearby device that is receiving from guests (guest.rs).
+/// The path stays in this process; the address comes from Nearby.
+#[tauri::command]
+async fn select_file_as_guest(
+    app: tauri::AppHandle,
+    address: String,
+) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(file) = app
+            .dialog()
+            .file()
+            .set_title("Send a file as a guest")
+            .blocking_pick_file()
+        else {
+            return Ok(None);
+        };
+        let path = file
+            .into_path()
+            .map_err(|_| "Choose a file stored on this computer.".to_owned())?;
+        let response = app
+            .state::<ServiceState>()
+            .pool
+            .request(json!({"action":"send_as_guest","address":address,"path":path}))
+            .map_err(|_| "Couldn’t reach the connection service.".to_owned())?;
+        if response["ok"] != true {
+            return Err(response["error"]
+                .as_str()
+                .unwrap_or("That file couldn’t start.")
+                .to_owned());
+        }
+        Ok(response["result"].as_str().map(str::to_owned))
+    })
+    .await
+    .map_err(|_| "Couldn’t open the file picker.".to_owned())?
 }
 
 /// Files for every device in a group. Paths stay in this process; the
@@ -1281,6 +1319,7 @@ fn main() {
             select_files,
             select_folder,
             select_files_for_group,
+            select_file_as_guest,
             send_dropped,
             batch_snapshot,
             publish_library_files,

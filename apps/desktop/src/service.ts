@@ -43,6 +43,11 @@ export async function selectFiles(peerId: string): Promise<BatchEnvelope> {
   if (!nativeAvailable) throw desktopOnly();
   return invoke<BatchEnvelope>('select_files', { peerId });
 }
+/** One file for a nearby device receiving from guests; null when nothing was chosen. */
+export async function selectFileAsGuest(address: string): Promise<string | null> {
+  if (!nativeAvailable) throw desktopOnly();
+  return invoke<string | null>('select_file_as_guest', { address });
+}
 /** Files for every device in a group; returns what happened per file and device. */
 export async function selectFilesForGroup(groupId: string): Promise<GroupSend[][]> {
   if (!nativeAvailable) throw desktopOnly();

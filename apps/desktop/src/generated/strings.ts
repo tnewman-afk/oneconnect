@@ -352,6 +352,14 @@ export interface StringParams {
   "deviceSettings.batteryAlert": undefined;
   "deviceSettings.batteryAlertHelp": { "device": string | number };
   "notify.lowBattery": { "device": string | number; "level": string | number };
+  "guest.title": undefined;
+  "guest.help": undefined;
+  "guest.open": undefined;
+  "guest.banner": { "time": string | number };
+  "guest.stop": undefined;
+  "guest.send": undefined;
+  "guest.sendNamed": { "device": string | number };
+  "offer.guestTitle": { "device": string | number; "file": string | number };
   "type.title": { "device": string | number };
   "type.area": undefined;
   "type.help": { "device": string | number };
@@ -2486,6 +2494,48 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
       "name": "level"
     },
     "%"
+  ],
+  "guest.title": [
+    "Receive from anyone nearby"
+  ],
+  "guest.help": [
+    "For 10 minutes, devices you haven’t paired can send you files. You accept or decline each one; they get no other access."
+  ],
+  "guest.open": [
+    "Open for 10 minutes"
+  ],
+  "guest.banner": [
+    "Anyone nearby can send you files until ",
+    {
+      "type": "arg",
+      "name": "time"
+    },
+    ". You’re asked about each one."
+  ],
+  "guest.stop": [
+    "Stop"
+  ],
+  "guest.send": [
+    "Send as guest"
+  ],
+  "guest.sendNamed": [
+    "Send a file to ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " as a guest"
+  ],
+  "offer.guestTitle": [
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    ", not paired, wants to send ",
+    {
+      "type": "arg",
+      "name": "file"
+    }
   ],
   "type.title": [
     "Type on ",

@@ -241,6 +241,9 @@ pub struct FileOffer {
     /// For a folder, how many files it holds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub files: Option<u32>,
+    /// Set when a device that isn't paired offers it as a guest: its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guest_name: Option<String>,
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -361,6 +364,9 @@ pub struct Snapshot {
     /// This device's own groups of paired devices; see groups.rs.
     #[serde(default)]
     pub groups: Vec<DeviceGroup>,
+    /// When the window for guests closes (seconds), while it is open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guest_until: Option<u64>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

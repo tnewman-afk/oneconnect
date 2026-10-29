@@ -70,6 +70,7 @@ impl Engine {
             size,
             offered_at: now(),
             files,
+            guest_name: None,
         });
         true
     }
@@ -85,12 +86,16 @@ impl Engine {
             let session = state
                 .sessions
                 .get(&offer.peer)
-                .filter(|s| s.authorized.load(Ordering::SeqCst))
+                .filter(|s| s.authorized.load(Ordering::SeqCst) || s.guest.load(Ordering::SeqCst))
                 .cloned();
+            // A guest's offer (guest.rs) is allowed by the person's answer alone.
             let allowed = state
                 .trusted
                 .get(&offer.peer)
-                .is_some_and(|p| p.permissions.receive_files);
+                .is_some_and(|p| p.permissions.receive_files)
+                || session
+                    .as_ref()
+                    .is_some_and(|s| s.guest.load(Ordering::SeqCst));
             if accept && allowed && session.is_some() && offer.files.is_some() {
                 let files = offer.files.unwrap_or_default();
                 let control = self.accept_folder(

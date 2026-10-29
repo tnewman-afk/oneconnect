@@ -61,6 +61,7 @@ fn hello(id: String) -> Frame {
         device_type: "unknown".into(),
         port: 53317,
         paired: false,
+        guest: false,
         invitation: None,
     })
 }
@@ -174,6 +175,7 @@ fn invalid_hello_and_early_close_fail_the_connection_instead_of_returning_succes
                     device_type: "unknown".into(),
                     port: 53317,
                     paired: false,
+                    guest: false,
                     invitation: None,
                 }),
                 "identity" => hello("ff".repeat(32)),

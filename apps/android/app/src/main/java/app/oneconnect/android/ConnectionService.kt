@@ -152,7 +152,8 @@ class ConnectionService : Service() {
                         lastPeers = snapshot.peers.associateBy { it.id }
                         snapshot.fileOffers.filter { it.id !in offered }.forEach { offer ->
                             val sender = snapshot.peers.find { it.id == offer.peerId }?.name ?: getString(R.string.device_fallback_name)
-                            notifyAlert(offer.id.hashCode(), getString(R.string.notify_offer, sender, offer.fileName), getString(R.string.offer_size, formatBytes(offer.size)), private = true,
+                            val title = offer.guestName?.let { getString(R.string.offer_guest_title, it, offer.fileName) } ?: getString(R.string.notify_offer, sender, offer.fileName)
+                            notifyAlert(offer.id.hashCode(), title, getString(R.string.offer_size, formatBytes(offer.size)), private = true,
                                 channel = PAIRING_CHANNEL, extra = listOf(
                                     NotificationCompat.Action(0, getString(R.string.offer_accept), answer(offer, true)),
                                     NotificationCompat.Action(0, getString(R.string.offer_decline), answer(offer, false)),

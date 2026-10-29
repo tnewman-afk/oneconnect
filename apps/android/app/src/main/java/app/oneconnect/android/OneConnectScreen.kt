@@ -248,7 +248,7 @@ import kotlinx.coroutines.withContext
     snapshot.fileOffers.firstOrNull()?.let { offer ->
         val from = snapshot.peers.find { it.id == offer.peerId }?.name ?: stringResource(R.string.device_fallback_name)
         AlertDialog(onDismissRequest = { },
-            title = { Text(stringResource(R.string.offer_title, from, offer.fileName)) },
+            title = { Text(offer.guestName?.let { stringResource(R.string.offer_guest_title, it, offer.fileName) } ?: stringResource(R.string.offer_title, from, offer.fileName)) },
             text = { Text(stringResource(R.string.offer_size, formatBytes(offer.size))) },
             confirmButton = { Button(onClick = { onCommand("answerFileOffer", listOf("offerId" to offer.id, "accept" to "true")) }) { Text(stringResource(R.string.offer_accept)) } },
             dismissButton = { TextButton(onClick = { onCommand("answerFileOffer", listOf("offerId" to offer.id, "accept" to "false")) }) { Text(stringResource(R.string.offer_decline)) } })
@@ -345,6 +345,13 @@ private fun android.content.Context.toast(text: String) = android.widget.Toast.m
         item { PageHeading(stringResource(R.string.nav_settings), stringResource(R.string.phone_preferences)) }
         item { Text(stringResource(R.string.local_this_phone), style = MaterialTheme.typography.titleLarge) }
         item { ActionTile(Icons.Outlined.Smartphone, snapshot.localDevice.name, stringResource(R.string.phone_rename), onClick = onRename) }
+        // Guest sharing (guest.rs): ten minutes in which devices that aren't paired may offer files.
+        item {
+            val open = snapshot.guestUntil != null
+            ActionTile(Icons.Outlined.Groups, stringResource(R.string.guest_title),
+                if (open) stringResource(R.string.guest_stop) + " · " + stringResource(R.string.guest_help) else stringResource(R.string.guest_open) + " · " + stringResource(R.string.guest_help),
+                enabled = running) { onCommand(if (open) "closeGuestWindow" else "openGuestWindow", emptyList()) }
+        }
         item {
             Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
                 Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {

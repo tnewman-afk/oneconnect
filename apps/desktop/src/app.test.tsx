@@ -351,6 +351,16 @@ describe('device-first desktop shell', () => {
       { action: 'channel_send', peerId: 'phone', channel: 'input', key: 'key', body: { key: 'enter' } },
     ]);
   });
+  it('shows an open guest window with Stop, and names a guest that isn’t paired', async () => {
+    const user = userEvent.setup();
+    start({ ...data, peers: [phone], guestUntil: now + 600, fileOffers: [{ id: 'g', peerId: 'stranger', fileName: 'menu.pdf', size: 2048, offeredAt: now, guestName: 'Sam’s laptop' }] });
+    vi.mocked(service.perform).mockResolvedValue({ ok: true, revision: 2 });
+    render(<App />);
+    expect(await screen.findByText(/Anyone nearby can send you files until/)).toBeVisible();
+    expect(screen.getByText('Sam’s laptop, not paired, wants to send menu.pdf')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(service.perform).toHaveBeenCalledWith({ action: 'close_guest_window' });
+  });
   it('runs actions from the command palette', async () => {
     const user = userEvent.setup();
     start({ ...data, peers: [phone] });
