@@ -36,6 +36,7 @@ mod resume_tests;
 pub mod security;
 #[cfg(test)]
 mod security_tests;
+mod sends;
 pub use channel::{ChannelMessage, CHANNELS};
 mod status;
 mod sync;
@@ -528,6 +529,8 @@ struct State {
     /// Where an accepted send starts, when the receiver kept part of it.
     resume_from: HashMap<String, u64>,
     folders_in: HashMap<String, folders::FolderIn>,
+    /// Sends kept across restarts; see sends.rs.
+    sends: Vec<sends::PendingSend>,
     /// Text for offline devices, sent when they connect.
     outbox: Vec<offers::Queued>,
 }
@@ -682,6 +685,7 @@ impl Engine {
                 accepted_offers: HashMap::new(),
                 resume_from: HashMap::new(),
                 folders_in: HashMap::new(),
+                sends: vec![],
                 outbox: vec![],
             }),
             runtime,
@@ -738,6 +742,7 @@ impl Engine {
         engine.start_beacon();
         engine.start_reconnect();
         engine.start_housekeeping();
+        engine.resume_sends();
         Ok(engine)
     }
     /// Port 0 binds any free port. Otherwise prefer the saved port inside the
@@ -1274,6 +1279,7 @@ impl Engine {
             (session, self.save_trust(&s))
         };
         self.remove_partials(Some(peer));
+        self.forget_sends_to(peer);
         if let Some(session) = session {
             let _ = session.tx.try_send(Frame::Control(Control::Unpair));
             for h in lock(&session.abort).drain(..) {
@@ -1565,55 +1571,20 @@ impl Engine {
             started_at: now(),
             folder: None,
         })?;
-        let e = self.clone();
-        let path = path.to_path_buf();
-        let peer = peer.to_string();
-        let task = self.runtime.spawn(async move {
-            let mut session = session;
-            loop {
-                let sender = session.tx.clone();
-                let resumable = e.peer_lists(&peer, "files.resume");
-                let Err(mut err) = e
-                    .send_file_async(
-                        &peer,
-                        session.clone(),
-                        id,
-                        &path,
-                        (&name, metadata.len()),
-                        if library {
-                            Origin::Library
-                        } else {
-                            Origin::Picked
-                        },
-                    )
-                    .await
-                else {
-                    break;
-                };
-                // A device that can resume gets the file again when it returns.
-                let gone = session.tx.is_closed()
-                    || !e
-                        .authorized_session(&peer)
-                        .is_ok_and(|s| Arc::ptr_eq(&s, &session));
-                if resumable && gone {
-                    if e.await_resume(&peer, &id.to_string(), &session).await {
-                        if let Ok(next) = e.authorized_session(&peer) {
-                            session = next;
-                            continue;
-                        }
-                    }
-                    err = anyhow::anyhow!("Device disconnected");
-                }
-                if e.transfer_status(&id.to_string()) != "failed" {
-                    e.update_transfer(&id.to_string(), "failed", None, Some(err.to_string()));
-                }
-                let _ = sender
-                    .send(Frame::Control(Control::Cancel { id: id.to_string() }))
-                    .await;
-                break;
-            }
-        });
-        self.track_task(task.abort_handle());
+        let send = sends::PendingSend {
+            id: id_text.clone(),
+            peer: peer.into(),
+            path: path.to_path_buf(),
+            name,
+            size: metadata.len(),
+            folder: false,
+            queued_at: now(),
+        };
+        // Files picked by the person outlast a restart; library downloads don't.
+        if !library {
+            self.remember_send(send.clone());
+        }
+        self.spawn_file_send(send, Some(session), library);
         Ok(id_text)
     }
     pub fn cancel_transfer(&self, id: &str) -> Result<()> {

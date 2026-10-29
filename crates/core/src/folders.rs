@@ -147,46 +147,21 @@ impl Engine {
             started_at: now(),
             folder: Some(id.clone()),
         })?;
-        let e = self.clone();
-        let peer = peer.to_string();
-        let folder = id.clone();
-        let task = self.runtime.spawn(async move {
-            let mut session = session;
-            loop {
-                let sender = session.tx.clone();
-                let resumable = e.peer_lists(&peer, "files.resume");
-                let Err(mut err) = e
-                    .send_folder_async(&peer, &session, &folder, &name, &entries, size)
-                    .await
-                else {
-                    break;
-                };
-                let gone = session.tx.is_closed()
-                    || !e
-                        .authorized_session(&peer)
-                        .is_ok_and(|s| Arc::ptr_eq(&s, &session));
-                if resumable && gone {
-                    if e.await_resume(&peer, &folder, &session).await {
-                        if let Ok(next) = e.authorized_session(&peer) {
-                            session = next;
-                            continue;
-                        }
-                    }
-                    err = anyhow::anyhow!("Device disconnected");
-                }
-                if e.transfer_status(&folder) != "failed" {
-                    e.update_transfer(&folder, "failed", None, Some(err.to_string()));
-                }
-                let _ = sender
-                    .send(Frame::Control(Control::Cancel { id: folder.clone() }))
-                    .await;
-                break;
-            }
-        });
-        self.track_task(task.abort_handle());
+        let send = sends::PendingSend {
+            id: id.clone(),
+            peer: peer.into(),
+            path: dir.to_path_buf(),
+            name,
+            size,
+            folder: true,
+            queued_at: now(),
+        };
+        drop(entries);
+        self.remember_send(send.clone());
+        self.spawn_folder_send(send, Some(session));
         Ok(id)
     }
-    async fn send_folder_async(
+    pub(crate) async fn send_folder_async(
         &self,
         peer: &str,
         session: &Arc<Session>,

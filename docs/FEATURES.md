@@ -98,7 +98,7 @@ Reference: [24 implementations at `7bd17a75`](https://github.com/KDE/kdeconnect-
 
 | Addition | Status | Gate |
 | --- | --- | --- |
-| Durable verified resume and queues | Partial (Phase 4, 4.2) | Resume after a disconnect or receiver restart is implemented between devices listing `files.resume`: the receiver keeps what arrived, the sender waits up to 10 minutes and continues from that offset, and the whole file is hashed again before publishing (`resume_tests.rs`). Send queues that survive a sender restart, and folders, remain. |
+| Durable verified resume and queues | Partial (Phase 4, 4.2) | Resume after a disconnect or receiver restart is implemented between devices listing `files.resume`: the receiver keeps what arrived, the sender waits up to 10 minutes and continues from that offset, and the whole file is hashed again before publishing (`resume_tests.rs`). Sends to such devices also survive a sender restart (`sends.bin`, sealed, 7 days) on the desktop. Folders are implemented (desktop sends and receives, Android receives). Android sends across an app restart remain. |
 | Gallery, album access, selective backup | Planned | Scope grant, 50,000-item browse, original hashes and restart-safe backup. |
 | Device groups and routing | Planned (Phase 4, 4.3) | Explicit destination membership and revoked-device exclusion. |
 | Built-in secure remote transport | Planned | Invitation auth, trusted identities, direct/relay tests and optional self-hosting. |
