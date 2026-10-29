@@ -4,7 +4,7 @@
 //! snapshot it last delivered and the current one into small, typed upserts.
 //! Lists are keyed by identifier, so a consumer that applies a batch in order
 //! converges on exactly the engine's snapshot.
-use crate::{BatteryStatus, DeviceAction, FileOffer, GrantRequest};
+use crate::{BatteryStatus, DeviceAction, DeviceGroup, FileOffer, GrantRequest};
 use crate::{
     ChannelState, InvitationMatch, LocalDevice, Message, PairingRequest, Peer, RemoteLibrary,
     RemoteMedia, RemoteStatus, SharedItem, Snapshot, Transfer,
@@ -63,6 +63,9 @@ pub enum EngineEvent {
     },
     GrantRequestRemoved {
         id: String,
+    },
+    Groups {
+        groups: Vec<DeviceGroup>,
     },
     SharedItems {
         items: Vec<SharedItem>,
@@ -167,6 +170,11 @@ pub fn diff(before: &Snapshot, after: &Snapshot) -> Vec<EngineEvent> {
     if before.history_retention_days != after.history_retention_days {
         events.push(EngineEvent::HistoryRetention {
             days: after.history_retention_days,
+        });
+    }
+    if before.groups != after.groups {
+        events.push(EngineEvent::Groups {
+            groups: after.groups.clone(),
         });
     }
     if before.shared_items != after.shared_items {
@@ -282,6 +290,7 @@ pub fn apply(snapshot: &mut Snapshot, events: &[EngineEvent]) {
             EngineEvent::ReceiveDirectory { path } => snapshot.receive_directory = path,
             EngineEvent::InvitationMatch { value } => snapshot.invitation_match = value,
             EngineEvent::SharedItems { items } => snapshot.shared_items = items,
+            EngineEvent::Groups { groups } => snapshot.groups = groups,
             EngineEvent::Peer { peer } => upsert(&mut snapshot.peers, peer, |p| &p.id),
             EngineEvent::PeerRemoved { id } => snapshot.peers.retain(|p| p.id != id),
             EngineEvent::PairingRequest { request } => {

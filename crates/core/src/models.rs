@@ -355,6 +355,17 @@ pub struct Snapshot {
     /// How long Activity is kept: 0 (until restart), 7 or 30 days.
     #[serde(default = "default_retention")]
     pub history_retention_days: u32,
+    /// This device's own groups of paired devices; see groups.rs.
+    #[serde(default)]
+    pub groups: Vec<DeviceGroup>,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceGroup {
+    pub id: String,
+    pub name: String,
+    /// Paired device ids, in the order they were added.
+    pub members: Vec<String>,
 }
 fn default_retention() -> u32 {
     crate::history::DEFAULT_RETENTION_DAYS

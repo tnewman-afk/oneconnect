@@ -22,8 +22,12 @@ mod offers_tests;
 pub use invitation::PairingInvitation;
 mod channel;
 mod folders;
+mod groups;
+pub use groups::{GroupSend, MY_DEVICES};
 #[cfg(test)]
 mod folders_tests;
+#[cfg(test)]
+mod groups_tests;
 #[cfg(test)]
 mod permissions_tests;
 #[cfg(test)]
@@ -658,6 +662,7 @@ impl Engine {
             grant_requests: vec![],
             history_retention_days: retention,
             file_offers: vec![],
+            groups: vec![],
         };
         let engine = Arc::new(Self {
             config,
@@ -703,6 +708,8 @@ impl Engine {
         });
         lock(&engine.state).snapshot.shared_items = engine.read_shared_items()?;
         engine.load_outbox(&mut lock(&engine.state));
+        let groups = engine.load_groups();
+        lock(&engine.state).snapshot.groups = groups;
         let acceptor = TlsAcceptor::from(engine.identity.server()?);
         let weak = Arc::downgrade(&engine);
         let handle = engine.runtime.spawn(async move {
@@ -1280,6 +1287,7 @@ impl Engine {
         };
         self.remove_partials(Some(peer));
         self.forget_sends_to(peer);
+        self.leave_groups(peer);
         if let Some(session) = session {
             let _ = session.tx.try_send(Frame::Control(Control::Unpair));
             for h in lock(&session.abort).drain(..) {

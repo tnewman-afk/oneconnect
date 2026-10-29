@@ -59,6 +59,7 @@ fn fixture() -> (State, Arc<Session>) {
                 media: vec![],
                 grant_requests: vec![],
                 history_retention_days: 0,
+                groups: vec![],
                 file_offers: vec![],
                 actions: vec![],
                 statuses: vec![],
