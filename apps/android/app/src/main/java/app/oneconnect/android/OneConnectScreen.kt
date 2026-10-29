@@ -84,7 +84,9 @@ import kotlinx.coroutines.withContext
     val selectedPeer = state.snapshot.peers.find { it.id == selectedId }
     LaunchedEffect(initialDevice) { if (initialDevice != null) { selectedId = initialDevice; destination = Destination.DEVICES } }
     LaunchedEffect(openAddDevice) { if (openAddDevice) addDevice = true }
-    LaunchedEffect(selectedId, state.snapshot.peers.map { it.id }) { if (selectedId != null && selectedPeer == null) selectedId = null }
+    // A forgotten device or deleted group closes; a group's selection is kept while the group exists.
+    val selectedGroup = state.snapshot.groups.any { groupSelection(it.id) == selectedId }
+    LaunchedEffect(selectedId, state.snapshot.peers.map { it.id }, state.snapshot.groups.map { it.id }) { if (selectedId != null && selectedPeer == null && !selectedGroup) selectedId = null }
     var rename by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val snapshot = state.snapshot

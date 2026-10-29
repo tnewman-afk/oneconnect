@@ -59,7 +59,7 @@ try {
   }
   assert.notEqual(captured[0].sha256, captured[1].sha256, 'Dark and light screenshots must show different rendered output.');
   await writeFile(path.join(artifacts, 'result.json'), `${JSON.stringify({ passed: true, tests: 26, screenshots: captured, at: new Date().toISOString() }, null, 2)}\n`);
-  console.log('PASS: 25 Android UI, gate, Keystore, provider and actual-app screenshot tests; dark/light PNGs saved.');
+  console.log('PASS: 26 Android UI, gate, Keystore, provider and actual-app screenshot tests; dark/light PNGs saved.');
 } catch (error) {
   if (!instrumentation && typeof error.stdout === 'string') instrumentation = `${error.stdout}\n${error.stderr || ''}`;
   await writeFile(path.join(artifacts, 'failure.txt'), `${error.message}\n${instrumentation}`);
