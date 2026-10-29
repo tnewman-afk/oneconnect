@@ -11,9 +11,10 @@ const BEACON_INTERVAL: Duration = Duration::from_secs(300);
 const HOUSEKEEPING_INTERVAL: Duration = Duration::from_secs(10);
 
 /// What the engine itself can do; platforms add what their providers share.
-const ENGINE_FEATURES: [&str; 12] = [
+const ENGINE_FEATURES: [&str; 13] = [
     "files",
     "files.ask",
+    "files.resume",
     "text",
     "clipboard",
     "library",
@@ -579,12 +580,23 @@ impl Engine {
     pub(crate) fn start_housekeeping(self: &Arc<Self>) {
         let weak = Arc::downgrade(self);
         let task = self.runtime.spawn(async move {
+            // Expired resume prefixes go at start and then hourly.
+            let mut ticks = 0u32;
             loop {
+                let Some(engine) = weak.upgrade() else { break };
+                if ticks.is_multiple_of(360) {
+                    engine.remove_partials(None);
+                }
+                ticks = ticks.wrapping_add(1);
+                drop(engine);
                 tokio::time::sleep(HOUSEKEEPING_INTERVAL).await;
                 let Some(engine) = weak.upgrade() else { break };
                 let mut state = lock(&engine.state);
                 if !state.pending_offers.is_empty() || !state.accepted_offers.is_empty() {
                     Self::expire_offers(&mut state);
+                }
+                if !state.folders_in.is_empty() {
+                    Self::expire_folders(&mut state);
                 }
                 if state.snapshot.local_battery.is_some()
                     || !state.battery_received.is_empty()

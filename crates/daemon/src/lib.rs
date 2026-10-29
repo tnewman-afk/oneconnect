@@ -314,6 +314,12 @@ pub fn dispatch(engine: &Arc<Engine>, request: Value) -> Value {
                     Path::new(field(&request, "path")?),
                 )?))
             }
+            "send_folder" => {
+                return Ok(Some(engine.send_folder(
+                    field(&request, "peerId")?,
+                    Path::new(field(&request, "path")?),
+                )?))
+            }
             "cancel_transfer" => engine.cancel_transfer(field(&request, "transferId")?)?,
             "rename_local" => engine.rename_local(field(&request, "name")?)?,
             _ => anyhow::bail!("Unknown service action"),

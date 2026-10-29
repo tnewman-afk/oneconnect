@@ -58,9 +58,14 @@ impl batch::Backend for BatchBackend {
         self.request(json!({"action":"snapshot"}))
     }
     fn send(&self, peer: &str, path: &std::path::Path) -> Result<String, batch::SendError> {
+        let action = if path.is_dir() {
+            "send_folder"
+        } else {
+            "send_file"
+        };
         let response = self
             .pool
-            .request(json!({"action":"send_file","peerId":peer,"path":path}))
+            .request(json!({"action":action,"peerId":peer,"path":path}))
             .map_err(|_| {
                 batch::SendError::Uncertain(
                 "Couldn’t confirm this file’s result. Check the receiving device before retrying."
@@ -434,10 +439,12 @@ fn paired_peer_name(state: &ServiceState, peer_id: &str) -> Result<String, Strin
         .ok_or_else(|| "Choose a paired device to send a file.".into())
 }
 
-/// Native picker, then the queue. Used by the window and the tray.
+/// Native picker, then the queue. Used by the window and the tray. With
+/// `folder`, one folder is chosen and sent whole.
 pub(crate) fn pick_and_send(
     app: &tauri::AppHandle,
     peer_id: &str,
+    folder: bool,
 ) -> Result<batch::Envelope, String> {
     let state = app.state::<ServiceState>();
     let name = paired_peer_name(&state, peer_id)?;
@@ -453,14 +460,20 @@ pub(crate) fn pick_and_send(
         .filter(|directory| directory.is_dir())
         .or_else(|| app.path().download_dir().ok().filter(|path| path.is_dir()))
         .or_else(|| app.path().home_dir().ok().filter(|path| path.is_dir()));
-    let mut dialog = app
-        .dialog()
-        .file()
-        .set_title(format!("Send files to {name} · up to 32 files"));
+    let mut dialog = app.dialog().file().set_title(if folder {
+        format!("Send a folder to {name}")
+    } else {
+        format!("Send files to {name} · up to 32 files")
+    });
     if let Some(directory) = directory {
         dialog = dialog.set_directory(directory);
     }
-    let Some(files) = dialog.blocking_pick_files() else {
+    let picked = if folder {
+        dialog.blocking_pick_folder().map(|folder| vec![folder])
+    } else {
+        dialog.blocking_pick_files()
+    };
+    let Some(files) = picked else {
         drop(picker);
         return Ok(queue.snapshot());
     };
@@ -500,8 +513,15 @@ fn start_batch(
 }
 
 #[tauri::command]
+async fn select_folder(app: tauri::AppHandle, peer_id: String) -> Result<batch::Envelope, String> {
+    tauri::async_runtime::spawn_blocking(move || pick_and_send(&app, &peer_id, true))
+        .await
+        .map_err(|_| "Couldn’t open the folder picker.".to_owned())?
+}
+
+#[tauri::command]
 async fn select_files(app: tauri::AppHandle, peer_id: String) -> Result<batch::Envelope, String> {
-    tauri::async_runtime::spawn_blocking(move || pick_and_send(&app, &peer_id))
+    tauri::async_runtime::spawn_blocking(move || pick_and_send(&app, &peer_id, false))
         .await
         .map_err(|_| "Couldn’t open the file chooser.".to_owned())?
 }
@@ -562,7 +582,9 @@ fn received_path(state: &ServiceState, transfer_id: &str) -> Result<PathBuf, Str
         })
         .and_then(|item| item["fileName"].as_str())
         .ok_or("That file isn’t available any more.")?;
-    oneconnect_core::validate_file_name(name).map_err(|_| "That file isn’t available any more.")?;
+    // Files of a received folder are named by their path inside the receive folder.
+    oneconnect_core::validate_received_path(name)
+        .map_err(|_| "That file isn’t available any more.")?;
     let root = state
         .receive
         .canonicalize()
@@ -1160,6 +1182,7 @@ fn main() {
             unsubscribe_service,
             service_action,
             select_files,
+            select_folder,
             send_dropped,
             batch_snapshot,
             publish_library_files,

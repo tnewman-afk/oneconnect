@@ -1100,7 +1100,7 @@ KDE's own redesign confirms the direction here: shortcut cards, contextual permi
 | *Plasma Browser Integration* | **Browser extension** | Send tab, open on device, control web media; Chrome and Firefox | Browser ↔ devices | Basic | P5 |
 | *Android Quick Settings tile, device controls* | **Quick Settings tiles**, **widgets** | Send clipboard, Touchpad, Ring, Lock PC, Pause | Phone → PC | — | P2 |
 | *KDE Connect SMS app, kdeconnect-cli* | **Messages** tab, **`oneconnect` CLI** | Integrated in the device page; CLI for scripts | — | — | P4/P5 |
-| *KDE protocol* | **KDE compatibility adapter** | Isolated, pinned-version adapter (already planned) | — | — | P4 |
+| *KDE protocol* | **KDE compatibility adapter** | Dropped by owner, 29 Oct 2026: no interoperability with KDE Connect devices | — | — | — |
 
 ### 11.3 Beyond KDE Connect
 
@@ -1309,9 +1309,52 @@ The unlocked Windows visual pass confirms the current phone connected with batte
 
 ### Phase 4 — Advanced parity (XL)
 
-Messages, Calls and Contacts (Play policy review), Drawing tablet, Shared mouse & keyboard, PC → phone keyboard, Remote control (TV layout), Bluetooth connection, Device groups, Automations, Guest sharing, Focus sync, KDE compatibility adapter, resumable folder transfers (if not completed earlier).
+Messages, Calls and Contacts (Play policy review), Drawing tablet, Shared mouse & keyboard, PC → phone keyboard, Remote control (TV layout), Bluetooth connection, Device groups, Automations, Guest sharing, Focus sync, resumable folder transfers (if not completed earlier).
 
-**Gate:** remaining KDE rows implemented or documented with an OS restriction; compatibility tests against pinned KDE versions.
+**Dropped by owner, 29 Oct 2026:** the KDE compatibility adapter. OneConnect devices do not talk to KDE Connect devices; KDE rows in the ledger are a feature checklist, not a protocol target.
+
+**Gate:**
+
+- Remaining KDE rows implemented, or documented with the OS or store restriction that blocks them.
+- Each feature has its direction-specific integration test and permission-denial test in the ledger.
+- Guest sharing and any Android accessibility-service path have a security review before release.
+- Physical-device checks per `docs/VALIDATION.md` for input, pen, Bluetooth and telephony.
+
+#### Phase 4 plan
+
+Planned 29 Oct 2026. Foundations come first because several features depend on them; policy-heavy telephony comes last because it waits on a distribution decision.
+
+| # | Work | Scope | Depends on | Size |
+| --- | --- | --- | --- | --- |
+| 4.0 | **Ledger re-audit** | **Done 29 Oct.** `findthisdevice`, `findremotedevice` and both `ping` rows were already covered by Ring and Test connection; KDE protocol and `mmtelephony` are marked not planned; every remaining row names the Phase 4 or 5 item that closes it. | — | S |
+| 4.1 | **Transport-neutral sessions** | **Done 29 Oct.** `run_session` is generic over any reliable byte stream under the same TLS and pinned identity, and takes a `Link` instead of a socket address: IP links still teach the engine an address to redial and set `via` to lan/tailscale; other links leave saved addresses alone. `a_session_over_a_non_ip_stream_pairs_and_talks_without_learning_an_address` pairs two engines over an in-memory stream and exchanges a message. Bluetooth (4.11) adds its own `Link` variant and listener. | — | M |
+| 4.2 | **Resumable folder transfers** | **Part 1 done 29 Oct: resume.** With a device that lists `files.resume`, an interrupted file keeps what arrived on the receiver (a fixed hidden `.part` per sender and content), the sender's row shows "waiting for the device" for up to 10 minutes and the file goes again when the device returns; the receiver answers `FileResume` with its offset, the sender skips ahead, and the whole file is hashed again before publishing. Survives a receiver restart. Kept prefixes expire after 7 days and go when the device is forgotten. Tests: `resume_tests.rs` (restart mid-transfer gives an identical file; cancelling while waiting never resumes; a damaged prefix fails the integrity check and is not published; forgetting removes prefixes). **Part 2 engine done 29 Oct: folders** (design below; `folders.rs`, `folders_tests.rs`: structure kept, a clash becomes `Holiday (1)`, one question for the whole folder, refused by devices without `files.folders` or with files blocked, paths cannot leave their folder; a folder resumes from the files already received while the receiver keeps running). **Platforms 29 Oct:** the desktop sends folders (Send folder on the device page and in the command palette, or drop a folder) and receives them (Activity shows the folder once; files open by their path; one notification); Android receives them into `Download/OneConnect/<folder>/…` and shows and notifies once. **Emulator 29 Oct:** a folder to the real Android engine kept its structure and contents, and a 64 MiB file cut mid-transfer resumed from 17.4 of 64 MB and arrived identical (`test-android-peer.mjs --folders-and-resume`). **Remaining:** sending a folder from Android, send queues that survive a sender restart, and real devices. | — | L |
+| 4.3 | **Device groups** | "My devices" plus named groups; Send to a group; per-feature routing (for example phone notifications only on the PC used most recently). Revoked or removed devices drop out of every group. | — | M |
+| 4.4 | **PC → phone keyboard** | A OneConnect keyboard (input method) on Android that the person turns on; the PC types into whatever field is focused, Unicode and modifiers included, with a visible "typing from Desktop" state and stop. Reuses the `input` channel in the other direction. | — | M |
+| 4.5 | **Remote control (TV layout)** | PC → phone or Android TV: D-pad, Back, Home, media keys and a pointer. Needs an Android accessibility service for system navigation, so it is gated on decision B. | 4.4, decision B | M |
+| 4.6 | **Drawing tablet** | Tablet → PC pen with pressure and tilt over a new `pen` channel under the `input` grant. Windows synthetic pointer injection (pen type); Linux uinput with a udev rule shipped in the deb and rpm, or libei where the compositor offers it. | — | L |
+| 4.7 | **Shared mouse & keyboard** | PC ↔ PC: the pointer crosses screen edges. Windows low-level hooks and `SendInput`; Linux X11 XTest, and on Wayland the InputCapture portal with libei (GNOME 46+, Plasma 6.1+). A reclaim hotkey, release on disconnect and no stuck modifiers. An Android tablet as receiver reuses 4.5's accessibility service. | 4.5 for tablet | XL |
+| 4.8 | **Focus sync** | Start with a spike: Android can read and set Do Not Disturb with notification-policy access; Linux can follow GNOME's banner setting and KDE's notification inhibition; Windows has no public API to set Focus, so the PC side may only stop OneConnect's own alerts. Ship only the directions the spike proves. | — | M |
+| 4.9 | **Automations** | Local "when … then …" presets, not scripting. Triggers: connects, disconnects, call ringing, battery low, media playing. Actions: only ones already granted. Pause media during calls and Proximity lock become presets with the same behaviour. | 4.3 helps | M |
+| 4.10 | **Guest sharing** | "Receive from anyone nearby for 10 minutes": a separate restricted session type with no pairing, no trust record and no grants; files and text only, each item approved; ends at the timer or on stop. Security review before release. | 4.2 for large files | M |
+| 4.11 | **Bluetooth connection** | A fallback transport when there is no IP path: RFCOMM on Android, Windows (Winsock `AF_BTH`) and Linux (BlueZ). Same identity, TLS and grants as Wi‑Fi; large files stay on Wi‑Fi unless the person chooses otherwise. | 4.1 | L |
+| 4.12 | **Messages, Calls and Contacts** | Contacts (names wherever they help); Calls (caller, mute ringer, missed calls); Messages (conversations, search, MMS images, reply). Google Play restricts SMS and call-log permissions to default handler apps, so the scope depends on decision A. Linux ModemManager (`mmtelephony`) is documented as out of scope unless requested. | decision A | XL |
+| 4.13 | **Phase 3 gaps found by the re-audit** | PC → phone notifications from Linux (session-bus capture with app filters), shown on the phone; Windows offers no notification listener to unpackaged apps, so that direction is documented as an OS restriction. Folders shared from the phone (browse a phone's chosen folders from the PC, mirroring Phase 3's PC-side Shared folders). | — | M |
+
+**Decisions (made 29 Oct 2026 by the implementing agent while the owner was away; the owner may revisit):**
+
+- **A. Telephony distribution: one Play-safe build first.** Contacts (`READ_CONTACTS`, opt-in), Calls from phone-state and call notifications, and Messages built on the messaging apps' notifications (reply through the notification's own reply action, which Phase 3 already uses). No `READ_SMS`/`SEND_SMS`/call-log permissions, so no Play exception is needed and nothing blocks release. Full conversation history (a sideloaded flavour with SMS access) is deferred and stays possible because the channel payloads do not change. *Why:* ships the common case (see and answer texts and calls on the PC) without a store review that could stall the whole app.
+- **B. Android accessibility service: build it, off by default, behind its own disclosure.** It is the only way to deliver remote control and a tablet as a shared-mouse receiver. It lives in its own setting with Play's prominent-disclosure screen, is never needed by any other feature, and 4.4 (the keyboard) uses an input method instead. *Why:* the features are core to Phase 4, and isolating the service keeps the rest of the app unaffected if review asks for changes.
+- **C. Linux input: portals and libei on Wayland, XTest on X11, uinput only for the pen.** Pointer and keyboard sharing use the InputCapture/RemoteDesktop portals and libei, so no root-owned device access is needed. The drawing tablet needs pressure and tilt, which only uinput provides today, so the deb and rpm ship a udev rule granting the active seat access to `/dev/uinput` and the pen stays off until the person enables it. *Why:* least privilege for the common features; the one feature that needs more asks for it explicitly.
+
+**Suggested start:** 4.0, then 4.1 and 4.2. They touch different parts of the engine and can run side by side.
+
+##### 4.2 part 2 design: sending folders
+
+- **One decision per folder.** The sender first sends `FolderOffer { id, name, files, size }`. The receiver answers it exactly as a file offer: accepted automatically, asked once ("Pixel 9 wants to send Holiday, 24 files, 310 MB"), or refused. Each file then travels as `FolderFile { id, folder, path, size, sha256 }` and is accepted without asking again because its folder was accepted. Files still resume individually.
+- **Structure without escape.** `path` is relative with `/` separators; every segment passes the same checks as a file name (no `..`, no reserved or control characters), at most 16 levels and 10,000 files. The receiver creates one new folder per offer in its receive folder (`Holiday`, or `Holiday (2)` if that exists) and never writes outside it. Symbolic links and special files are skipped by the sender.
+- **Activity shows the folder.** Each file is a transfer row with `folder` set to the folder offer's id and `fileName` set to its path inside the folder, so the apps can show one folder entry with combined progress and expand it.
+- **Opt-in per platform.** Only devices that list `files.folders` are offered folders. A platform adds it once it can open files in subfolders: the desktop (Open, Show in folder) and Android (saving into `Download/OneConnect/<folder>/…` with the same relative path).
 
 ### Phase 5 — Beyond (XL)
 

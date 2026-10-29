@@ -21,12 +21,18 @@ mod offers;
 mod offers_tests;
 pub use invitation::PairingInvitation;
 mod channel;
+mod folders;
+#[cfg(test)]
+mod folders_tests;
 #[cfg(test)]
 mod permissions_tests;
 #[cfg(test)]
 mod profile_tests;
 mod protocol;
 mod publication;
+mod resume;
+#[cfg(test)]
+mod resume_tests;
 pub mod security;
 #[cfg(test)]
 mod security_tests;
@@ -39,6 +45,11 @@ pub use events::{EngineEvent, EventBatch};
 pub use history::{DEFAULT_RETENTION_DAYS, RETENTION_CHOICES};
 pub use models::*;
 pub use protocol::validate_file_name;
+/// A received file's path inside the receive folder: `/`-separated segments,
+/// each a valid file name, as folders.rs places them.
+pub fn validate_received_path(path: &str) -> Result<()> {
+    folders::segments(path).map(|_| ())
+}
 pub use security::{create_identity, IdentityMaterial};
 
 use anyhow::{bail, ensure, Context, Result};
@@ -194,6 +205,34 @@ pub fn validate_device_name(name: &str) -> Result<String> {
     Ok(name.to_owned())
 }
 /// How a session reaches its peer, for the status line.
+/// How a session's bytes travel. Only IP links teach the engine an address
+/// to dial again; every link carries the same TLS and pinned identity.
+#[derive(Debug, Clone, Copy)]
+enum Link {
+    Ip(SocketAddr),
+    /// An in-process byte stream, standing in for non-IP transports in tests.
+    #[cfg(test)]
+    Memory,
+}
+impl Link {
+    fn address(self) -> Option<SocketAddr> {
+        match self {
+            Link::Ip(address) => Some(address),
+            #[cfg(test)]
+            Link::Memory => None,
+        }
+    }
+    fn via(self) -> &'static str {
+        match self {
+            Link::Ip(address) => path_name(address.ip()),
+            #[cfg(test)]
+            Link::Memory => "memory",
+        }
+    }
+}
+/// The byte stream under a session's TLS: TCP today, any reliable stream later.
+trait SessionIo: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static {}
+impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static> SessionIo for T {}
 fn path_name(ip: std::net::IpAddr) -> &'static str {
     match ip {
         // Tailscale assigns addresses from the CGNAT range 100.64.0.0/10.
@@ -486,6 +525,9 @@ struct State {
     /// Offers waiting for Accept or Decline, and accepted ones not yet started.
     pending_offers: HashMap<String, offers::PendingOffer>,
     accepted_offers: HashMap<String, offers::PendingOffer>,
+    /// Where an accepted send starts, when the receiver kept part of it.
+    resume_from: HashMap<String, u64>,
+    folders_in: HashMap<String, folders::FolderIn>,
     /// Text for offline devices, sent when they connect.
     outbox: Vec<offers::Queued>,
 }
@@ -638,6 +680,8 @@ impl Engine {
                 grant_requested: HashMap::new(),
                 pending_offers: HashMap::new(),
                 accepted_offers: HashMap::new(),
+                resume_from: HashMap::new(),
+                folders_in: HashMap::new(),
                 outbox: vec![],
             }),
             runtime,
@@ -678,7 +722,7 @@ impl Engine {
                         tokio::time::timeout(Duration::from_secs(10), a.accept(stream)).await
                     {
                         let _ = e
-                            .run_session(TlsStream::Server(stream), address, None, None)
+                            .run_session(TlsStream::Server(stream), Link::Ip(address), None, None)
                             .await;
                     }
                 });
@@ -1053,8 +1097,13 @@ impl Engine {
         let task = self.runtime.spawn({
             let e = self.clone();
             async move {
-                e.run_session(TlsStream::Client(stream), address, Some(ready), invitation)
-                    .await
+                e.run_session(
+                    TlsStream::Client(stream),
+                    Link::Ip(address),
+                    Some(ready),
+                    invitation,
+                )
+                .await
             }
         });
         self.track_task(task.abort_handle());
@@ -1218,11 +1267,13 @@ impl Engine {
             s.outbox.retain(|item| item.peer != peer);
             s.pending_offers.retain(|_, offer| offer.peer != peer);
             s.accepted_offers.retain(|_, offer| offer.peer != peer);
+            s.folders_in.retain(|_, folder| folder.peer != peer);
             s.snapshot.file_offers.retain(|offer| offer.peer_id != peer);
             let outbox = s.outbox.clone();
             self.save_outbox(&outbox);
             (session, self.save_trust(&s))
         };
+        self.remove_partials(Some(peer));
         if let Some(session) = session {
             let _ = session.tx.try_send(Frame::Control(Control::Unpair));
             for h in lock(&session.abort).drain(..) {
@@ -1512,22 +1563,54 @@ impl Engine {
             status: "hashing".into(),
             error: None,
             started_at: now(),
+            folder: None,
         })?;
         let e = self.clone();
         let path = path.to_path_buf();
         let peer = peer.to_string();
         let task = self.runtime.spawn(async move {
-            let sender = session.tx.clone();
-            if let Err(err) = e
-                .send_file_async(&peer, session, id, &path, (&name, metadata.len()), library)
-                .await
-            {
+            let mut session = session;
+            loop {
+                let sender = session.tx.clone();
+                let resumable = e.peer_lists(&peer, "files.resume");
+                let Err(mut err) = e
+                    .send_file_async(
+                        &peer,
+                        session.clone(),
+                        id,
+                        &path,
+                        (&name, metadata.len()),
+                        if library {
+                            Origin::Library
+                        } else {
+                            Origin::Picked
+                        },
+                    )
+                    .await
+                else {
+                    break;
+                };
+                // A device that can resume gets the file again when it returns.
+                let gone = session.tx.is_closed()
+                    || !e
+                        .authorized_session(&peer)
+                        .is_ok_and(|s| Arc::ptr_eq(&s, &session));
+                if resumable && gone {
+                    if e.await_resume(&peer, &id.to_string(), &session).await {
+                        if let Ok(next) = e.authorized_session(&peer) {
+                            session = next;
+                            continue;
+                        }
+                    }
+                    err = anyhow::anyhow!("Device disconnected");
+                }
                 if e.transfer_status(&id.to_string()) != "failed" {
                     e.update_transfer(&id.to_string(), "failed", None, Some(err.to_string()));
                 }
                 let _ = sender
                     .send(Frame::Control(Control::Cancel { id: id.to_string() }))
                     .await;
+                break;
             }
         });
         self.track_task(task.abort_handle());
@@ -1859,15 +1942,40 @@ impl Engine {
         s.channel_inbox.retain(|m| m.peer_id != peer);
         s.snapshot.libraries.retain(|m| m.peer_id != peer);
         s.battery_received.remove(peer);
+        // Sends to a device that can resume wait for it instead of failing.
+        let resumes = s.snapshot.peers.iter().any(|p| {
+            p.id == peer
+                && p.capabilities
+                    .as_ref()
+                    .is_some_and(|c| c.contains_key("files.resume"))
+        });
         for t in &mut s.snapshot.transfers {
             if t.peer_id == peer
                 && !["complete", "failed", "cancelled"].contains(&t.status.as_str())
             {
-                t.status = "failed".into();
-                t.error = Some("Device disconnected".into());
+                if resumes && t.direction == "send" {
+                    t.status = "queued".into();
+                    t.error = None;
+                } else {
+                    t.status = "failed".into();
+                    t.error = Some("Device disconnected".into());
+                }
             }
         }
     }
+}
+
+/// Where a sent file comes from, which decides its checks and its offer.
+#[derive(Clone, Copy)]
+enum Origin<'a> {
+    Picked,
+    /// The shared library: each read checks the device may still download it.
+    Library,
+    /// A file of a folder being sent, at `path` inside it.
+    Folder {
+        folder: &'a str,
+        path: &'a str,
+    },
 }
 
 struct Incoming {
@@ -1878,22 +1986,31 @@ struct Incoming {
     bytes: u64,
     expected_hash: String,
     hasher: Sha256,
+    /// Started from bytes kept by an earlier session; `hasher` saw only the rest.
+    resumed: bool,
+    /// From a device that can resume, so a disconnect keeps what arrived.
+    resumable: bool,
+    keep: bool,
+    /// For a folder's file: its parent folder and the folder's id.
+    place: Option<(PathBuf, String)>,
 }
 impl Drop for Incoming {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.temp);
+        if !self.keep {
+            let _ = std::fs::remove_file(&self.temp);
+        }
     }
 }
 impl Engine {
-    async fn run_session(
+    async fn run_session<IO: SessionIo>(
         self: Arc<Self>,
-        stream: TlsStream<TcpStream>,
-        address: SocketAddr,
+        stream: TlsStream<IO>,
+        link: Link,
         mut readiness: Option<oneshot::Sender<Result<ConnectReceipt>>>,
         invitation: Option<invitation::InvitationClaim>,
     ) -> Result<()> {
         let result = self
-            .run_session_inner(stream, address, &mut readiness, invitation)
+            .run_session_inner(stream, link, &mut readiness, invitation)
             .await;
         if let Some(ready) = readiness {
             let error = result
@@ -1905,10 +2022,10 @@ impl Engine {
         }
         result
     }
-    async fn run_session_inner(
+    async fn run_session_inner<IO: SessionIo>(
         self: Arc<Self>,
-        mut stream: TlsStream<TcpStream>,
-        address: SocketAddr,
+        mut stream: TlsStream<IO>,
+        link: Link,
         readiness: &mut Option<oneshot::Sender<Result<ConnectReceipt>>>,
         invitation: Option<invitation::InvitationClaim>,
     ) -> Result<()> {
@@ -2078,20 +2195,20 @@ impl Engine {
                 if !(trusted && paired) {
                     permissions.reset_consent();
                 }
-                let endpoint = SocketAddr::new(address.ip(), port).to_string();
-                let mut peer = Peer::unpaired(&peer_id, &name, &platform, &device_type, &endpoint);
-                peer.addresses = state
-                    .trusted
-                    .get(&peer_id)
-                    .map(|p| p.addresses.clone())
-                    .unwrap_or_default();
-                peer.remember_address(&endpoint);
+                let saved = state.trusted.get(&peer_id);
+                let known = saved.map(|p| p.address.clone()).unwrap_or_default();
+                let mut peer = Peer::unpaired(&peer_id, &name, &platform, &device_type, &known);
+                peer.addresses = saved.map(|p| p.addresses.clone()).unwrap_or_default();
+                // The device listens on `port` at the address it connected from.
+                if let Some(address) = link.address() {
+                    peer.remember_address(&SocketAddr::new(address.ip(), port).to_string());
+                }
                 peer.paired = trusted && paired;
                 peer.online = true;
                 peer.presence = Presence::Connected;
                 peer.last_seen = now();
                 peer.permissions = permissions;
-                peer.via = Some(path_name(address.ip()).into());
+                peer.via = Some(link.via().into());
                 // The identity exchange is authenticated by the pinned certificate.
                 // Keep the saved record current so a restart shows the new name
                 // and dials the address the device is listening on now.
@@ -2326,7 +2443,7 @@ impl Engine {
         peer: &str,
         session: Arc<Session>,
     ) -> Result<()> {
-        let mut incoming: HashMap<String, Incoming> = HashMap::new();
+        let mut incoming = resume::IncomingFiles::default();
         let mut seen = HashSet::new();
         let mut last_library_request: Option<Instant> = None;
         let mut profile_revision = 0;
@@ -2485,6 +2602,7 @@ impl Engine {
                             && lock(&self.state).trusted.contains_key(peer),
                         "Unpaired device attempted a protected action"
                     );
+                    let (frame, placement) = self.place(peer, frame)?;
                     match frame {
                         Frame::Control(Control::Grants { allowed, revision }) => {
                             self.receive_grants(peer, &session, allowed, revision)?;
@@ -2743,9 +2861,21 @@ impl Engine {
                                     && hex::decode(&sha256)?.len() == 32,
                                 "Invalid file manifest"
                             );
+                            let partial =
+                                resume::partial_path(&self.config.receive_dir, peer, &sha256, size);
+                            let resumable = self.peer_lists(peer, "files.resume")
+                                && !incoming.values().any(|f| f.temp == partial);
                             let permit = session.tx.reserve().await?;
                             let accepted = (|| -> Result<Option<Incoming>> {
                                 let mut state = lock(&self.state);
+                                if matches!(placement, folders::Placement::Refused) {
+                                    permit.send(Frame::Control(Control::FileResult {
+                                        id: id.clone(),
+                                        ok: false,
+                                        error: Some(offers::OFFER_DECLINED.into()),
+                                    }));
+                                    return Ok(None);
+                                }
                                 if !state
                                     .trusted
                                     .get(peer)
@@ -2758,14 +2888,16 @@ impl Engine {
                                     }));
                                     return Ok(None);
                                 }
-                                if state
-                                    .trusted
-                                    .get(peer)
-                                    .is_some_and(|p| p.permissions.ask_files)
+                                if matches!(placement, folders::Placement::Plain)
+                                    && state
+                                        .trusted
+                                        .get(peer)
+                                        .is_some_and(|p| p.permissions.ask_files)
                                 {
                                     // Ask the person; a sender that understands waits longer.
-                                    if Self::hold_offer(&mut state, peer, &id, &name, size, &sha256)
-                                    {
+                                    if Self::hold_offer(
+                                        &mut state, peer, &id, &name, size, &sha256, None,
+                                    ) {
                                         let waits = state.snapshot.peers.iter().any(|p| {
                                             p.id == peer
                                                 && p.capabilities
@@ -2787,29 +2919,122 @@ impl Engine {
                                     return Ok(None);
                                 }
                                 ensure!(incoming.len() < 4, "Too many incoming files");
-                                let pending = self.open_incoming(&name, size, &sha256)?;
+                                let mut pending = self.open_incoming(
+                                    resumable.then_some(peer),
+                                    true,
+                                    &name,
+                                    size,
+                                    &sha256,
+                                )?;
+                                let (shown, folder) = match &placement {
+                                    folders::Placement::Folder { folder, dir, shown } => {
+                                        pending.place = Some((dir.clone(), folder.clone()));
+                                        (shown.clone(), Some(folder.clone()))
+                                    }
+                                    _ => (name.clone(), None),
+                                };
+                                // A resumed file takes over the row its interrupted
+                                // attempt left behind.
+                                state.snapshot.transfers.retain(|t| {
+                                    !(t.id == id
+                                        && t.peer_id == peer
+                                        && t.direction == "receive"
+                                        && t.status == "failed")
+                                });
                                 Self::add_transfer_locked(
                                     &mut state,
                                     Transfer {
                                         id: id.clone(),
                                         peer_id: peer.into(),
-                                        file_name: name,
+                                        file_name: shown,
                                         total_bytes: size,
-                                        transferred_bytes: 0,
+                                        transferred_bytes: pending.bytes,
                                         direction: "receive".into(),
                                         status: "receiving".into(),
                                         error: None,
                                         started_at: now(),
+                                        folder,
                                     },
                                 )?;
                                 // Queue acceptance before a concurrent revocation
                                 // can queue its negative completion.
-                                permit.send(Frame::Control(Control::FileAccept { id: id.clone() }));
+                                permit.send(Frame::Control(if pending.bytes > 0 {
+                                    Control::FileResume {
+                                        id: id.clone(),
+                                        offset: pending.bytes,
+                                    }
+                                } else {
+                                    Control::FileAccept { id: id.clone() }
+                                }));
                                 Ok(Some(pending))
                             })()?;
                             if let Some(pending) = accepted {
                                 incoming.insert(id, pending);
                             }
+                        }
+                        Frame::Control(Control::FolderOffer {
+                            id,
+                            name,
+                            files,
+                            size,
+                        }) => {
+                            uuid::Uuid::parse_str(&id)?;
+                            ensure!(
+                                seen.len() < 4096 && seen.insert(id.clone()),
+                                "Repeated transfer identifier"
+                            );
+                            protocol::validate_file_name(&name)?;
+                            ensure!(
+                                (1..=folders::MAX_FILES as u32).contains(&files)
+                                    && size <= folders::MAX_FOLDER_SIZE,
+                                "Invalid folder manifest"
+                            );
+                            let takes_folders = self
+                                .config
+                                .extra_features
+                                .iter()
+                                .any(|f| f == "files.folders");
+                            let reply = {
+                                let mut state = lock(&self.state);
+                                let permissions =
+                                    state.trusted.get(peer).map(|p| p.permissions.clone());
+                                let known =
+                                    state.folders_in.get(&id).is_some_and(|f| f.peer == peer);
+                                if !takes_folders {
+                                    Control::FileResult {
+                                        id,
+                                        ok: false,
+                                        error: Some(offers::OFFER_DECLINED.into()),
+                                    }
+                                } else if !permissions.as_ref().is_some_and(|p| p.receive_files) {
+                                    Control::FileResult {
+                                        id,
+                                        ok: false,
+                                        error: Some(FILE_PERMISSION_DENIED.into()),
+                                    }
+                                } else if !known && permissions.is_some_and(|p| p.ask_files) {
+                                    if Self::hold_offer(
+                                        &mut state,
+                                        peer,
+                                        &id,
+                                        &name,
+                                        size,
+                                        "",
+                                        Some(files),
+                                    ) {
+                                        Control::FileWaiting { id }
+                                    } else {
+                                        Control::FileResult {
+                                            id,
+                                            ok: false,
+                                            error: Some(offers::OFFER_DECLINED.into()),
+                                        }
+                                    }
+                                } else {
+                                    self.accept_folder(&mut state, peer, &id, &name, files, size)?
+                                }
+                            };
+                            session.tx.send(Frame::Control(reply)).await?;
                         }
                         Frame::Control(Control::FileWaiting { id }) => {
                             let mut state = lock(&self.state);
@@ -2822,7 +3047,14 @@ impl Engine {
                                 transfer.status = "waiting".into();
                             }
                         }
-                        Frame::Control(Control::FileAccept { id }) => {
+                        Frame::Control(
+                            Control::FileAccept { ref id } | Control::FileResume { ref id, .. },
+                        ) => {
+                            let offset = match &frame {
+                                Frame::Control(Control::FileResume { offset, .. }) => *offset,
+                                _ => 0,
+                            };
+                            let id = id.clone();
                             let terminal = {
                                 let mut state = lock(&self.state);
                                 let transfer = state
@@ -2836,6 +3068,9 @@ impl Engine {
                                 match transfer.status.as_str() {
                                     "queued" | "waiting" => {
                                         transfer.status = "sending".into();
+                                        if offset > 0 {
+                                            state.resume_from.insert(id.clone(), offset);
+                                        }
                                         false
                                     }
                                     "cancelled" | "failed" | "complete" => true,
@@ -2867,9 +3102,23 @@ impl Engine {
                                 };
                                 if let Some(offer) = accepted {
                                     ensure!(incoming.len() < 4, "Too many incoming files");
+                                    let partial = resume::partial_path(
+                                        &self.config.receive_dir,
+                                        peer,
+                                        &offer.sha256,
+                                        offer.size,
+                                    );
+                                    let resumable = self.peer_lists(peer, "files.resume")
+                                        && !incoming.values().any(|f| f.temp == partial);
                                     incoming.insert(
                                         id.clone(),
-                                        self.open_incoming(&offer.name, offer.size, &offer.sha256)?,
+                                        self.open_incoming(
+                                            resumable.then_some(peer),
+                                            false,
+                                            &offer.name,
+                                            offer.size,
+                                            &offer.sha256,
+                                        )?,
                                     );
                                 }
                             }
@@ -2888,18 +3137,26 @@ impl Engine {
                             self.update_transfer(&id, "receiving", Some(file.bytes), None);
                         }
                         Frame::Control(Control::FileEnd { id }) => {
+                            if let Some(result) = self.finish_folder(peer, &id) {
+                                session.tx.send(Frame::Control(result)).await?;
+                                continue;
+                            }
                             if self.transfer_status(&id) == "cancelled" {
                                 incoming.remove(&id);
                                 continue;
                             }
                             let mut file =
                                 incoming.remove(&id).context("Unexpected file completion")?;
-                            let valid = file.bytes == file.size
-                                && hex::encode(file.hasher.clone().finalize())
-                                    == file.expected_hash;
+                            file.file.flush().await?;
+                            // A resumed file is hashed whole: its kept prefix included.
+                            let digest = if file.resumed {
+                                resume::hash_file(&file.temp).await?
+                            } else {
+                                hex::encode(file.hasher.clone().finalize())
+                            };
+                            let valid = file.bytes == file.size && digest == file.expected_hash;
                             let mut error = None;
                             let published = if valid {
-                                file.file.flush().await?;
                                 file.file.sync_all().await?;
                                 let published = self.publish_incoming(peer, &id, &file)?;
                                 if !published {
@@ -2970,6 +3227,9 @@ impl Engine {
                             incoming.remove(&id);
                             let mut state = lock(&self.state);
                             Self::forget_offer(&mut state, peer, &id);
+                            if state.folders_in.get(&id).is_some_and(|f| f.peer == peer) {
+                                state.folders_in.remove(&id);
+                            }
                             if let Some(t) = state.snapshot.transfers.iter_mut().find(|t| {
                                 t.id == id
                                     && t.peer_id == peer
@@ -3058,7 +3318,21 @@ impl Engine {
         }
         // The grant check and atomic publication share the permission-update lock.
         // No revocation can commit between this check and publication.
-        let name = self.publish_file(&file.temp, &file.name)?;
+        let name = match &file.place {
+            Some((dir, folder)) => {
+                std::fs::create_dir_all(dir)?;
+                let leaf = self.publish_file_in(dir, &file.temp, &file.name)?;
+                Self::folder_file_done(&mut state, folder, file.bytes);
+                // Shown and opened by its path inside the receive folder.
+                dir.join(leaf)
+                    .strip_prefix(&self.config.receive_dir)?
+                    .components()
+                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                    .collect::<Vec<_>>()
+                    .join("/")
+            }
+            None => self.publish_file(&file.temp, &file.name)?,
+        };
         if let Some(t) = state.snapshot.transfers.iter_mut().find(|t| t.id == id) {
             t.status = "complete".into();
             t.transferred_bytes = file.bytes;
@@ -3068,8 +3342,11 @@ impl Engine {
         Ok(true)
     }
     fn publish_file(&self, temp: &Path, name: &str) -> Result<String> {
+        self.publish_file_in(&self.config.receive_dir, temp, name)
+    }
+    fn publish_file_in(&self, dir: &Path, temp: &Path, name: &str) -> Result<String> {
         // Publish atomically without replacing an existing file. Both locations
-        // are in the same receive directory, as required by renameat2.
+        // are under the receive directory, on one file system as renameat2 needs.
         let source = Path::new(name);
         let stem = source
             .file_stem()
@@ -3085,7 +3362,7 @@ impl Engine {
                     None => format!("{stem} ({i})"),
                 }
             };
-            let path = self.config.receive_dir.join(&name);
+            let path = dir.join(&name);
             match publication::publish_no_clobber(temp, &path) {
                 Ok(()) => {
                     return Ok(name);
@@ -3103,9 +3380,10 @@ impl Engine {
         id: uuid::Uuid,
         path: &Path,
         manifest: (&str, u64),
-        library: bool,
+        origin: Origin<'_>,
     ) -> Result<()> {
         let (name, size) = manifest;
+        let library = matches!(origin, Origin::Library);
         let id_text = id.to_string();
         let mut file = tokio::fs::File::open(path).await?;
         let mut hasher = Sha256::new();
@@ -3130,17 +3408,25 @@ impl Engine {
             self.library_download_allowed(peer, path)?;
         }
         self.update_transfer(&id_text, "queued", None, None);
-        session
-            .tx
-            .send(Frame::Control(Control::FileOffer {
+        let offer = match origin {
+            Origin::Folder { folder, path } => Control::FolderFile {
+                id: id_text.clone(),
+                folder: folder.into(),
+                path: path.into(),
+                size,
+                sha256: hash,
+            },
+            Origin::Picked | Origin::Library => Control::FileOffer {
                 id: id_text.clone(),
                 name: name.into(),
                 size,
                 sha256: hash,
-            }))
-            .await?;
+            },
+        };
+        session.tx.send(Frame::Control(offer)).await?;
         let offered = tokio::time::Instant::now();
         loop {
+            ensure!(!session.tx.is_closed(), "Device disconnected");
             let status = self.transfer_status(&id_text);
             let limit = match status.as_str() {
                 "queued" => Duration::from_secs(20),
@@ -3159,7 +3445,17 @@ impl Engine {
             "Transfer stopped"
         );
         file = tokio::fs::File::open(path).await?;
-        let mut sent = 0;
+        let offset = lock(&self.state).resume_from.remove(&id_text).unwrap_or(0);
+        ensure!(
+            offset <= size,
+            "Receiving device asked for an invalid resume point"
+        );
+        if offset > 0 {
+            use tokio::io::AsyncSeekExt;
+            file.seek(std::io::SeekFrom::Start(offset)).await?;
+            self.update_transfer(&id_text, "sending", Some(offset), None);
+        }
+        let mut sent = offset;
         loop {
             ensure!(
                 self.transfer_status(&id_text) == "sending",

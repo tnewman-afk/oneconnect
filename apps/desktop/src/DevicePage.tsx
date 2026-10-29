@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Activity as ActivityIcon, ArrowLeft, Bell, BellRing, CirclePlay, ClipboardPaste, Coffee, FileUp, Folder, Images, LoaderCircle, Lock, Pause, Play, RefreshCw, Settings2, SkipBack, SkipForward, Wifi } from 'lucide-react';
+import { Activity as ActivityIcon, ArrowLeft, Bell, BellRing, CirclePlay, ClipboardPaste, Coffee, FileUp, Folder, FolderUp, Images, LoaderCircle, Lock, Pause, Play, RefreshCw, Settings2, SkipBack, SkipForward, Wifi } from 'lucide-react';
 import { DeviceIcon, EmptyState, QuickAction, StatusDot, deviceTypeLabel, presenceOf } from './components';
 import BatteryStatus from './BatteryStatus';
 import Composer from './Composer';
@@ -7,7 +7,7 @@ import Library from './Library';
 import { NotificationsPanel, RecentPhotos, VolumeSlider } from './PhoneShared';
 import { ActivityList } from './Activity';
 import type { ActivityHandlers } from './Activity';
-import { activityOf, canQueue, canSend, deviceStatus, peerAllows, peerSupports, readableBytes } from './model';
+import { activityOf, canQueue, canSend, deviceStatus, peerAllows, peerSupports, readableBytes, takesFolders } from './model';
 import type { ActionKind, Feature, Peer, PhoneStatus, RemoteMedia, Snapshot } from './model';
 import { actionKey } from './use-service';
 import type { ServiceState } from './use-service';
@@ -26,6 +26,7 @@ interface Props {
   onBack?: () => void;
   onSettings: () => void;
   onSendFiles: () => void;
+  onSendFolder: () => void;
   onSendClipboard: () => void;
   onPaste: () => Promise<string>;
   onHelp: () => void;
@@ -33,7 +34,7 @@ interface Props {
   clipboardError: string;
 }
 
-export default function DevicePage({ peer, data, available, service, handlers, filesBusy, onBack, onSettings, onSendFiles, onSendClipboard, onPaste, onHelp, clipboardPending, clipboardError }: Props) {
+export default function DevicePage({ peer, data, available, service, handlers, filesBusy, onBack, onSettings, onSendFiles, onSendFolder, onSendClipboard, onPaste, onHelp, clipboardPending, clipboardError }: Props) {
   const [tab, setTab] = useState<Tab>('activity');
   const sendAllowed = canSend(available, peer);
   const presence = presenceOf(available, peer);
@@ -80,6 +81,7 @@ export default function DevicePage({ peer, data, available, service, handlers, f
     </header>
     <div className="quick-actions" role="toolbar" aria-label={t('device.quickActions')}>
       <QuickAction primary icon={<FileUp size={18} />} label={t('action.sendFiles')} disabled={!canQueue(available, peer) || filesBusy} reason={filesBusy ? t('files.busy') : offlineReason} onClick={onSendFiles} />
+      {takesFolders(peer) && <QuickAction icon={<FolderUp size={18} />} label={t('action.sendFolder')} disabled={!canQueue(available, peer) || filesBusy} reason={filesBusy ? t('files.busy') : offlineReason} onClick={onSendFolder} />}
       <QuickAction icon={clipboardPending ? <LoaderCircle size={18} className="spin" /> : <ClipboardPaste size={18} />} label={t('action.sendClipboard')} disabled={!sendAllowed} reason={offlineReason} pending={clipboardPending} onClick={onSendClipboard} />
       <QuickAction icon={service.pending(testKey) ? <LoaderCircle size={18} className="spin" /> : <Wifi size={18} />} label={t('action.testConnection')} disabled={!sendAllowed} reason={offlineReason} pending={service.pending(testKey)} onClick={() => void service.run({ action: 'test_connection', peerId: peer.id })} />
     </div>

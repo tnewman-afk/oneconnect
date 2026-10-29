@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, BellRing, Check, ClipboardPaste, Coffee, FileUp, HelpCircle, History, Keyboard, LoaderCircle, Monitor, Moon, Plus, Radio, Settings2, ShieldCheck, Sun, Upload, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BellRing, Check, ClipboardPaste, Coffee, FileUp, FolderUp, HelpCircle, History, Keyboard, LoaderCircle, Monitor, Moon, Plus, Radio, Settings2, ShieldCheck, Sun, Upload, X } from 'lucide-react';
 import { DeviceIcon, EmptyState, Modal } from './components';
 import Sidebar from './Sidebar';
 import type { View } from './Sidebar';
@@ -15,7 +15,7 @@ import { ActivityList } from './Activity';
 import type { ActivityHandlers } from './Activity';
 import BatchPanel from './BatchPanel';
 import PairingDialog from './PairingDialog';
-import { activityOf, canQueue, canSend, deviceStatus, friendlyError, readableBytes, shareableText } from './model';
+import { activityOf, canQueue, canSend, deviceStatus, friendlyError, readableBytes, shareableText, takesFolders } from './model';
 import type { FileBatch, Message, Peer, Snapshot, Transfer } from './model';
 import * as service from './service';
 import { actionKey, useService } from './use-service';
@@ -89,9 +89,9 @@ export default function App() {
     try { await service.writeClipboard(text); setToast(t('toast.copied')); }
     catch (failure) { setToast(friendlyError(failure)); }
   }, []);
-  const sendFiles = useCallback(async (peer: Peer) => {
+  const sendFiles = useCallback(async (peer: Peer, folder = false) => {
     if (!canQueue(available, peer) || fileQueue.busy) return;
-    if (await fileQueue.choose(peer.id)) setView({ kind: 'device', id: peer.id });
+    if (await fileQueue.choose(peer.id, folder)) setView({ kind: 'device', id: peer.id });
   }, [available, fileQueue]);
   /** One click: read this PC's clipboard and send it, with no page change. */
   const sendClipboard = useCallback(async (peer: Peer) => {
@@ -181,6 +181,7 @@ export default function App() {
       const name = nameOf(peer);
       list.push({ id: `open:${peer.id}`, group: t('palette.devices'), label: name, icon: <DeviceIcon type={peer.deviceType} platform={peer.platform} size={16} />, shortcut: index < 9 ? `Ctrl ${index + 1}` : undefined, run: () => setView({ kind: 'device', id: peer.id }) });
       list.push({ id: `files:${peer.id}`, group: t('palette.actions'), label: t('action.sendFilesTo', { device: name }), icon: <FileUp size={16} />, disabled: !canQueue(available, peer) || fileQueue.busy, run: () => void sendFiles(peer) });
+      if (takesFolders(peer)) list.push({ id: `folder:${peer.id}`, group: t('palette.actions'), label: t('action.sendFolderTo', { device: name }), icon: <FolderUp size={16} />, disabled: !canQueue(available, peer) || fileQueue.busy, run: () => void sendFiles(peer, true) });
       list.push({ id: `clipboard:${peer.id}`, group: t('palette.actions'), label: t('action.sendClipboardTo', { device: name }), icon: <ClipboardPaste size={16} />, disabled: !canSend(available, peer), run: () => void sendClipboard(peer) });
       list.push({ id: `settings:${peer.id}`, group: t('palette.settings'), label: t('device.settingsNamed', { device: name }), icon: <Settings2 size={16} />, run: () => setView({ kind: 'device', id: peer.id, settings: true }) });
     }
@@ -217,7 +218,7 @@ export default function App() {
       {view.kind === 'home' && (peers.length === 0 ? <section className="empty-devices"><h1>{t('devices.emptyTitle')}</h1><p>{t('devices.emptyBody')}</p><button className="button primary" onClick={() => openPairing()}><Plus size={18} />{t('action.addDevice')}</button><small>{t('devices.emptyNote')}</small></section> : null)}
       {selected && data && !deviceView?.settings && <div data-peer-id={selected.id} className="device-drop-zone">
         {batch && batch.peerId === selected.id && <BatchPanel batch={batch} cancelling={fileQueue.cancelling} onCancel={() => void fileQueue.cancel()} />}
-        <DevicePage key={selected.id} peer={{ ...selected, name: nameOf(selected) }} data={data} available={available} service={state} handlers={handlers} filesBusy={fileQueue.busy} onBack={back} onSettings={() => setView({ kind: 'device', id: selected.id, settings: true })} onSendFiles={() => void sendFiles(selected)} onSendClipboard={() => void sendClipboard(selected)} onPaste={paste} onHelp={() => setDialog('help')} clipboardPending={pending(`clipboard:${selected.id}`)} clipboardError={errorFor(`clipboard:${selected.id}`)} />
+        <DevicePage key={selected.id} peer={{ ...selected, name: nameOf(selected) }} data={data} available={available} service={state} handlers={handlers} filesBusy={fileQueue.busy} onBack={back} onSettings={() => setView({ kind: 'device', id: selected.id, settings: true })} onSendFiles={() => void sendFiles(selected)} onSendFolder={() => void sendFiles(selected, true)} onSendClipboard={() => void sendClipboard(selected)} onPaste={paste} onHelp={() => setDialog('help')} clipboardPending={pending(`clipboard:${selected.id}`)} clipboardError={errorFor(`clipboard:${selected.id}`)} />
       </div>}
       {selected && data && deviceView?.settings && <DeviceSettings key={selected.id} peer={selected} data={data} localBattery={data.localBattery} available={available} service={state} nickname={preferences.nicknames[selected.id] ?? ''} onNickname={(nickname) => update((current) => { const nicknames = { ...current.nicknames }; if (nickname) nicknames[selected.id] = nickname; else delete nicknames[selected.id]; return { nicknames }; })} onBack={() => setView({ kind: 'device', id: selected.id })} onForgotten={() => { setView({ kind: 'home' }); setToast(t('toast.forgotten', { device: selected.name })); }} onCopy={(text) => void copy(text)} />}
       {view.kind === 'activity' && <ActivityView data={data} handlers={handlers} batch={batch} cancelling={fileQueue.cancelling} onCancelBatch={() => void fileQueue.cancel()} onBack={back} onCopy={(text) => void copy(text)} />}

@@ -235,6 +235,9 @@ pub struct FileOffer {
     pub file_name: String,
     pub size: u64,
     pub offered_at: u64,
+    /// For a folder, how many files it holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<u32>,
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -284,6 +287,11 @@ pub struct Transfer {
     /// Local time the transfer started, so Activity can order it with messages.
     #[serde(default)]
     pub started_at: u64,
+    /// A sent folder's id: on the folder's own row it equals `id`; on its
+    /// files' rows, whose `file_name` is the path inside the folder, it
+    /// points to that row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

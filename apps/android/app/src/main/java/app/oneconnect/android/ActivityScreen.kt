@@ -98,7 +98,7 @@ internal fun LazyListScope.activityItems(entries: List<ActivityEntry>, peers: Li
         if (!transfer.isFinished()) {
             LinearProgressIndicator(progress = { if (transfer.totalBytes == 0L) 0f else (transfer.transferredBytes.toFloat() / transfer.totalBytes).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
             TextButton(onClick = { actions.cancel(transfer) }) { Text(stringResource(R.string.transfer_cancel_named, transfer.fileName), maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        } else if (incoming && transfer.status == "complete") Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        } else if (incoming && transfer.status == "complete" && !transfer.isFolder) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilledTonalButton(onClick = { actions.open(transfer) }) { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.action_open)) }
             OutlinedButton(onClick = { actions.share(transfer) }) { Icon(Icons.Outlined.Share, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.action_share)) }
         }

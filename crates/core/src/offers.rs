@@ -23,6 +23,8 @@ pub(crate) struct PendingOffer {
     pub size: u64,
     pub sha256: String,
     pub at: Instant,
+    /// Set for a folder: how many files it holds.
+    pub files: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -45,6 +47,7 @@ impl Engine {
         name: &str,
         size: u64,
         sha256: &str,
+        files: Option<u32>,
     ) -> bool {
         if state.pending_offers.len() >= OFFER_LIMIT {
             return false;
@@ -57,6 +60,7 @@ impl Engine {
                 size,
                 sha256: sha256.into(),
                 at: Instant::now(),
+                files,
             },
         );
         state.snapshot.file_offers.push(FileOffer {
@@ -65,6 +69,7 @@ impl Engine {
             file_name: name.into(),
             size,
             offered_at: now(),
+            files,
         });
         true
     }
@@ -86,7 +91,18 @@ impl Engine {
                 .trusted
                 .get(&offer.peer)
                 .is_some_and(|p| p.permissions.receive_files);
-            if accept && allowed && session.is_some() {
+            if accept && allowed && session.is_some() && offer.files.is_some() {
+                let files = offer.files.unwrap_or_default();
+                let control = self.accept_folder(
+                    &mut state,
+                    &offer.peer,
+                    id,
+                    &offer.name,
+                    files,
+                    offer.size,
+                )?;
+                (session, control)
+            } else if accept && allowed && session.is_some() {
                 Self::add_transfer_locked(
                     &mut state,
                     Transfer {
@@ -99,6 +115,7 @@ impl Engine {
                         status: "receiving".into(),
                         error: None,
                         started_at: now(),
+                        folder: None,
                     },
                 )?;
                 state.accepted_offers.insert(id.into(), offer);
@@ -166,31 +183,6 @@ impl Engine {
             state.accepted_offers.remove(id);
         }
     }
-    /// A private temporary file for an accepted incoming file.
-    pub(crate) fn open_incoming(&self, name: &str, size: u64, sha256: &str) -> Result<Incoming> {
-        let temp = self
-            .config
-            .receive_dir
-            .join(format!(".oneconnect-{}.part", uuid::Uuid::new_v4()));
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let file = options.open(&temp)?;
-        Ok(Incoming {
-            file: tokio::fs::File::from_std(file),
-            temp,
-            name: name.into(),
-            size,
-            bytes: 0,
-            expected_hash: sha256.into(),
-            hasher: Sha256::new(),
-        })
-    }
-
     /// Keep text for an offline device. It shows as queued in Activity.
     pub(crate) fn queue_text(&self, peer: &str, id: &str, text: &str, kind: &str) -> Result<()> {
         let mut state = lock(&self.state);

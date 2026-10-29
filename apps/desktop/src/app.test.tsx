@@ -283,6 +283,20 @@ describe('device-first desktop shell', () => {
     await user.type(field, 'See you at 4{Enter}');
     expect(service.perform).toHaveBeenCalledWith({ action: 'send_text', peerId: 'phone', text: 'See you at 4', kind: 'text' });
   });
+  it('offers Send folder only to a device that takes folders, and picks one folder for it', async () => {
+    const user = userEvent.setup();
+    start({ ...data, peers: [phone] });
+    const { unmount } = render(<App />);
+    expect(await screen.findByRole('button', { name: 'Send files' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Send folder' })).toBeNull();
+    unmount();
+    start({ ...data, peers: [{ ...phone, capabilities: { 'files.folders': 1 } }] });
+    vi.mocked(service.selectFolder).mockResolvedValue({ revision: 1, picking: false, batch: null });
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'Send folder' }));
+    expect(service.selectFolder).toHaveBeenCalledWith('phone');
+    expect(service.selectFiles).not.toHaveBeenCalled();
+  });
   it('runs actions from the command palette', async () => {
     const user = userEvent.setup();
     start({ ...data, peers: [phone] });

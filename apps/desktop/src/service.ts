@@ -43,6 +43,11 @@ export async function selectFiles(peerId: string): Promise<BatchEnvelope> {
   if (!nativeAvailable) throw desktopOnly();
   return invoke<BatchEnvelope>('select_files', { peerId });
 }
+/** One folder, sent whole, to a device that receives folders. */
+export async function selectFolder(peerId: string): Promise<BatchEnvelope> {
+  if (!nativeAvailable) throw desktopOnly();
+  return invoke<BatchEnvelope>('select_folder', { peerId });
+}
 /** Send files the OS dropped on the window. Paths stay native; only the drop ID crosses. */
 export async function sendDropped(dropId: string, peerId: string): Promise<BatchEnvelope> {
   if (!nativeAvailable) throw desktopOnly();

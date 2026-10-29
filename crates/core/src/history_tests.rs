@@ -33,6 +33,7 @@ fn transfer(id: &str, status: &str, at: u64) -> Transfer {
         status: status.into(),
         error: None,
         started_at: at,
+        folder: None,
     }
 }
 fn ids(snapshot: &Snapshot) -> (Vec<String>, Vec<String>) {

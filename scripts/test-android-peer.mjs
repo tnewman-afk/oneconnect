@@ -28,6 +28,9 @@ const apk = option('--apk', path.join(root, 'apps/android/app/build/outputs/apk/
 const testApk = option('--test-apk', path.join(root, 'apps/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk'));
 const daemonExe = option('--daemon', path.join(root, 'target/release', `oneconnect-daemon${process.platform === 'win32' ? '.exe' : ''}`));
 const reportId = option('--report-id');
+// Phase 4 checks on the real Android engine: a folder keeps its structure, and
+// a file cut off mid-transfer finishes from what the phone kept.
+const foldersAndResume = args.includes('--folders-and-resume');
 assert(reportId === undefined || /^[a-z0-9-]{1,32}$/.test(reportId), 'Report IDs must contain 1–32 lowercase letters, digits or hyphens.');
 const reportRoot = path.join(root, '.artifacts', 'android-integration');
 const artifacts = reportId ? path.join(reportRoot, reportId) : reportRoot;
@@ -51,6 +54,89 @@ const endpoint = process.platform === 'win32'
   ? `\\\\.\\pipe\\oneconnect-${sha256(storage.toLowerCase()).slice(0, 24)}`
   : path.join(storage, 'control.sock');
 const rpc = request => fixtureRpc(endpoint, request);
+/** sha256 by path for files under the app's private data whose path contains `part`. */
+async function androidHashes(part) {
+  const { stdout } = await runAdb('shell', `run-as app.oneconnect.android sh -c "find . -type f -path '*${part}*' -exec sha256sum {} +"`);
+  return Object.fromEntries(stdout.trim().split(/\r?\n/).filter(Boolean).map(line => {
+    const [hash, ...rest] = line.trim().split(/\s+/);
+    return [rest.join(' ').replace(/^\.\//, ''), hash];
+  }));
+}
+async function foldersAndResumeChecks(peer) {
+  console.log('Phase 4: sending a folder, then interrupting and resuming a 64 MiB file.');
+  const folder = path.join(fixture, 'Holiday');
+  const contents = { 'beach.bin': Buffer.alloc(300_000, 7), 'day 2/map.bin': Buffer.alloc(70_000, 3), 'day 2/deep/note.txt': Buffer.from('sunny') };
+  for (const [name, bytes] of Object.entries(contents)) {
+    await mkdir(path.dirname(path.join(folder, name)), { recursive: true });
+    await writeFile(path.join(folder, name), bytes);
+  }
+  const sent = await rpc({ action: 'send_folder', peerId: peer.id, path: folder });
+  assert.equal(sent.ok, true, sent.error);
+  await waitFor('folder delivered to Android', async () => {
+    const row = (await rpc({ action: 'snapshot' })).snapshot.transfers.find(job => job.id === sent.result);
+    if (row?.status === 'failed' || row?.status === 'cancelled') throw new Error(`Folder ${row.status}: ${row.error}`);
+    return row?.status === 'complete' && row;
+  }, 60_000);
+  const received = await androidHashes('/Holiday/');
+  for (const [name, bytes] of Object.entries(contents)) {
+    const match = Object.entries(received).find(([file]) => file.endsWith(`/Holiday/${name}`));
+    assert(match, `Android kept ${name} inside Holiday/: ${JSON.stringify(Object.keys(received))}`);
+    assert.equal(match[1], sha256(bytes), `${name} arrived intact`);
+  }
+  assert.equal(Object.keys(received).length, Object.keys(contents).length, 'Only the folder’s files arrived');
+
+  // A new connection replaces a live one only when the device with the lower
+  // identity dialed it, so the desktop's dial interrupts the phone's session
+  // only when the desktop's identity sorts first. Fresh identities make that
+  // about half of all rounds; the caller runs the round again otherwise.
+  const local = (await rpc({ action: 'snapshot' })).snapshot.localDevice.id;
+  if (!(local < peer.id)) {
+    const error = new Error('Identity order keeps the phone’s connection; run this round again.');
+    error.retry = true;
+    throw error;
+  }
+  const androidPort = Number(peer.address?.split(':').pop());
+  assert(androidPort > 0, `The phone’s listening address is known: ${peer.address}`);
+  const large = Buffer.from(Array.from({ length: 64 * 1024 * 1024 }, (_, i) => (i * 7) % 253));
+  const source = path.join(fixture, 'resume.bin');
+  await writeFile(source, large);
+  const started = await rpc({ action: 'send_file', peerId: peer.id, path: source });
+  assert.equal(started.ok, true, started.error);
+  const row = async () => (await rpc({ action: 'snapshot' })).snapshot.transfers.find(job => job.id === started.result);
+  const before = await waitFor('large file under way', async () => {
+    const job = await row();
+    return job?.transferredBytes >= 16 * 1024 * 1024 && job.transferredBytes;
+  }, 60_000);
+  // A second route to the phone: the desktop's new connection replaces the
+  // phone's, as after a network change, cutting the transfer mid-file.
+  await runAdb('forward', 'tcp:46100', `tcp:${androidPort}`);
+  const reconnected = await rpc({ action: 'connect', address: '127.0.0.1:46100' });
+  assert.equal(reconnected.ok, true, reconnected.error);
+  // Watch closely: a resume waits, re-checks the file, then continues from
+  // what the phone kept; a restart would fall back towards zero.
+  let sawWaiting = false;
+  let lowest = Infinity;
+  const deadline = Date.now() + 180_000;
+  let job;
+  while (Date.now() < deadline) {
+    job = await row();
+    if (job?.status === 'queued' || job?.status === 'waiting') sawWaiting = true;
+    if (job?.status === 'sending') lowest = Math.min(lowest, job.transferredBytes);
+    if (['complete', 'failed', 'cancelled'].includes(job?.status)) break;
+    await delay(20);
+  }
+  await runAdb('forward', '--remove', 'tcp:46100').catch(() => {});
+  assert.equal(job?.status, 'complete', `Resumed file finished: ${job?.status} ${job?.error ?? ''}`);
+  assert(sawWaiting, 'The sender waited for the phone instead of failing or carrying on');
+  assert(lowest >= before / 2, `The send continued from what arrived (${lowest} after ${before}), not from the start`);
+  const final = await androidHashes('resume');
+  const file = Object.entries(final).find(([name]) => /(^|\/)resume( \(\d+\))?\.bin$/.test(name));
+  assert(file, `Android published resume.bin: ${JSON.stringify(Object.keys(final))}`);
+  assert.equal(file[1], sha256(large), 'The resumed file is identical');
+  assert(!Object.keys(final).some(name => name.includes('.oneconnect-resume-')), 'No partial is left after publishing');
+  return { folderFiles: Object.keys(contents).length, folderVerified: true, resumeBytes: large.length,
+    resumeBytesBeforeCut: before, resumeLowestAfterCut: lowest, resumeVerified: true };
+}
 async function writeFixtureMarker(name, contents) {
   assert(['test-approved-code', 'test-controller-complete', 'test-battery-grant', 'test-pairing-invitation'].includes(name));
   const writer = spawn(adb, [...adbArgs, 'shell', `run-as app.oneconnect.android sh -c 'mkdir -p files && cat > files/${name}'`], { windowsHide: true, signal: AbortSignal.timeout(10_000) });
@@ -193,6 +279,7 @@ try {
   assert.equal(result.connectionReceiptVerified, true, 'Android must validate the exact receipt peer, request and session before pairing.');
   assert.equal(result.qrDecodeVerified, true, 'Android must decode the actual Rust-generated QR modules.');
   assert.equal(result.invitationClaimVerified, true, 'The scanning repository must receive the acknowledged invitation session.');
+  const phase4 = foldersAndResume ? await foldersAndResumeChecks(peer) : undefined;
   // Keep Android's engine alive until the desktop has received its final ACK
   // and independently verified both generated files and exact text.
   await writeFixtureMarker('test-controller-complete', 'complete');
@@ -203,9 +290,9 @@ try {
     desktopToAndroidFiles: 1, androidToDesktopFiles: 2, desktopToAndroidBytes: generated.length, androidToDesktopBytes: generated.length * 2,
     sha256: sha256(generated), matchingCodes: true, mutualApproval: true, androidSafQueueVerified: true, androidCollisionPreserved: true,
     androidBatteryOptInVerified: true, androidBatteryWithdrawalVerified: true, androidConnectionReceiptVerified: true,
-    androidQrDecodeVerified: true, androidInvitationClaimVerified: true, android: result, at: new Date().toISOString() };
+    androidQrDecodeVerified: true, androidInvitationClaimVerified: true, android: result, ...(phase4 && { phase4 }), at: new Date().toISOString() };
   await writeFile(path.join(artifacts, 'result.json'), `${JSON.stringify(report, null, 2)}\n`);
-  console.log(`PASS: Android ↔ desktop mutual pairing, encrypted text and three 256 KiB files, actual SAF queue and SHA-256 checked. Report: ${path.join(artifacts, 'result.json')}`);
+  console.log(`PASS: Android ↔ desktop mutual pairing, encrypted text and three 256 KiB files, actual SAF queue and SHA-256 checked${phase4 ? '; a folder kept its structure and a cut-off 64 MiB file resumed intact' : ''}. Report: ${path.join(artifacts, 'result.json')}`);
 } catch (error) {
   const safeError = error.message.replace(/oneconnect:\/\/pair\/v1#[A-Za-z0-9_-]+/g, '[invitation redacted]').replace(/\b\d{5} \d{5}\b/g, '[code redacted]');
   console.error(safeError);
@@ -227,7 +314,7 @@ try {
   } : { fixtureAvailable: false };
   const instrumentStatus = { finished: instrumentFinished, exitCode: instrumentExitCode, signal: instrumentSignal };
   await writeFile(path.join(artifacts, 'failure.txt'), `${safeError}\n${JSON.stringify({ instrumentation: instrumentStatus, desktop: diagnostics }, null, 2)}\n${safeOutput}\n${redact(deviceLogs.join('\n'))}\n${redact(daemonLog)}`);
-  process.exitCode = 1;
+  process.exitCode = error.retry ? 3 : 1;
 } finally {
   instrument?.kill();
   daemon?.kill();

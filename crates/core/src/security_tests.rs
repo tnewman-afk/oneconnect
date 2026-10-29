@@ -330,6 +330,7 @@ fn malicious_peer_cannot_collide_with_another_devices_transfer() {
                 status: "sending".into(),
                 error: None,
                 started_at: 0,
+                folder: None,
             })
             .unwrap();
         protocol::write_frame(

@@ -13,6 +13,7 @@
     "allow-subscribe-service",
     "allow-service-action",
     "allow-select-files",
+    "allow-select-folder",
     "allow-shared-library",
     "allow-pc-settings",
     "allow-batch-snapshot",

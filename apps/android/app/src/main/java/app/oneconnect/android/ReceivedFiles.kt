@@ -29,11 +29,17 @@ object ReceivedFiles {
     fun mimeType(name: String): String =
         MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
 
-    /** The engine's verified copy, resolved inside the receive folder only. */
+    /** The engine's verified copy, resolved inside the receive folder only (a folder's files sit in its subfolders). */
     fun privateFile(snapshot: Snapshot, transfer: Transfer): File {
         val directory = File(snapshot.receiveDirectory).canonicalFile
-        return File(directory, transfer.fileName).canonicalFile.also { ensure(it.parentFile == directory && it.isFile, R.string.phone_file_gone) }
+        return File(directory, transfer.fileName).canonicalFile.also {
+            ensure(it.toPath().startsWith(directory.toPath()) && it != directory && it.isFile, R.string.phone_file_gone)
+        }
     }
+
+    /** Where a file goes in Downloads: a folder's file keeps its folders under OneConnect. */
+    fun downloadsPath(fileName: String): String =
+        (listOf(FOLDER) + fileName.split('/').dropLast(1).map(::safeFileName)).joinToString("/")
 
     /** Copy a finished file to Downloads/OneConnect and remember where it went. */
     fun saveToDownloads(context: Context, snapshot: Snapshot, transfer: Transfer): Uri? = runCatching {
@@ -43,7 +49,7 @@ object ReceivedFiles {
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, safeFileName(transfer.fileName))
             put(MediaStore.Downloads.MIME_TYPE, mimeType(transfer.fileName))
-            put(MediaStore.Downloads.RELATIVE_PATH, FOLDER)
+            put(MediaStore.Downloads.RELATIVE_PATH, downloadsPath(transfer.fileName))
             put(MediaStore.Downloads.IS_PENDING, 1)
         }
         val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return null

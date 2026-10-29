@@ -186,7 +186,7 @@ function settingsProps(overrides: Partial<Parameters<typeof DeviceSettings>[0]> 
 }
 const handlers = { onCancel: vi.fn(), cancelPending: () => false, onCopy: vi.fn(), onOpenLink: vi.fn(), onOpenFile: vi.fn() };
 function pageProps(overrides: Partial<Parameters<typeof DevicePage>[0]> = {}) {
-  return { peer, data: { ...snapshot(), pairingRequests: [] }, available: true, service: fakeService(), handlers, filesBusy: false, onSettings: vi.fn(), onSendFiles: vi.fn(), onSendClipboard: vi.fn(), onPaste: vi.fn().mockResolvedValue(''), onHelp: vi.fn(), clipboardPending: false, clipboardError: '', ...overrides };
+  return { peer, data: { ...snapshot(), pairingRequests: [] }, available: true, service: fakeService(), handlers, filesBusy: false, onSettings: vi.fn(), onSendFiles: vi.fn(), onSendFolder: vi.fn(), onSendClipboard: vi.fn(), onPaste: vi.fn().mockResolvedValue(''), onHelp: vi.fn(), clipboardPending: false, clipboardError: '', ...overrides };
 }
 
 describe('device settings and permissions', () => {

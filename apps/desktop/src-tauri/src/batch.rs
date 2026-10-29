@@ -144,6 +144,10 @@ fn update_file(item: &mut FileSummary, transfer: &Value) {
 fn readable_file(path: &std::path::Path) -> Result<u64, String> {
     let before =
         std::fs::metadata(path).map_err(|_| "This file’s details are unavailable.".to_owned())?;
+    // A folder is sent whole; its size is known once the service reads it.
+    if before.is_dir() {
+        return Ok(0);
+    }
     if !before.is_file() {
         return Err("Choose a regular file to send.".into());
     }
@@ -691,6 +695,29 @@ mod tests {
         let serialized = serde_json::to_string(&envelope).unwrap();
         assert!(!serialized.contains(&paths[0].to_string_lossy().replace('\\', "\\\\")));
         assert!(!serialized.contains("paths"));
+    }
+    #[test]
+    fn a_dropped_folder_is_queued_whole_and_sent_by_its_path() {
+        let backend = FakeBackend::new();
+        let queue = Queue::new(backend.clone());
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("Holiday");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("beach.jpg"), b"12345678").unwrap();
+        let id = start(&queue, vec![folder.clone()]);
+        let item = queue.snapshot().batch.unwrap().items[0].clone();
+        assert_eq!(
+            (item.file_name.as_str(), item.status.as_str()),
+            ("Holiday", "waiting")
+        );
+        assert!(queue.step(&id));
+        assert_eq!(
+            backend.sent.lock().unwrap()[0],
+            ("verified-phone".into(), folder)
+        );
+        backend.complete("complete");
+        assert!(!queue.step(&id));
+        assert_eq!(queue.snapshot().batch.unwrap().status, "complete");
     }
     #[test]
     fn picker_is_exclusive_bounded_and_one_use_with_release_on_drop() {
