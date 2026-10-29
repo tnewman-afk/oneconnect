@@ -23,7 +23,7 @@ Status at the first development alpha. **Implemented** means real source paths e
 | Shared file/photo library | Explicit published copies, browse/download and photo previews | Explicit SAF copies, browse/download and photo previews after download | Whole-gallery/album access, large-library indexing and backup remain planned. |
 | PC media controls | Windows system sessions; Linux playerctl/MPRIS | Device controls and remote media notification | OEM island eligibility and additional player/physical Linux coverage. |
 | Activity notifications | Native notifications for files, text, links, pairing requests and file offers while the window is in the background; a click opens that device or pairing request, with Accept/Decline and Open link buttons | Transfer progress/cancel, media controls, Open/Share/Copy/Open link and Accept/Decline actions, live update requests, optional Xiaomi payload | Desktop clicks on each notification server and Windows build; Xiaomi app/scenario approval and physical-device validation. |
-| KDE protocol interoperability | Planned adapter | Planned adapter | Pinned KDE protocol/authentication/downgrade compatibility tests. |
+| KDE protocol interoperability | Not planned | Not planned | Dropped by the owner on 29 Oct 2026: OneConnect devices do not connect to KDE Connect devices. The plugin inventories below are a feature checklist. |
 
 ## Audited KDE desktop plugin inventory
 
@@ -34,34 +34,34 @@ Reference: [31 plugin directories at `98afc345`](https://github.com/KDE/kdeconne
 | battery | Implemented | Windows/Linux native readings, per-peer opt-in, charging badges and stale-state expiry; physical hardware validation remains. |
 | clipboard | Partial | Explicit send/copy, automatic shared clipboard for text and **images** (PNG over the file path, announced on the clipboard channel, echo-safe, sensitive clips skipped) and **Clipboard history** in Activity. |
 | connectivity-report | Done | **Phone status** from a phone that allows it: signal, network, free storage and ringer under the device name. |
-| contacts | Planned | Scoped Android contact access; search/share and denied permission. |
-| digitizer | Planned | Pressure/input provider, Linux backend and supported Windows input path. |
+| contacts | Planned (Phase 4, 4.12) | Scoped Android contact access; search/share and denied permission. |
+| digitizer | Planned (Phase 4, 4.6) | Pressure/input provider, Linux backend and supported Windows input path. |
 | findmyphone | Done | **Ring** both ways: a grant on the device that rings (on by default for your own device), alarm on Windows (`PlaySound`) and Linux (`paplay`/`canberra-gtk-play`), stop from either side or the notification, 30 s limit. |
-| findthisdevice | Planned | Receive ring requests and stop them locally. |
+| findthisdevice | Done | Covered by **Ring**: a PC rings when an allowed device asks and stops from either side, its notification or after 30 s. |
 | lockdevice | Done | **Lock** phone → PC behind a "Lock this PC" grant (off by default); Windows `LockWorkStation`, Linux `loginctl lock-session` or `xdg-screensaver lock`; refusals reported to the asking device. Lock state display remains. |
-| mmtelephony | Planned | Linux ModemManager adapter and call events. |
+| mmtelephony | Not planned | Linux phones with a modem are out of scope (plan §14, Phase 4, item 4.12); revisit on request. |
 | mousepad | Done | Touchpad and keyboard input from a phone behind "Use the touchpad and keyboard" (off by default): Windows `SendInput`, Linux `xdotool`; a fixed key list, text without control characters. |
 | mpriscontrol | Done | Windows media sessions and Linux playerctl/MPRIS with per-peer consent; **volume and mute** (Windows endpoint volume, Linux `wpctl`) under the same grant. |
 | mprisremote | Done | Controls a phone's player and volume when the phone allows it. |
 | notifications | Done | Phone notifications in a Notifications tab and as native notifications: inline reply, the notification's own actions, Dismiss, "Don't share" an app. |
 | pausemusic | Done | "Pause media during its calls" per phone (needs media control): pauses on ringing or a call, resumes after. |
-| ping | Partial | Engine heartbeat exists; consumer Ping action/notification absent. |
+| ping | Done | **Test connection** on the device page and in device settings shows the round-trip time; liveness uses the engine's own `ping` with nonce. |
 | presenter | Done | Next/back, start, end and black screen as keys under the touchpad grant. |
 | remotecommands | Done | Sends only a configured action id; results reported to the asking device. |
-| remotecontrol | Planned | Pointer sender with session controls and latency measurement. |
-| remotekeyboard | Planned | Keyboard sender; layouts, Unicode and modifier-release checks. |
+| remotecontrol | Planned (Phase 4, 4.5) | Pointer and TV-layout keys from the PC to a phone or Android TV; needs the Android accessibility service (decision B). |
+| remotekeyboard | Planned (Phase 4, 4.4) | Keyboard sender; layouts, Unicode and modifier-release checks. |
 | remotesystemvolume | Done | Volume slider and mute for a device that allows media control. |
 | runcommand | Done | **Quick actions** behind "Run quick actions" (off by default): Lock, Sleep, Shut down, Mute and the person's own commands from Settings, run by id only; never peer text. |
 | screensaver-inhibit | Done | **Keep awake** behind a grant (off by default); Windows execution state on a held thread, Linux `systemd-inhibit`; released on Let it sleep, grant revocation or disconnect. Automations (while presenting or playing) remain. |
-| sendnotifications | Planned | Native notification capture with app filters and consent. |
+| sendnotifications | Planned (Phase 4, 4.13) | Linux: capture through the session bus with app filters and consent. Windows: no listener for unpackaged apps, documented as an OS restriction. |
 | sftp | Done | **Shared folders** chosen in Settings, browsed and downloaded under "Browse your shared files": relative paths only, no `..`, links can't leave the folder. |
 | share | Partial | Files/text/links and up to 32 selected files in a process-owned queue; folders, persistent queues and shell/browser integration remain. |
-| shareinputdevices | Planned | Cross-edge pointer sharing; compositor/OS capability and focus safety. |
-| shareinputdevicesremote | Planned | Receiver counterpart with grant/session/revocation. |
-| sms | Planned | Android provider/store policy review; conversation/send/denial tests. |
+| shareinputdevices | Planned (Phase 4, 4.7) | Cross-edge pointer sharing; compositor/OS capability and focus safety. |
+| shareinputdevicesremote | Planned (Phase 4, 4.7) | Receiver counterpart with grant/session/revocation. |
+| sms | Planned (Phase 4, 4.12) | Notification-based Messages first (decision A); full conversations need SMS access and a store decision. |
 | systemvolume | Done | This PC's volume shared with and changed by allowed devices. |
-| telephony | Planned | Android call events and platform restrictions. |
-| virtualmonitor | Planned | Native display/RDP adapter; session consent, teardown and host compatibility. |
+| telephony | Planned (Phase 4, 4.12) | Android call events and platform restrictions. |
+| virtualmonitor | Planned (Phase 5, Second screen) | Native display/RDP adapter; session consent, teardown and host compatibility. |
 
 ## Audited KDE Android plugin inventory
 
@@ -72,35 +72,35 @@ Reference: [24 implementations at `7bd17a75`](https://github.com/KDE/kdeconnect-
 | battery | Implemented | Protected system battery broadcasts, owner-gated provider lifecycle and default-off disclosure; physical/OEM validation remains. |
 | clipboard | Partial | Explicit send and copy; shared clipboard for text and images while the app is focused (Android's background limit); received images go on the clipboard. |
 | connectivityreport | Done | Signal, network type, free storage and ringer shared with devices allowed "See your phone status". |
-| contacts | Planned | Contacts permission, opt-in scope and denied access. |
-| digitizer | Planned | Drawing surface pressure data and peer capability. |
+| contacts | Planned (Phase 4, 4.12) | Contacts permission, opt-in scope and denied access. |
+| digitizer | Planned (Phase 4, 4.6) | Drawing surface pressure data and peer capability. |
 | findmyphone | Done | The phone rings on the alarm stream (heard in silent mode), with a Stop notification and in-app dialog, and stops after 30 s. Ring a PC or phone from the device screen. |
-| findremotedevice | Planned | Send ring and show remote availability. |
-| inputdevicesreceiver | Planned | Explicit enabled input receiver and session boundary. |
+| findremotedevice | Done | Covered by **Ring**: ring a PC or phone from the device screen, shown only when that device allows it. |
+| inputdevicesreceiver | Planned (Phase 4, 4.7) | Explicit enabled input receiver and session boundary. |
 | mousepad | Done | Touchpad (drag, tap, two-finger scroll, hold or two-finger tap for right-click), typing and keys for a PC that allows it. |
-| mousereceiver | Planned | Optional Accessibility integration; user enablement and store review. |
+| mousereceiver | Planned (Phase 4, 4.5) | Optional Accessibility integration; user enablement and store review. |
 | mpris | Done | Controls a PC's player, its volume and mute. |
 | mprisreceiver | Done | With notification access, shares the active media session and carries out play, pause, next, previous and seek from allowed devices. |
 | notifications | Done | With notification access, shares clearable notifications with devices allowed "See your notifications"; carries out reply, actions and dismiss; muted apps are never shared. |
-| ping | Partial | Transport keepalive only; consumer Ping absent. |
+| ping | Done | **Test connection** on the device screen shows the round-trip time. |
 | presenter | Done | Big Next and Back, volume keys, start, end and black screen. |
-| receivenotifications | Planned | Notification permission, remote content and safe reply routing. |
-| remotekeyboard | Planned | Keyboard sending and layouts/modifiers. |
-| remotekeyboardime | Planned | Optional input method enabled by user; clear active sender and teardown. |
+| receivenotifications | Planned (Phase 4, 4.13) | Shows a Linux PC's notifications; notification permission, remote content and safe reply routing. |
+| remotekeyboard | Planned (Phase 4, 4.4) | Keyboard sending and layouts/modifiers. |
+| remotekeyboardime | Planned (Phase 4, 4.4) | Optional input method enabled by user; clear active sender and teardown. |
 | runcommand | Done | A PC's quick actions on the device screen, asking first for sleep, shut down and the person's own actions. |
-| sftp | Partial | Browses and downloads from a PC's shared folders; sharing phone folders remains (the phone shares files through the library). |
+| sftp | Partial | Browses and downloads from a PC's shared folders; sharing phone folders is Phase 4, 4.13 (the phone shares files through the library today). |
 | share | Partial | SAF/share text/link/files/photos, up to 32 selected files and sequential preparation; folders and restart resume remain. |
-| sms | Planned | Runtime permission and Google Play exception review; fallback behavior. |
+| sms | Planned (Phase 4, 4.12) | Notification-based Messages first, no SMS permission (decision A); full conversations need a store decision. |
 | systemvolume | Done | Media volume and mute shared with and changed by devices allowed to control media. |
-| telephony | Planned | Call events under platform permissions and policy. |
+| telephony | Planned (Phase 4, 4.12) | Call events under platform permissions and policy. |
 
 ## Additions and release gates
 
 | Addition | Status | Gate |
 | --- | --- | --- |
-| Durable verified resume and queues | Planned | Process/network interruption with retained block checks and no duplication. |
+| Durable verified resume and queues | Planned (Phase 4, 4.2) | Process/network interruption with retained block checks and no duplication. |
 | Gallery, album access, selective backup | Planned | Scope grant, 50,000-item browse, original hashes and restart-safe backup. |
-| Device groups and routing | Planned | Explicit destination membership and revoked-device exclusion. |
+| Device groups and routing | Planned (Phase 4, 4.3) | Explicit destination membership and revoked-device exclusion. |
 | Built-in secure remote transport | Planned | Invitation auth, trusted identities, direct/relay tests and optional self-hosting. |
 | Screen sessions and remote control | Planned | Per-session Android MediaProjection/desktop portal consent and visible stop. |
 | Safe two-way sync | Planned | Conflict copies, case collisions, deletions and version recovery. |
