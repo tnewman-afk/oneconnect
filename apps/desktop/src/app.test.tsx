@@ -319,6 +319,26 @@ describe('device-first desktop shell', () => {
     await user.click(await screen.findByRole('button', { name: 'Download IMG_1.jpg' }));
     expect(service.perform).toHaveBeenCalledWith({ action: 'channel_send', peerId: 'phone', channel: 'folders', key: 'get', body: { root: 'p0', path: 'IMG_1.jpg' } });
   });
+  it('drives a phone like a TV remote once its remote control is on', async () => {
+    const user = userEvent.setup();
+    const remote = { ...phone, capabilities: { 'input.share': 1, 'input.remote': 1, input: 1 }, grantsFromPeer: ['files', 'text', 'input'] };
+    start({ ...data, peers: [remote] });
+    vi.mocked(service.perform).mockResolvedValue({ ok: true, revision: 2 });
+    render(<App />);
+    expect(await screen.findByText(/Turn on remote control on Pixel 9/)).toBeVisible();
+    act(() => push({ type: 'snapshot', revision: 2, snapshot: { ...data, peers: [remote], channels: [{ id: 'phone/input/remote', peerId: 'phone', channel: 'input', key: 'remote', body: { ready: true }, updatedAt: now }] } }));
+    await waitFor(() => expect(screen.queryByText(/Turn on remote control on Pixel 9/)).not.toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await user.click(screen.getByRole('button', { name: 'Up' }));
+    await user.click(screen.getByRole('button', { name: 'Play or pause' }));
+    await waitFor(() => expect(service.perform).toHaveBeenCalledWith({ action: 'channel_send', peerId: 'phone', channel: 'input', key: 'key', body: { key: 'playPause' } }));
+    expect(service.perform).toHaveBeenCalledWith({ action: 'channel_send', peerId: 'phone', channel: 'input', key: 'key', body: { key: 'back' } });
+    expect(service.perform).toHaveBeenCalledWith({ action: 'channel_send', peerId: 'phone', channel: 'input', key: 'key', body: { key: 'up' } });
+    const surface = screen.getByRole('button', { name: 'Touch area: click to tap that spot on Pixel 9' });
+    surface.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 200, right: 100, bottom: 200, x: 0, y: 0, toJSON: () => ({}) });
+    await user.pointer({ keys: '[MouseLeft]', target: surface, coords: { clientX: 25, clientY: 150 } });
+    await waitFor(() => expect(service.perform).toHaveBeenCalledWith({ action: 'channel_send', peerId: 'phone', channel: 'input', key: 'tap', body: { x: 0.25, y: 0.75 } }));
+  });
   it('keeps a nickname on this PC only', async () => {
     const user = userEvent.setup();
     start({ ...data, peers: [phone] });

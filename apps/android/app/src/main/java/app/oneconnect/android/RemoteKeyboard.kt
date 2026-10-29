@@ -74,12 +74,17 @@ class RemoteKeyboard : InputMethodService() {
     }
 
     /** Called on the main thread for a PC allowed to type here. */
-    fun type(text: String) {
-        if (typing) clean(text).takeIf { it.isNotEmpty() }?.let { currentInputConnection?.commitText(it, 1) }
+    fun type(text: String): Boolean {
+        if (!typing) return false
+        clean(text).takeIf { it.isNotEmpty() }?.let { currentInputConnection?.commitText(it, 1) }
+        return true
     }
 
-    fun key(name: String) {
-        if (typing) keyCode(name)?.let(::sendDownUpKeyEvents)
+    /** Whether the key was typed; other keys go to remote control. */
+    fun key(name: String): Boolean {
+        val code = keyCode(name)?.takeIf { typing } ?: return false
+        sendDownUpKeyEvents(code)
+        return true
     }
 
     private fun publish(active: Boolean) = ConnectionRepository.launch {

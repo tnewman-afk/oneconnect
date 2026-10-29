@@ -6,6 +6,7 @@ import Composer from './Composer';
 import Library from './Library';
 import TypePad from './TypePad';
 import { PhoneFolders, sharedRoots } from './PhoneFolders';
+import RemotePad, { offersRemote } from './RemotePad';
 import { CallBar, MessagesPanel, NotificationsPanel, RecentPhotos, VolumeSlider, sharesCalls } from './PhoneShared';
 import { ActivityList } from './Activity';
 import type { ActivityHandlers } from './Activity';
@@ -96,6 +97,7 @@ export default function DevicePage({ peer, data, available, service, handlers, f
     </div>}
     {peerSupports(peer, 'notifications') && peerAllows(peer, 'notifications') === true && <CallBar peer={peer} data={data} available={sendAllowed} service={service} />}
     {peerSupports(peer, 'input') && peerAllows(peer, 'input') === true && <TypePad peer={peer} data={data} enabled={sendAllowed} />}
+    {offersRemote(peer) && peerAllows(peer, 'input') === true && <RemotePad peer={peer} data={data} enabled={sendAllowed} />}
     {(ringing && !ringing.error) && <p className="small-muted" role="status">{t('device.ringing', { device: peer.name })}</p>}
     {(awake && !awake.error) && <p className="small-muted" role="status">{t('device.keepingAwake', { device: peer.name })}</p>}
     {refused?.error && <p className="error-text inline" role="alert">{t('device.actionRefused', { device: peer.name, reason: refused.error })}</p>}

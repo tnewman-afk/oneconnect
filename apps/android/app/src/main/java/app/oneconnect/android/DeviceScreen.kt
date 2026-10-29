@@ -208,7 +208,17 @@ private val YOU_CAN = mapOf("files" to R.string.you_can_files, "text" to R.strin
     // Typing from a PC needs the OneConnect keyboard turned on in Android's settings.
     fun keyboardOn() = context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.enabledInputMethodList?.any { it.packageName == context.packageName } == true
     var keyboardEnabled by remember { mutableStateOf(keyboardOn()) }
-    LifecycleResumeEffect(Unit) { listenerAccess = PhoneListener.hasAccess(context); muted = PhoneListener.mutedApps(context); keyboardEnabled = keyboardOn(); onPauseOrDispose {} }
+    // Remote control is an accessibility service; Play asks for a clear disclosure before sending people to turn it on.
+    var remoteEnabled by remember { mutableStateOf(RemoteControl.enabled(context)) }
+    var remoteDisclosure by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) { listenerAccess = PhoneListener.hasAccess(context); muted = PhoneListener.mutedApps(context); keyboardEnabled = keyboardOn(); remoteEnabled = RemoteControl.enabled(context); onPauseOrDispose {} }
+    if (remoteDisclosure) AlertDialog(
+        onDismissRequest = { remoteDisclosure = false },
+        title = { Text(stringResource(R.string.remote_disclosure_title)) },
+        text = { Text(stringResource(R.string.remote_disclosure_body)) },
+        confirmButton = { TextButton(onClick = { remoteDisclosure = false; context.startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text(stringResource(R.string.remote_disclosure_agree)) } },
+        dismissButton = { TextButton(onClick = { remoteDisclosure = false }) { Text(stringResource(R.string.action_not_now)) } },
+    )
     val photoPermission = if (android.os.Build.VERSION.SDK_INT >= 33) android.Manifest.permission.READ_MEDIA_IMAGES else android.Manifest.permission.READ_EXTERNAL_STORAGE
     val askPhotos = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
     // Contact names for numbers in calls and texts are optional.
@@ -255,6 +265,9 @@ private val YOU_CAN = mapOf("files" to R.string.you_can_files, "text" to R.strin
                 AccessRow(stringResource(R.string.keyboard_setup), stringResource(R.string.keyboard_setup_help)) {
                     context.startActivity(android.content.Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS))
                 }
+            }
+            if (feature == "input" && peer.permissions.remoteInput && !remoteEnabled) item(key = "access-remote") {
+                AccessRow(stringResource(R.string.remote_setup), stringResource(R.string.remote_setup_help, peer.name)) { remoteDisclosure = true }
             }
             if (feature == "notifications" && peer.permissions.shareNotifications && !listenerAccess) item(key = "access-notifications") {
                 AccessRow(stringResource(R.string.notifications_access), stringResource(R.string.notifications_access_help)) {

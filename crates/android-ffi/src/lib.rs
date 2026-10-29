@@ -98,6 +98,8 @@ fn dispatch(
                 "notifications.calls",
                 // PCs this phone allows may type here through the OneConnect keyboard.
                 "input.share",
+                // ...and, with remote control turned on, navigate, use media keys and a pointer.
+                "input.remote",
             ]
             .map(String::from)
             .to_vec(),

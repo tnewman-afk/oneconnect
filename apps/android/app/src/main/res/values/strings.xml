@@ -371,6 +371,30 @@
     <string name="grant_notifications" formatted="false">See your notifications</string>
     <string name="grant_notifications_description" formatted="false">Reply, run their actions and dismiss them from the PC.</string>
     <string name="grant_pc_notifications_description">Notifications from other apps on this PC also show on %1$s. It can stop one app’s from showing.</string>
+    <string name="remote_service_label" formatted="false">OneConnect remote control</string>
+    <string name="remote_service_description" formatted="false">Lets PCs you allow to type on this phone also press Back, Home and Recents, move between items, use media keys and point and tap. Nothing on screen is read or sent anywhere.</string>
+    <string name="remote_setup" formatted="false">Turn on remote control</string>
+    <string name="remote_setup_help">Lets %1$s press Back and Home, move between items and point and tap, like a TV remote.</string>
+    <string name="remote_disclosure_title" formatted="false">Turn on remote control?</string>
+    <string name="remote_disclosure_body" formatted="false">OneConnect uses Android’s accessibility service to press Back, Home and Recents, move between items, play media and tap on this phone, only for devices you let type here and only while you are connected. It does not read what is on the screen or collect anything. You can turn it off in Accessibility settings at any time.</string>
+    <string name="remote_disclosure_agree" formatted="false">Open settings</string>
+    <string name="remote_title" formatted="false">Remote</string>
+    <string name="remote_not_ready">Turn on remote control on %1$s to use Back, Home and the pointer. Its settings for this PC have the switch.</string>
+    <string name="remote_surface">Touch area: click to tap that spot on %1$s</string>
+    <string name="remote_up" formatted="false">Up</string>
+    <string name="remote_down" formatted="false">Down</string>
+    <string name="remote_left" formatted="false">Left</string>
+    <string name="remote_right" formatted="false">Right</string>
+    <string name="remote_ok" formatted="false">OK</string>
+    <string name="remote_back" formatted="false">Back</string>
+    <string name="remote_home" formatted="false">Home</string>
+    <string name="remote_recents" formatted="false">Recent apps</string>
+    <string name="remote_notifications" formatted="false">Notifications</string>
+    <string name="remote_previous" formatted="false">Previous track</string>
+    <string name="remote_play_pause" formatted="false">Play or pause</string>
+    <string name="remote_next" formatted="false">Next track</string>
+    <string name="remote_volume_down" formatted="false">Volume down</string>
+    <string name="remote_volume_up" formatted="false">Volume up</string>
     <string name="phone_folders_title" formatted="false">Shared folders</string>
     <string name="phone_folders_add" formatted="false">Share a folder</string>
     <string name="phone_folders_help" formatted="false">Devices you let browse this phone’s files can open these folders and download from them.</string>

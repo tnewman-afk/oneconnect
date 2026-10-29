@@ -13,13 +13,14 @@ The owner asked to build all of Phase 4. Stopped here because the laptop battery
   - 4.9 Automations (low-battery alert, grouped presets);
   - 4.10 Guest sharing (`guest.rs`; **needs a security review before release**);
   - 4.8 Focus sync, phone → PC (`status.dnd`, `followFocus`, `crates/daemon/src/focus.rs`).
+  - 4.5 remote control (`RemoteControl.kt` accessibility service, desktop `RemotePad.tsx`; **needs a security review before release**);
   - 4.13 Linux PC → phone notifications (`notes.rs`, `PcNotifications.kt`) and folders shared from the phone (`PhoneFolders.kt`, desktop `PhoneFolders.tsx`);
   - 4.12 calls, messages and contact names, the Play-safe part (`Telephony.kt`; desktop `CallBar`/`MessagesPanel` in `PhoneShared.tsx`; host `phone_note`). No SMS or call-log permission; contacts optional.
 - **Last commit, focus sync:** the core tests, desktop build plus 162 tests, Android unit tests and lint, and workspace Clippy passed. The new host test `a_followed_phone_in_do_not_disturb_pauses_notifications` then passed too (desktop native 32/32).
 - **Not yet run on Linux/WSL or the emulator** since PR #4: the Android UI test `aGroupChoosesItsDevicesAndSendsToAllOfThem` is new, so raise the suite count from 25 to 26 in `scripts/test-android-ui.mjs` (its `OK (25 tests)` assert) and `docs/benchmarks/verify-android-qr-integration.mjs` (`ui.tests` 25) before the next emulator run. Rebuild native libs and APKs first (the FFI changed). Stop the dev app before peer rounds (port 45454).
 - **Remaining Phase 4:**
   - 4.12 leftovers: message search/history, MMS pictures on the PC (see plan row);
-  - 4.5 remote control and 4.7 tablet receiver (Android accessibility service, decision B);
+  - 4.7 tablet receiver (reuses `RemoteControl.kt`'s pointer);
   - 4.6 drawing tablet (uinput pen);
   - 4.7 shared mouse and keyboard;
   - 4.11 Bluetooth (`Link` variant plus RFCOMM listeners).
