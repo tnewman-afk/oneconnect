@@ -1,6 +1,22 @@
-# Handoff: redesign Phases 2 and 3
+# Handoff: redesign Phases 2–4
 
 For the next agent picking up this work. Read the latest follow-up first, then `plan.md` → phase progress (§14). Earlier sections retain the history of their own verification.
+
+## 29 October: PR #3 merged, local CI, Phase 4 started
+
+- **PR #3 merged** into `main` (`db9187b`) with every GitHub check green. Two CI fixes went in with it: the Android report verifier now takes the test count from the report (it still expected 12 of the 25 tests), and emulator APK installs get 3 minutes (a fresh CI emulator hit the 30-second adb limit).
+- **GitHub Actions is blocked by billing** ("recent account payments have failed or your spending limit needs to be increased"): the post-merge runs on `main` never started. The owner asked for checks to run locally until that is fixed.
+- **Local CI on `main` (`db9187b`)** — all of `checks.yml` and the build/test steps of `builds.yml`:
+  - Windows: fmt, strict Clippy, workspace tests, shared-strings check, desktop build and tests, fixture IPC test, desktop native tests (29, release), Android native libs, Gradle assemble/bundle/unit tests/lint, daemon release: all pass.
+  - Linux (WSL Ubuntu): fmt, Clippy, workspace tests, desktop native tests: all pass.
+  - Emulator (API 36): UI suite 25/25; peer rounds 2 and 3 pass; round 1 timed out waiting for codes with the desktop fixture seeing no device. The owner's dev daemon was listening on `0.0.0.0:45454`, the fixture's port, so round 1 may have dialled it. **Run the peer rounds with the dev app stopped.**
+  - Environment notes: `npm ci` in the main checkout fails while the dev app runs (Vite's `esbuild.exe` is locked) and left `apps/desktop/node_modules` without `typescript`; run `npm ci --prefix apps/desktop` once the dev app is stopped. Desktop JS checks were run in a scratch worktree instead. WSL scripts must `source ~/.cargo/env`. `cargo test --release -p oneconnect-desktop` needs `src-tauri/binaries` staged.
+- **Phase 4** is on branch `phase-4` (pushed, no PR yet). `plan.md` → "Phase 4 plan" has the ordered list 4.0–4.13 and three decisions taken while the owner was away (Play-safe telephony first; opt-in Android accessibility service; portals/libei on Linux with uinput only for the pen). The owner dropped the KDE adapter.
+  - 4.0 ledger re-audit: done.
+  - 4.1 transport-neutral sessions: done (`Link`, generic `run_session`, in-memory session test).
+  - 4.2 resumable transfers, part 1: done (`resume.rs`, `FileResume`, `files.resume` capability, `resume_tests.rs`). Remaining: folders and sender-restart-proof queues.
+  - Checks on `phase-4`: Windows fmt, Clippy, all workspace tests (98 core), desktop host type-check. The resume tests were run five times without a failure.
+- **Next:** finish 4.2 (folders, then durable send queues), then 4.3 device groups and 4.4 the PC → phone keyboard. Open a PR from `phase-4` when a coherent slice is ready; GitHub CI will not run until billing is fixed.
 
 ## 28 October decision: Phase 2 manual checks waived
 
