@@ -198,7 +198,8 @@ class NativeIntegrationTest {
             if (bidirectional) {
                 // A local receive can finish before its confirmation reaches the desktop.
                 // Keep the engine alive until the controller verifies both directions.
-                waitFor(60_000) {
+                // Five minutes leaves room for the optional folder and resume checks.
+                waitFor(300_000) {
                     if (controllerComplete.isFile && controllerComplete.readText().trim() == "complete") true else null
                 }
             }
