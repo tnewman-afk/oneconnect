@@ -20,6 +20,7 @@ export interface StringParams {
   "group.sent": { "count": number };
   "group.someFailed": { "count": number; "error": string | number };
   "group.offlineLater": undefined;
+  "group.offlineLaterPhone": undefined;
   "nav.app": undefined;
   "nav.activity": undefined;
   "nav.settings": undefined;
@@ -939,6 +940,9 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "group.offlineLater": [
     "Devices that are away get text and files when they connect while this PC is on."
+  ],
+  "group.offlineLaterPhone": [
+    "Devices that are away get text and links when they connect while this phone is on. Send files from each device’s screen."
   ],
   "nav.app": [
     "OneConnect"

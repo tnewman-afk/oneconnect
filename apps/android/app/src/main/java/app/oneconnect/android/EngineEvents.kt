@@ -24,6 +24,7 @@ internal fun Snapshot.applyEvents(events: JsonArray): Snapshot {
             "discovery" -> next.copy(discoveryRunning = event.getValue("running").jsonPrimitive.boolean)
             "receiveDirectory" -> next.copy(receiveDirectory = text("path"))
             "sharedItems" -> next.copy(sharedItems = wireJson.decodeFromJsonElement(event.getValue("items")))
+            "groups" -> next.copy(groups = wireJson.decodeFromJsonElement(event.getValue("groups")))
             "peer" -> next.copy(peers = next.peers.upsert(wireJson.decodeFromJsonElement<Peer>(event.getValue("peer"))) { it.id })
             "peerRemoved" -> next.copy(peers = next.peers.filterNot { it.id == text("id") })
             "pairingRequest" -> next.copy(pairingRequests = next.pairingRequests.upsert(wireJson.decodeFromJsonElement<PairingRequest>(event.getValue("request"))) { it.id })

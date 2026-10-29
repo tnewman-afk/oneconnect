@@ -28,6 +28,7 @@
         <item quantity="other">%1$d devices couldn’t take it: %2$s</item>
     </plurals>
     <string name="group_offline_later" formatted="false">Devices that are away get text and files when they connect while this PC is on.</string>
+    <string name="group_offline_later_phone" formatted="false">Devices that are away get text and links when they connect while this phone is on. Send files from each device’s screen.</string>
     <string name="nav_app" formatted="false">OneConnect</string>
     <string name="nav_activity" formatted="false">Activity</string>
     <string name="nav_settings" formatted="false">Settings</string>

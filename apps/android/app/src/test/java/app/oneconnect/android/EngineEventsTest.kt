@@ -10,6 +10,12 @@ class EngineEventsTest {
     private val base = Snapshot(peers = listOf(Peer("pc", "Laptop", paired = true)))
     private fun events(json: String): JsonArray = wireJson.parseToJsonElement(json).jsonArray
 
+    @Test fun groupsFollowTheEngine() {
+        val grouped = base.applyEvents(events("""[{"type":"groups","groups":[{"id":"g1","name":"Home","members":["pc"]}]}]"""))
+        assertEquals(listOf(DeviceGroup("g1", "Home", listOf("pc"))), grouped.groups)
+        assertTrue(grouped.applyEvents(events("""[{"type":"groups","groups":[]}]""")).groups.isEmpty())
+    }
+
     @Test fun offersAndHistoryRetentionFollowTheEngine() {
         val asked = base.applyEvents(events("""[
             {"type":"fileOffer","offer":{"id":"o","peerId":"pc","fileName":"report.pdf","size":2048,"offeredAt":5}},

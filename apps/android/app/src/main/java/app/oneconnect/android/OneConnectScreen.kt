@@ -42,6 +42,7 @@ import kotlinx.coroutines.withContext
     pendingShare: PendingShare? = null,
     onCommand: (String, List<Pair<String, String>>) -> Unit,
     onSendText: (String, String) -> Unit,
+    onGroup: GroupAction = { _, _ -> },
     onPickFile: (String) -> Unit,
     onClipboard: () -> String,
     onCopy: (String) -> Unit,
@@ -137,6 +138,7 @@ import kotlinx.coroutines.withContext
         selectedId = selectedId, onSelect = { selectedId = it },
         navigation = NavigationCallbacks(unread = { id -> unreadCount(id) }, onAdd = { addDevice = true }, onRename = { rename = true }, onRunningChange = onRunningChange, onSelectPairingRequest = onSelectPairingRequest),
         device = device,
+        onGroup = onGroup,
     ) {
         SettingsPage(snapshot, state.running, theme, motion, { rename = true }, onRunningChange, onNotifications, onThemeChange, onMotionChange, notificationOptions, onNotificationOptions, onCopy, keepPrivate, onKeepPrivate, onCommand, localNetwork, onFixLocalNetwork) { selectedId = it; destination = Destination.DEVICES }
     }
@@ -201,6 +203,8 @@ import kotlinx.coroutines.withContext
             val current = when { !peer.permissions.allows(feature) -> "block"; feature == "files" && peer.permissions.askFiles -> "ask"; else -> "allow" }
             if (current != value) onCommand("setPermission", listOf("peerId" to peer.id, "permission" to feature, "value" to value))
         }
+        // "It's mine" also puts it in My devices, to send to all of them at once.
+        if (mine) onGroup("addToMyDevices", mapOf("peerId" to kotlinx.serialization.json.JsonPrimitive(peer.id)))
         onDismissConnectionFlow()
         selectedId = peer.id
         destination = Destination.DEVICES

@@ -135,6 +135,7 @@ class MainActivity : ComponentActivity() {
                 OneConnectScreen(
                     state = state.copy(busy = state.busy || exporting), theme = theme, motion = motion, pendingShare = pendingShare,
                     onCommand = { action, fields -> lifecycleScope.launch { ConnectionRepository.command(action, *fields.toTypedArray()) } },
+                    onGroup = { action, fields -> lifecycleScope.launch { ConnectionRepository.group(action, fields) } },
                     onSendText = { peer, text -> lifecycleScope.launch { ConnectionRepository.sendText(peer, text) } },
                     notificationOptions = notificationOptions,
                     onNotificationOptions = { notificationOptions = it; it.save(this@MainActivity) },

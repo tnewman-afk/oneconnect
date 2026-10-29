@@ -406,6 +406,18 @@ object ConnectionRepository {
         refresh()
     }
 
+    /** Group changes and sends (groups.rs). A send says how many devices it reached. */
+    suspend fun group(action: String, fields: Map<String, JsonElement>) = execute {
+        val result = call(action, fields)
+        if (action == "sendTextToGroup") {
+            val sends = wireJson.decodeFromJsonElement<List<GroupSend>>(result)
+            val reached = sends.count { it.id != null && it.error == null }
+            val failure = sends.firstNotNullOfOrNull { it.error }
+            mutable.update { it.copy(notice = UiText.Joined(listOfNotNull(UiText.Plural(R.plurals.group_sent, reached), failure?.let(UiText::Raw)))) }
+        }
+        refresh()
+    }
+
     suspend fun sendText(peerId: String, text: String, kind: String = "text") = execute {
         ensure(text.isNotBlank(), R.string.phone_text_empty)
         ensure(text.toByteArray().size <= 32 * 1024, R.string.phone_text_too_long)

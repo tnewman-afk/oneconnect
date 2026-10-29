@@ -51,9 +51,14 @@ val Transfer.inFolder get() = folder != null && folder != id
 @Serializable data class ChannelState(val id: String, val peerId: String, val channel: String, val key: String, val body: JsonElement = JsonNull, val updatedAt: Long = 0)
 /** A request or reply from another device; [granted] when this phone allowed the sender this channel's grant. */
 @Serializable data class ChannelMessage(val peerId: String, val channel: String, val key: String, val body: JsonElement = JsonNull, val granted: Boolean = false)
+@Serializable data class DeviceGroup(val id: String, val name: String, val members: List<String> = emptyList())
+/** What a send to a group did for one device. */
+@Serializable data class GroupSend(val peerId: String, val id: String? = null, val error: String? = null)
 @Serializable data class Snapshot(val localDevice: LocalDevice = LocalDevice(), val peers: List<Peer> = emptyList(), val pairingRequests: List<PairingRequest> = emptyList(), val transfers: List<Transfer> = emptyList(), val messages: List<ReceivedMessage> = emptyList(), val discoveryRunning: Boolean = false, val receiveDirectory: String = "", val localBattery: BatteryStatus? = null, val sharedItems: List<SharedItem> = emptyList(), val libraries: List<RemoteLibrary> = emptyList(), val media: List<RemoteMedia> = emptyList(),
     val grantRequests: List<GrantRequest> = emptyList(), val historyRetentionDays: Int = 7, val fileOffers: List<FileOffer> = emptyList(),
-    val actions: List<DeviceAction> = emptyList(), val statuses: List<RemoteStatus> = emptyList(), val channels: List<ChannelState> = emptyList()) {
+    val actions: List<DeviceAction> = emptyList(), val statuses: List<RemoteStatus> = emptyList(), val channels: List<ChannelState> = emptyList(),
+    /** This phone's own groups of paired devices. */
+    val groups: List<DeviceGroup> = emptyList()) {
     /** One piece of state [peerId] shares over [channel]. */
     fun channel(peerId: String, channel: String, key: String): JsonElement? = channels.find { it.peerId == peerId && it.channel == channel && it.key == key }?.body
     /** Text, links and clipboard items that arrived from other devices. */

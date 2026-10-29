@@ -18,6 +18,7 @@
   "group.sent": "Sent to {count, plural, one {# device} other {# devices}}.",
   "group.someFailed": "{count, plural, one {# device couldn’t take it} other {# devices couldn’t take it}}: {error}",
   "group.offlineLater": "Devices that are away get text and files when they connect while this PC is on.",
+  "group.offlineLaterPhone": "Devices that are away get text and links when they connect while this phone is on. Send files from each device’s screen.",
   "nav.app": "OneConnect",
   "nav.activity": "Activity",
   "nav.settings": "Settings",
