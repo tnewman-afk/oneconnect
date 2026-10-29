@@ -45,6 +45,11 @@ pub use events::{EngineEvent, EventBatch};
 pub use history::{DEFAULT_RETENTION_DAYS, RETENTION_CHOICES};
 pub use models::*;
 pub use protocol::validate_file_name;
+/// A received file's path inside the receive folder: `/`-separated segments,
+/// each a valid file name, as folders.rs places them.
+pub fn validate_received_path(path: &str) -> Result<()> {
+    folders::segments(path).map(|_| ())
+}
 pub use security::{create_identity, IdentityMaterial};
 
 use anyhow::{bail, ensure, Context, Result};

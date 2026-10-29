@@ -140,7 +140,8 @@ fn ask_each_time_asks_once_for_the_whole_folder() {
         (offer.id.as_str(), offer.file_name.as_str(), offer.files),
         (id.as_str(), "Holiday", Some(4))
     );
-    assert_eq!(row(&a, &id).unwrap().status, "waiting");
+    // The sender learns the device is asking just after the question appears.
+    until(|| row(&a, &id).is_some_and(|t| t.status == "waiting"));
     b.answer_file_offer(&id, true).unwrap();
     until(|| row(&a, &id).is_some_and(|t| t.status == "complete"));
     assert!(b.snapshot().file_offers.is_empty());

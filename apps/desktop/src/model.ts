@@ -50,7 +50,11 @@ export interface Transfer {
   error?: string | null;
   /** Local start time in seconds; older engines omit it. */
   startedAt?: number;
+  /** A sent folder's id: equal to `id` on the folder's own row, the folder's id on its files' rows. */
+  folder?: string | null;
 }
+/** A folder's files show inside the folder's own entry, not one by one. */
+export const isShownTransfer = (transfer: Transfer) => !transfer.folder || transfer.folder === transfer.id;
 export interface Message {
   id: string;
   peerId: string;
@@ -231,7 +235,7 @@ export type ActivityEntry =
 export function activityOf(snapshot: Snapshot | undefined, peerId?: string): ActivityEntry[] {
   if (!snapshot) return [];
   const entries: ActivityEntry[] = [
-    ...snapshot.transfers.map((transfer, index) => ({ kind: 'transfer' as const, id: transfer.id, peerId: transfer.peerId, at: toMillis(transfer.startedAt) || Number.MAX_SAFE_INTEGER - snapshot.transfers.length + index, incoming: !isOutgoing(transfer), transfer })),
+    ...snapshot.transfers.filter(isShownTransfer).map((transfer, index) => ({ kind: 'transfer' as const, id: transfer.id, peerId: transfer.peerId, at: toMillis(transfer.startedAt) || Number.MAX_SAFE_INTEGER - snapshot.transfers.length + index, incoming: !isOutgoing(transfer), transfer })),
     ...snapshot.messages.map((message) => ({ kind: 'message' as const, id: message.id, peerId: message.peerId, at: toMillis(message.receivedAt), incoming: message.direction !== 'send', message })),
   ];
   return entries.filter((entry) => !peerId || entry.peerId === peerId).sort((a, b) => a.at - b.at);

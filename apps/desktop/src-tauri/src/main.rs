@@ -58,9 +58,14 @@ impl batch::Backend for BatchBackend {
         self.request(json!({"action":"snapshot"}))
     }
     fn send(&self, peer: &str, path: &std::path::Path) -> Result<String, batch::SendError> {
+        let action = if path.is_dir() {
+            "send_folder"
+        } else {
+            "send_file"
+        };
         let response = self
             .pool
-            .request(json!({"action":"send_file","peerId":peer,"path":path}))
+            .request(json!({"action":action,"peerId":peer,"path":path}))
             .map_err(|_| {
                 batch::SendError::Uncertain(
                 "Couldn’t confirm this file’s result. Check the receiving device before retrying."
@@ -562,7 +567,9 @@ fn received_path(state: &ServiceState, transfer_id: &str) -> Result<PathBuf, Str
         })
         .and_then(|item| item["fileName"].as_str())
         .ok_or("That file isn’t available any more.")?;
-    oneconnect_core::validate_file_name(name).map_err(|_| "That file isn’t available any more.")?;
+    // Files of a received folder are named by their path inside the receive folder.
+    oneconnect_core::validate_received_path(name)
+        .map_err(|_| "That file isn’t available any more.")?;
     let root = state
         .receive
         .canonicalize()

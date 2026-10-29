@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { isComplete, isOutgoing } from './model';
+import { isComplete, isOutgoing, isShownTransfer } from './model';
 import type { Snapshot } from './model';
 import { t } from './i18n';
 
@@ -23,7 +23,7 @@ export function useAnnouncements(data: Snapshot | undefined) {
     const notes: string[] = [];
     const seen = new Set(before.messages.map((item) => item.id));
     for (const item of data.messages) if (!seen.has(item.id) && item.direction !== 'send') notes.push(t('announce.message', { device: name(item.peerId) }));
-    for (const transfer of data.transfers) {
+    for (const transfer of data.transfers.filter(isShownTransfer)) {
       const old = before.transfers.find((item) => item.id === transfer.id);
       if (isComplete(transfer) && !(old && isComplete(old))) notes.push(isOutgoing(transfer) ? t('announce.sent', { file: transfer.fileName, device: name(transfer.peerId) }) : t('announce.received', { file: transfer.fileName, device: name(transfer.peerId) }));
     }

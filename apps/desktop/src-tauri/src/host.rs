@@ -456,6 +456,8 @@ pub fn notifications(before: &Snapshot, list: &[EngineEvent]) -> Vec<Note> {
             EngineEvent::Transfer { transfer }
                 if transfer.direction == "receive"
                     && transfer.status == "complete"
+                    // A folder notifies once, for itself, not for each file.
+                    && transfer.folder.as_ref().is_none_or(|f| *f == transfer.id)
                     && !before
                         .transfers
                         .iter()

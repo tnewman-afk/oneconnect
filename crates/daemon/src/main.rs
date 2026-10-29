@@ -28,6 +28,8 @@ fn main() -> Result<()> {
         }
     }
     config.extra_features = [
+        // Received folders open from Activity (received_path accepts their paths).
+        "files.folders",
         "battery.share",
         "media.share",
         "clipboard.sync",
