@@ -5,7 +5,8 @@ import type { Peer } from './model';
 import { t } from './i18n';
 
 interface Props {
-  peer: Peer;
+  /** A device, or a group sending to all its devices. */
+  peer: Pick<Peer, 'id' | 'name'>;
   canSend: boolean;
   /** Online status changes the hint; paired offline devices can queue content. */
   online: boolean;

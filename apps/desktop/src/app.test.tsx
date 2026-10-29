@@ -297,6 +297,34 @@ describe('device-first desktop shell', () => {
     expect(service.selectFolder).toHaveBeenCalledWith('phone');
     expect(service.selectFiles).not.toHaveBeenCalled();
   });
+  it('makes a group, chooses its devices and sends to all of them at once', async () => {
+    const user = userEvent.setup();
+    const laptop: Peer = { ...phone, id: 'laptop', name: 'Work laptop', deviceType: 'laptop', platform: 'windows', online: false };
+    start({ ...data, peers: [phone, laptop] });
+    vi.mocked(service.perform).mockImplementation(async (action) => action.action === 'create_group' ? { ok: true, revision: 2, result: 'g1' } : { ok: true, revision: 2 });
+    const { unmount } = render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'New group' }));
+    await user.type(screen.getByRole('textbox', { name: 'Group name' }), 'Home{Enter}');
+    expect(service.perform).toHaveBeenCalledWith({ action: 'create_group', name: 'Home', members: [] });
+    unmount();
+    start({ ...data, peers: [phone, laptop], groups: [{ id: 'g1', name: 'Home', members: ['phone'] }] });
+    vi.mocked(service.perform).mockImplementation(async (action) => action.action === 'send_text_to_group'
+      ? { ok: true, revision: 3, result: JSON.stringify([{ peerId: 'phone', id: 'm1' }, { peerId: 'laptop', id: 'm2' }]) }
+      : { ok: true, revision: 3 });
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: /^Home/ }));
+    expect(screen.getByRole('heading', { name: 'Home' })).toBeVisible();
+    expect(screen.getByRole('checkbox', { name: 'Pixel 9' })).toBeChecked();
+    await user.click(screen.getByRole('checkbox', { name: 'Work laptop' }));
+    expect(service.perform).toHaveBeenCalledWith({ action: 'set_group_members', groupId: 'g1', members: ['phone', 'laptop'] });
+    await user.type(screen.getByRole('textbox', { name: 'Message or link for Home' }), 'Dinner at 7{Enter}');
+    expect(service.perform).toHaveBeenCalledWith({ action: 'send_text_to_group', groupId: 'g1', text: 'Dinner at 7', kind: 'text' });
+    expect(await screen.findByText('Sent to 2 devices.')).toBeVisible();
+    vi.mocked(service.selectFilesForGroup).mockResolvedValue([[{ peerId: 'phone', id: 't1' }, { peerId: 'laptop', error: 'Device is offline' }]]);
+    await user.click(screen.getByRole('button', { name: 'Attach files' }));
+    expect(service.selectFilesForGroup).toHaveBeenCalledWith('g1');
+    expect(await screen.findByText('Sent to 1 device. 1 device couldn’t take it: Device is offline')).toBeVisible();
+  });
   it('runs actions from the command palette', async () => {
     const user = userEvent.setup();
     start({ ...data, peers: [phone] });

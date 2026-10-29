@@ -5,6 +5,29 @@
     <string name="app_wordmark" formatted="false">oneconnect</string>
     <string name="nav_sidebar" formatted="false">Devices and navigation</string>
     <string name="nav_devices" formatted="false">Devices</string>
+    <string name="nav_groups" formatted="false">Groups</string>
+    <string name="group_new" formatted="false">New group</string>
+    <string name="group_name_field" formatted="false">Group name</string>
+    <string name="group_create" formatted="false">Create group</string>
+    <string name="group_members">Devices in %1$s</string>
+    <plurals name="group_member_count">
+        <item quantity="one">%1$d device</item>
+        <item quantity="other">%1$d devices</item>
+    </plurals>
+    <string name="group_no_members" formatted="false">Choose which paired devices belong to this group.</string>
+    <string name="group_rename">Rename %1$s</string>
+    <string name="group_delete" formatted="false">Delete group</string>
+    <string name="group_delete_confirm">Delete %1$s\? Its devices stay paired.</string>
+    <string name="group_send_files">Send files to %1$s</string>
+    <plurals name="group_sent">
+        <item quantity="one">Sent to %1$d device.</item>
+        <item quantity="other">Sent to %1$d devices.</item>
+    </plurals>
+    <plurals name="group_some_failed">
+        <item quantity="one">%1$d device couldn’t take it: %2$s</item>
+        <item quantity="other">%1$d devices couldn’t take it: %2$s</item>
+    </plurals>
+    <string name="group_offline_later" formatted="false">Devices that are away get text and files when they connect while this PC is on.</string>
     <string name="nav_app" formatted="false">OneConnect</string>
     <string name="nav_activity" formatted="false">Activity</string>
     <string name="nav_settings" formatted="false">Settings</string>

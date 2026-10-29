@@ -6,6 +6,20 @@ export interface StringParams {
   "app.wordmark": undefined;
   "nav.sidebar": undefined;
   "nav.devices": undefined;
+  "nav.groups": undefined;
+  "group.new": undefined;
+  "group.nameField": undefined;
+  "group.create": undefined;
+  "group.members": { "group": string | number };
+  "group.memberCount": { "count": number };
+  "group.noMembers": undefined;
+  "group.rename": { "group": string | number };
+  "group.delete": undefined;
+  "group.deleteConfirm": { "group": string | number };
+  "group.sendFiles": { "group": string | number };
+  "group.sent": { "count": number };
+  "group.someFailed": { "count": number; "error": string | number };
+  "group.offlineLater": undefined;
   "nav.app": undefined;
   "nav.activity": undefined;
   "nav.settings": undefined;
@@ -802,6 +816,129 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "nav.devices": [
     "Devices"
+  ],
+  "nav.groups": [
+    "Groups"
+  ],
+  "group.new": [
+    "New group"
+  ],
+  "group.nameField": [
+    "Group name"
+  ],
+  "group.create": [
+    "Create group"
+  ],
+  "group.members": [
+    "Devices in ",
+    {
+      "type": "arg",
+      "name": "group"
+    }
+  ],
+  "group.memberCount": [
+    {
+      "type": "plural",
+      "name": "count",
+      "branches": {
+        "one": [
+          {
+            "type": "count",
+            "name": "count"
+          },
+          " device"
+        ],
+        "other": [
+          {
+            "type": "count",
+            "name": "count"
+          },
+          " devices"
+        ]
+      }
+    }
+  ],
+  "group.noMembers": [
+    "Choose which paired devices belong to this group."
+  ],
+  "group.rename": [
+    "Rename ",
+    {
+      "type": "arg",
+      "name": "group"
+    }
+  ],
+  "group.delete": [
+    "Delete group"
+  ],
+  "group.deleteConfirm": [
+    "Delete ",
+    {
+      "type": "arg",
+      "name": "group"
+    },
+    "? Its devices stay paired."
+  ],
+  "group.sendFiles": [
+    "Send files to ",
+    {
+      "type": "arg",
+      "name": "group"
+    }
+  ],
+  "group.sent": [
+    "Sent to ",
+    {
+      "type": "plural",
+      "name": "count",
+      "branches": {
+        "one": [
+          {
+            "type": "count",
+            "name": "count"
+          },
+          " device"
+        ],
+        "other": [
+          {
+            "type": "count",
+            "name": "count"
+          },
+          " devices"
+        ]
+      }
+    },
+    "."
+  ],
+  "group.someFailed": [
+    {
+      "type": "plural",
+      "name": "count",
+      "branches": {
+        "one": [
+          {
+            "type": "count",
+            "name": "count"
+          },
+          " device couldn’t take it"
+        ],
+        "other": [
+          {
+            "type": "count",
+            "name": "count"
+          },
+          " devices couldn’t take it"
+        ]
+      }
+    },
+    ": ",
+    {
+      "type": "arg",
+      "name": "error"
+    }
+  ],
+  "group.offlineLater": [
+    "Devices that are away get text and files when they connect while this PC is on."
   ],
   "nav.app": [
     "OneConnect"

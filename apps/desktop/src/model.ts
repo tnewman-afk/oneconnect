@@ -80,6 +80,8 @@ export function channelState<T>(data: Snapshot, peerId: string, channel: string,
   return data.channels?.find((s) => s.peerId === peerId && s.channel === channel && s.key === key)?.body as T | undefined;
 }
 export interface Snapshot {
+  /** This PC's own groups; older services omit it. */
+  groups?: DeviceGroup[];
   invitationMatch?: InvitationMatchState | null;
   localDevice: LocalDevice;
   peers: Peer[];
@@ -102,6 +104,10 @@ export interface Snapshot {
 }
 export interface PairingCode { id: string; modules: string[]; expiresInSeconds: number }
 export interface ConnectReceipt { peerId: string; sessionId: string; pairingRequestId: string | null; paired: boolean }
+/** One of this PC's own groups of paired devices. */
+export interface DeviceGroup { id: string; name: string; members: string[] }
+/** What a send to a group did for one device. */
+export interface GroupSend { peerId: string; id?: string | null; error?: string | null }
 export interface ServiceResponse { ok: boolean; snapshot?: Snapshot; revision?: number; result?: string | null; connection?: ConnectReceipt; error?: string }
 export type BatchStatus = 'running' | 'waiting' | 'waiting_device' | 'complete' | 'partial' | 'stopped' | 'cancelled' | 'interrupted';
 export interface QueuedFile {
@@ -133,6 +139,12 @@ export type Action =
   | { action: 'open_on_device'; peerId: string; url: string }
   | { action: 'channel_send'; peerId: string; channel: 'volume' | 'notifications' | 'commands' | 'folders' | 'photos'; key: string; body: unknown }
   | { action: 'send_text'; peerId: string; text: string; kind: 'text' | 'clipboard' | 'clipboardSync' | 'link' }
+  | { action: 'create_group'; name: string; members: string[] }
+  | { action: 'rename_group'; groupId: string; name: string }
+  | { action: 'set_group_members'; groupId: string; members: string[] }
+  | { action: 'delete_group'; groupId: string }
+  | { action: 'add_to_my_devices'; peerId: string }
+  | { action: 'send_text_to_group'; groupId: string; text: string; kind: 'text' | 'link' }
   | { action: 'cancel_transfer'; transferId: string }
   | { action: 'browse_library'; peerId: string; offset: number }
   | { action: 'download_shared_file'; peerId: string; itemId: string }

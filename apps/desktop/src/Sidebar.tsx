@@ -1,13 +1,13 @@
 import { useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { Check, ClipboardPaste, FileUp, HelpCircle, History, LoaderCircle, Pencil, Plus, Settings2, X } from 'lucide-react';
+import { Check, ClipboardPaste, FileUp, HelpCircle, History, LoaderCircle, Pencil, Plus, Settings2, Users, X } from 'lucide-react';
 import { Brand, DeviceIcon, StatusDot, deviceTypeLabel, presenceOf } from './components';
 import BatteryStatus from './BatteryStatus';
 import { canQueue, canSend, currentBattery, deviceStatus, nameProblem } from './model';
 import type { Peer, Snapshot } from './model';
 import { t } from './i18n';
 
-export type View = { kind: 'device'; id: string; settings?: boolean } | { kind: 'activity' } | { kind: 'settings' } | { kind: 'home' };
+export type View = { kind: 'device'; id: string; settings?: boolean } | { kind: 'group'; id: string } | { kind: 'activity' } | { kind: 'settings' } | { kind: 'home' };
 interface Props {
   data?: Snapshot;
   available: boolean;
@@ -24,6 +24,8 @@ interface Props {
   onHelp: () => void;
   onSendFiles: (peer: Peer) => void;
   onSendClipboard: (peer: Peer) => void;
+  /** Creates a group and returns its id. */
+  onCreateGroup: (name: string) => Promise<string | undefined>;
 }
 
 /** "Pixel 9, Android phone, Connected, battery 78%, charging, 2 new items" */
@@ -35,8 +37,16 @@ export function deviceAccessibleName(peer: Peer, available: boolean, name: strin
   return parts.join(', ');
 }
 
-export default function Sidebar({ data, available, view, nicknames, unread, renamePending, renameError, filesBusy, onRename, onClearRenameError, onSelect, onAdd, onHelp, onSendFiles, onSendClipboard }: Props) {
+export default function Sidebar({ data, available, view, nicknames, unread, renamePending, renameError, filesBusy, onRename, onClearRenameError, onSelect, onAdd, onHelp, onSendFiles, onSendClipboard, onCreateGroup }: Props) {
   const [editing, setEditing] = useState<string>();
+  const [creating, setCreating] = useState<string>();
+  const groups = data?.groups ?? [];
+  const groupProblem = creating !== undefined && creating.trim() ? nameProblem(creating) : '';
+  async function createGroup() {
+    if (creating === undefined || !creating.trim() || groupProblem) return;
+    const id = await onCreateGroup(creating.trim());
+    if (id) { setCreating(undefined); onSelect({ kind: 'group', id }); }
+  }
   const list = useRef<HTMLUListElement>(null);
   const peers = data?.peers.filter((peer) => peer.paired) ?? [];
   const nearby = data?.peers.filter((peer) => !peer.paired && !data.pairingRequests.some((request) => request.peerId === peer.id)) ?? [];
@@ -90,6 +100,25 @@ export default function Sidebar({ data, available, view, nicknames, unread, rena
           </span>
         </li>;
       })}</ul> : <p className="sidebar-empty">{t('devices.noneShort')}</p>}
+
+      <section className="sidebar-groups" aria-labelledby="groups-heading">
+        <div className="sidebar-heading"><h2 id="groups-heading">{t('nav.groups')}</h2><button className="icon-button" disabled={!available || peers.length === 0} aria-label={t('group.new')} title={t('group.new')} onClick={() => setCreating('')}><Plus size={17} /></button></div>
+        {creating !== undefined && <form className="this-device-edit" onSubmit={(event) => { event.preventDefault(); void createGroup(); }}>
+          <input aria-label={t('group.nameField')} value={creating} autoFocus maxLength={80} aria-invalid={Boolean(groupProblem) || undefined} onChange={(event) => setCreating(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); setCreating(undefined); } }} />
+          <button className="icon-button" type="submit" aria-label={t('group.create')} disabled={!creating.trim() || Boolean(groupProblem)}><Check size={15} /></button>
+          <button className="icon-button" type="button" aria-label={t('action.cancel')} onClick={() => setCreating(undefined)}><X size={15} /></button>
+          {groupProblem && <p className="error-text inline" role="alert">{groupProblem}</p>}
+        </form>}
+        {groups.length > 0 && <ul className="device-list">{groups.map((group) => {
+          const current = view.kind === 'group' && view.id === group.id;
+          return <li key={group.id} className={`device-row ${current ? 'selected' : ''}`}>
+            <button className="device-row-main" aria-current={current ? 'page' : undefined} onClick={() => onSelect({ kind: 'group', id: group.id })}>
+              <span className="device-icon"><Users size={19} /></span>
+              <span className="device-row-text"><strong>{group.name}</strong><small>{t('group.memberCount', { count: group.members.length })}</small></span>
+            </button>
+          </li>;
+        })}</ul>}
+      </section>
 
       {nearby.length > 0 && <section className="sidebar-nearby" aria-labelledby="nearby-heading"><div className="sidebar-heading"><h2 id="nearby-heading">{t('nearby.title')}</h2><span className="scanning-label">{data?.discoveryRunning ? t('nearby.looking') : t('nearby.unavailable')}</span></div>
         <ul className="device-list">{nearby.map((peer) => <li key={peer.id} className="device-row nearby"><span className="device-icon"><DeviceIcon type={peer.deviceType} platform={peer.platform} size={19} /></span><span className="device-row-text"><strong>{peer.name}</strong><small>{deviceTypeLabel(peer.deviceType, peer.platform)}</small></span><button className="button small secondary" disabled={!available} aria-label={t('nearby.addNamed', { device: peer.name, type: deviceTypeLabel(peer.deviceType, peer.platform) })} onClick={() => onAdd(peer)}>{t('action.add')}</button></li>)}</ul>

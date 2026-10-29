@@ -1,7 +1,8 @@
-import type { FileOffer, GrantRequest, InvitationMatchState, LocalBattery, LocalDevice, Message, PairingRequest, Peer, RemoteLibrary, ChannelState, DeviceAction, RemoteMedia, RemoteStatus, SharedItem, Snapshot, Transfer } from './model';
+import type { DeviceGroup, FileOffer, GrantRequest, InvitationMatchState, LocalBattery, LocalDevice, Message, PairingRequest, Peer, RemoteLibrary, ChannelState, DeviceAction, RemoteMedia, RemoteStatus, SharedItem, Snapshot, Transfer } from './model';
 
 /** Mirrors crates/core/src/events.rs. Lists are keyed upserts and removals. */
 export type EngineEvent =
+  | { type: 'groups'; groups: DeviceGroup[] }
   | { type: 'localDevice'; device: LocalDevice }
   | { type: 'localBattery'; status: LocalBattery | null }
   | { type: 'discovery'; running: boolean }
@@ -67,6 +68,7 @@ export function applyEvents(snapshot: Snapshot, events: readonly EngineEvent[]):
       case 'grantRequest': next = { ...next, grantRequests: upsert(next.grantRequests, event.request, (r) => r.id) }; break;
       case 'grantRequestRemoved': next = { ...next, grantRequests: (next.grantRequests ?? []).filter((r) => r.id !== event.id) }; break;
       case 'sharedItems': next = { ...next, sharedItems: event.items }; break;
+      case 'groups': next = { ...next, groups: event.groups }; break;
       case 'library': next = { ...next, libraries: upsert(next.libraries, event.library, (l) => l.peerId) }; break;
       case 'libraryRemoved': next = { ...next, libraries: (next.libraries ?? []).filter((l) => l.peerId !== event.peerId) }; break;
       case 'media': next = { ...next, media: upsert(next.media, event.media, (m) => m.peerId) }; break;

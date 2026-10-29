@@ -1,6 +1,6 @@
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import type { Action, BatchEnvelope, ServiceResponse, PairingCode } from './model';
+import type { Action, BatchEnvelope, GroupSend, ServiceResponse, PairingCode } from './model';
 import type { ServiceFrame } from './store';
 import { t } from './i18n';
 
@@ -42,6 +42,11 @@ export async function perform(action: Action): Promise<ServiceResponse> {
 export async function selectFiles(peerId: string): Promise<BatchEnvelope> {
   if (!nativeAvailable) throw desktopOnly();
   return invoke<BatchEnvelope>('select_files', { peerId });
+}
+/** Files for every device in a group; returns what happened per file and device. */
+export async function selectFilesForGroup(groupId: string): Promise<GroupSend[][]> {
+  if (!nativeAvailable) throw desktopOnly();
+  return invoke<GroupSend[][]>('select_files_for_group', { groupId });
 }
 /** One folder, sent whole, to a device that receives folders. */
 export async function selectFolder(peerId: string): Promise<BatchEnvelope> {

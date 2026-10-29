@@ -22,6 +22,7 @@ const data: Snapshot = {
   peers: [phone, nearby], pairingRequests: [], discoveryRunning: true, receiveDirectory: '/Downloads/OneConnect',
   messages: [{ id: 'm1', peerId: 'phone', text: 'https://example.com/recipe', kind: 'link', receivedAt: now, direction: 'receive' }],
   transfers: [{ id: 'delivered', peerId: 'phone', fileName: 'holiday.jpg', totalBytes: 2048, transferredBytes: 2048, direction: 'send', status: 'complete' }],
+  groups: [{ id: 'g1', name: 'My devices', members: ['phone'] }],
 };
 beforeEach(() => {
   vi.mocked(service.snapshot).mockResolvedValue({ ok: true, snapshot: data });
@@ -61,6 +62,13 @@ describe('WCAG 2.2 AA automated checks', () => {
     render(<App />);
     await user.click((await screen.findAllByRole('button', { name: /Pixel 9/ }))[0]);
     await screen.findByText('holiday.jpg');
+    expect(await violations()).toEqual([]);
+  });
+  it('a group with its devices and composer', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: /^My devices/ }));
+    await screen.findByRole('checkbox', { name: 'Pixel 9' });
     expect(await violations()).toEqual([]);
   });
   it('Activity', async () => {

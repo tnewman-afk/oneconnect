@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, BellRing, Check, ClipboardPaste, Coffee, FileUp, FolderUp, HelpCircle, History, Keyboard, LoaderCircle, Monitor, Moon, Plus, Radio, Settings2, ShieldCheck, Sun, Upload, X } from 'lucide-react';
 import { DeviceIcon, EmptyState, Modal } from './components';
+import GroupPage from './GroupPage';
 import Sidebar from './Sidebar';
 import type { View } from './Sidebar';
 import DevicePage from './DevicePage';
@@ -67,6 +68,7 @@ export default function App() {
   // Wide windows always show a device; narrow ones start from the list.
   useEffect(() => {
     if (view.kind === 'device' && !selected && data) setView({ kind: 'home' });
+    if (view.kind === 'group' && data && !data.groups?.some((group) => group.id === view.id)) setView({ kind: 'home' });
     if (view.kind === 'home' && !narrow && peers.length) setView({ kind: 'device', id: (peers.find((peer) => peer.online) ?? peers[0]).id });
   }, [view, selected, data, narrow, peers]);
   useEffect(() => { if (!toast) return; const timer = window.setTimeout(() => setToast(''), 4500); return () => window.clearTimeout(timer); }, [toast]);
@@ -207,7 +209,7 @@ export default function App() {
   const dropTarget = drop ? peers.find((peer) => peer.id === drop.peerId) : undefined;
   return <div className={`app-shell ${narrow ? 'narrow' : ''}`}>
     <a href="#main-content" className="skip-link">{t('nav.skip')}</a>
-    {showSidebar && <Sidebar data={data} available={available} view={view} nicknames={preferences.nicknames} unread={unread} filesBusy={fileQueue.busy} renamePending={pending(RENAME)} renameError={errorFor(RENAME)} onRename={rename} onClearRenameError={() => clearError(RENAME)} onSelect={setView} onAdd={(peer) => openPairing(undefined, peer)} onHelp={() => setDialog('help')} onSendFiles={(peer) => void sendFiles(peer)} onSendClipboard={(peer) => void sendClipboard(peer)} />}
+    {showSidebar && <Sidebar data={data} available={available} view={view} nicknames={preferences.nicknames} unread={unread} filesBusy={fileQueue.busy} renamePending={pending(RENAME)} renameError={errorFor(RENAME)} onRename={rename} onClearRenameError={() => clearError(RENAME)} onSelect={setView} onAdd={(peer) => openPairing(undefined, peer)} onHelp={() => setDialog('help')} onSendFiles={(peer) => void sendFiles(peer)} onSendClipboard={(peer) => void sendClipboard(peer)} onCreateGroup={async (name) => { const response = await run({ action: 'create_group', name, members: [] }, 'group-create'); if (!response?.ok) { setToast(response?.error || t('setup.failed')); return undefined; } return response.result ?? undefined; }} />}
     {showContent && <main id="main-content" className="content" tabIndex={-1}>
       {serviceProblem && <div className={`service-banner ${connectionError ? 'has-error' : ''}`} role={connectionError ? 'alert' : 'status'}><span className="banner-icon">{loading ? <LoaderCircle size={18} className="spin" /> : <Radio size={18} />}</span><div><strong>{loading ? t('service.starting') : service.nativeAvailable ? t('service.notResponding') : t('service.preview')}</strong><span>{connectionError || (service.nativeAvailable ? t('service.checking') : t('service.previewHelp'))}</span></div>{service.nativeAvailable && <button className="text-button" onClick={() => void refresh()}>{t('action.retry')} <ArrowRight size={15} /></button>}</div>}
       {(data?.pairingRequests.length ?? 0) > 0 && dialog !== 'pairing' && <div className="request-banner" role="status"><ShieldCheck size={20} aria-hidden="true" /><div><strong>{t('pairing.wantsToConnect', { device: data!.pairingRequests[0].peerName })}</strong><span>{t('pairing.reviewHelp')}</span></div><button className="button small primary" onClick={() => openPairing(data?.pairingRequests[0]?.id)}>{t('action.review')} <ArrowRight size={15} /></button></div>}
@@ -221,6 +223,7 @@ export default function App() {
         <DevicePage key={selected.id} peer={{ ...selected, name: nameOf(selected) }} data={data} available={available} service={state} handlers={handlers} filesBusy={fileQueue.busy} onBack={back} onSettings={() => setView({ kind: 'device', id: selected.id, settings: true })} onSendFiles={() => void sendFiles(selected)} onSendFolder={() => void sendFiles(selected, true)} onSendClipboard={() => void sendClipboard(selected)} onPaste={paste} onHelp={() => setDialog('help')} clipboardPending={pending(`clipboard:${selected.id}`)} clipboardError={errorFor(`clipboard:${selected.id}`)} />
       </div>}
       {selected && data && deviceView?.settings && <DeviceSettings key={selected.id} peer={selected} data={data} localBattery={data.localBattery} available={available} service={state} nickname={preferences.nicknames[selected.id] ?? ''} onNickname={(nickname) => update((current) => { const nicknames = { ...current.nicknames }; if (nickname) nicknames[selected.id] = nickname; else delete nicknames[selected.id]; return { nicknames }; })} onBack={() => setView({ kind: 'device', id: selected.id })} onForgotten={() => { setView({ kind: 'home' }); setToast(t('toast.forgotten', { device: selected.name })); }} onCopy={(text) => void copy(text)} />}
+      {view.kind === 'group' && data && (() => { const group = data.groups?.find((item) => item.id === view.id); return group ? <GroupPage key={group.id} group={group} data={data} available={available} service={state} nicknames={preferences.nicknames} onBack={back} onDeleted={() => setView({ kind: 'home' })} onPaste={paste} onToast={setToast} /> : null; })()}
       {view.kind === 'activity' && <ActivityView data={data} handlers={handlers} batch={batch} cancelling={fileQueue.cancelling} onCancelBatch={() => void fileQueue.cancel()} onBack={back} onCopy={(text) => void copy(text)} />}
       {view.kind === 'settings' && <><Settings data={data} available={available} service={state} preferences={preferences} onPreferences={update} host={host} onHost={(change) => void changeHost(change)} hostError={hostError} onCopy={copy} onOpenReceived={() => service.openReceiveFolder().catch((failure) => setToast(friendlyError(failure)))} onOpenDevice={(peer) => setView({ kind: 'device', id: peer.id, settings: true })} onHelp={() => setDialog('help')} onShortcuts={() => setDialog('shortcuts')} onQuit={() => void service.quitApp().catch((failure) => setToast(friendlyError(failure)))} />{back && <button className="text-button back-link" onClick={back}>{t('action.backToDevices')}</button>}</>}
     </main>}
