@@ -194,6 +194,34 @@ pub fn validate_device_name(name: &str) -> Result<String> {
     Ok(name.to_owned())
 }
 /// How a session reaches its peer, for the status line.
+/// How a session's bytes travel. Only IP links teach the engine an address
+/// to dial again; every link carries the same TLS and pinned identity.
+#[derive(Debug, Clone, Copy)]
+enum Link {
+    Ip(SocketAddr),
+    /// An in-process byte stream, standing in for non-IP transports in tests.
+    #[cfg(test)]
+    Memory,
+}
+impl Link {
+    fn address(self) -> Option<SocketAddr> {
+        match self {
+            Link::Ip(address) => Some(address),
+            #[cfg(test)]
+            Link::Memory => None,
+        }
+    }
+    fn via(self) -> &'static str {
+        match self {
+            Link::Ip(address) => path_name(address.ip()),
+            #[cfg(test)]
+            Link::Memory => "memory",
+        }
+    }
+}
+/// The byte stream under a session's TLS: TCP today, any reliable stream later.
+trait SessionIo: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static {}
+impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static> SessionIo for T {}
 fn path_name(ip: std::net::IpAddr) -> &'static str {
     match ip {
         // Tailscale assigns addresses from the CGNAT range 100.64.0.0/10.
@@ -678,7 +706,7 @@ impl Engine {
                         tokio::time::timeout(Duration::from_secs(10), a.accept(stream)).await
                     {
                         let _ = e
-                            .run_session(TlsStream::Server(stream), address, None, None)
+                            .run_session(TlsStream::Server(stream), Link::Ip(address), None, None)
                             .await;
                     }
                 });
@@ -1053,8 +1081,13 @@ impl Engine {
         let task = self.runtime.spawn({
             let e = self.clone();
             async move {
-                e.run_session(TlsStream::Client(stream), address, Some(ready), invitation)
-                    .await
+                e.run_session(
+                    TlsStream::Client(stream),
+                    Link::Ip(address),
+                    Some(ready),
+                    invitation,
+                )
+                .await
             }
         });
         self.track_task(task.abort_handle());
@@ -1885,15 +1918,15 @@ impl Drop for Incoming {
     }
 }
 impl Engine {
-    async fn run_session(
+    async fn run_session<IO: SessionIo>(
         self: Arc<Self>,
-        stream: TlsStream<TcpStream>,
-        address: SocketAddr,
+        stream: TlsStream<IO>,
+        link: Link,
         mut readiness: Option<oneshot::Sender<Result<ConnectReceipt>>>,
         invitation: Option<invitation::InvitationClaim>,
     ) -> Result<()> {
         let result = self
-            .run_session_inner(stream, address, &mut readiness, invitation)
+            .run_session_inner(stream, link, &mut readiness, invitation)
             .await;
         if let Some(ready) = readiness {
             let error = result
@@ -1905,10 +1938,10 @@ impl Engine {
         }
         result
     }
-    async fn run_session_inner(
+    async fn run_session_inner<IO: SessionIo>(
         self: Arc<Self>,
-        mut stream: TlsStream<TcpStream>,
-        address: SocketAddr,
+        mut stream: TlsStream<IO>,
+        link: Link,
         readiness: &mut Option<oneshot::Sender<Result<ConnectReceipt>>>,
         invitation: Option<invitation::InvitationClaim>,
     ) -> Result<()> {
@@ -2078,20 +2111,20 @@ impl Engine {
                 if !(trusted && paired) {
                     permissions.reset_consent();
                 }
-                let endpoint = SocketAddr::new(address.ip(), port).to_string();
-                let mut peer = Peer::unpaired(&peer_id, &name, &platform, &device_type, &endpoint);
-                peer.addresses = state
-                    .trusted
-                    .get(&peer_id)
-                    .map(|p| p.addresses.clone())
-                    .unwrap_or_default();
-                peer.remember_address(&endpoint);
+                let saved = state.trusted.get(&peer_id);
+                let known = saved.map(|p| p.address.clone()).unwrap_or_default();
+                let mut peer = Peer::unpaired(&peer_id, &name, &platform, &device_type, &known);
+                peer.addresses = saved.map(|p| p.addresses.clone()).unwrap_or_default();
+                // The device listens on `port` at the address it connected from.
+                if let Some(address) = link.address() {
+                    peer.remember_address(&SocketAddr::new(address.ip(), port).to_string());
+                }
                 peer.paired = trusted && paired;
                 peer.online = true;
                 peer.presence = Presence::Connected;
                 peer.last_seen = now();
                 peer.permissions = permissions;
-                peer.via = Some(path_name(address.ip()).into());
+                peer.via = Some(link.via().into());
                 // The identity exchange is authenticated by the pinned certificate.
                 // Keep the saved record current so a restart shows the new name
                 // and dials the address the device is listening on now.

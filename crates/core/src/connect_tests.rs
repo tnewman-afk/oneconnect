@@ -254,7 +254,12 @@ fn abandoned_receipt_and_aborted_session_do_not_leave_pairing_state() {
                     .await
                     .unwrap();
                 local
-                    .run_session(TlsStream::Client(stream), address, Some(ready), None)
+                    .run_session(
+                        TlsStream::Client(stream),
+                        Link::Ip(address),
+                        Some(ready),
+                        None,
+                    )
                     .await
             }
         });
@@ -691,4 +696,66 @@ fn stopping_before_hello_readiness_returns_an_error_and_leaves_no_session() {
         server.abort();
         let _ = server.await;
     });
+}
+
+#[test]
+fn a_session_over_a_non_ip_stream_pairs_and_talks_without_learning_an_address() {
+    let root = tempfile::tempdir().unwrap();
+    let a = engine(root.path(), "A");
+    let b = engine(root.path(), "B");
+    let bid = b.snapshot().local_device.id;
+    let (a_end, b_end) = tokio::io::duplex(64 * 1024);
+    b.runtime.spawn({
+        let b = b.clone();
+        async move {
+            let stream = TlsAcceptor::from(b.identity.server().unwrap())
+                .accept(b_end)
+                .await
+                .unwrap();
+            b.run_session(TlsStream::Server(stream), Link::Memory, None, None)
+                .await
+        }
+    });
+    let (ready, receipt) = oneshot::channel();
+    a.runtime.spawn({
+        let a = a.clone();
+        async move {
+            let stream = TlsConnector::from(a.identity.client().unwrap())
+                .connect("oneconnect.local".try_into().unwrap(), a_end)
+                .await
+                .unwrap();
+            a.run_session(TlsStream::Client(stream), Link::Memory, Some(ready), None)
+                .await
+        }
+    });
+    let receipt = a.runtime.block_on(receipt).unwrap().unwrap();
+    assert_eq!(receipt.peer_id, bid);
+    until(|| a.snapshot().pairing_requests.len() == 1 && b.snapshot().pairing_requests.len() == 1);
+    for e in [&a, &b] {
+        let request = e.snapshot().pairing_requests[0].id.clone();
+        e.approve_pairing(&request).unwrap();
+    }
+    until(|| {
+        [&a, &b]
+            .iter()
+            .all(|e| e.snapshot().peers.iter().any(|p| p.paired && p.online))
+    });
+    let seen = a
+        .snapshot()
+        .peers
+        .into_iter()
+        .find(|p| p.id == bid)
+        .unwrap();
+    assert_eq!(seen.via.as_deref(), Some("memory"));
+    // Nothing to dial again: only IP links teach an address.
+    assert!(seen.address.is_empty() && seen.addresses.is_empty());
+    a.send_text(&bid, "over any stream", "text").unwrap();
+    until(|| {
+        b.snapshot()
+            .received_messages()
+            .iter()
+            .any(|m| m.text == "over any stream")
+    });
+    a.stop();
+    b.stop();
 }
