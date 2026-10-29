@@ -3,6 +3,7 @@ import { Check, ChevronRight, FolderOpen, LoaderCircle } from 'lucide-react';
 import ConnectionAddresses from './ConnectionAddresses';
 import Library from './Library';
 import PcActions from './PcActions';
+import BluetoothSetting from './BluetoothSetting';
 import { DeviceIcon } from './components';
 import { FEATURES, PERMISSION_FIELD, nameProblem } from './model';
 import type { Feature, Peer, Snapshot } from './model';
@@ -73,6 +74,8 @@ export default function Settings({ data, available, service, preferences, onPref
     <section className="settings-section" aria-labelledby="settings-received"><h2 id="settings-received">{t('settings.receivedFiles')}</h2>
       <div className="setting-row"><div><strong>{t('settings.saveTo')}</strong><p><code>{data?.receiveDirectory ?? t('settings.desktopOnly')}</code></p></div><button className="button small secondary" disabled={!available || !data?.receiveDirectory} onClick={onOpenReceived}><FolderOpen size={15} />{t('action.openFolder')}</button></div>
     </section>
+
+    {available && <section className="settings-section" aria-labelledby="settings-bluetooth"><h2 id="settings-bluetooth">{t('bluetooth.section')}</h2><BluetoothSetting /></section>}
 
     <section className="settings-section" aria-labelledby="settings-guests"><h2 id="settings-guests">{t('guest.title')}</h2>
       <div className="setting-row"><div><p>{t('guest.help')}</p></div>

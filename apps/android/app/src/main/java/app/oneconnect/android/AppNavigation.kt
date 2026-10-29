@@ -229,7 +229,7 @@ class NavigationCallbacks(
 }
 
 /** One sheet for every way to add a device; Scan code comes first. */
-@Composable internal fun AddDeviceSheet(state: AppState, onDismiss: () -> Unit, onScan: () -> Unit, onShowCode: () -> Unit, onConnect: (String) -> Unit) {
+@Composable internal fun AddDeviceSheet(state: AppState, onDismiss: () -> Unit, onScan: () -> Unit, onShowCode: () -> Unit, onBluetoothConnected: () -> Unit = {}, onConnect: (String) -> Unit) {
     var otherWays by rememberSaveable { mutableStateOf(false) }
     var address by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<UiText?>(null) }
@@ -259,6 +259,7 @@ class NavigationCallbacks(
                     FilledTonalButton(onClick = { onConnect(peer.address) }, enabled = state.running && peer.address.isNotBlank()) { Text(stringResource(R.string.action_add)) }
                 }
             }
+            BluetoothSection(state, onBluetoothConnected)
             TextButton(onClick = { otherWays = !otherWays }) {
                 Text(stringResource(R.string.pairing_other_ways)); Icon(if (otherWays) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null)
             }
@@ -271,6 +272,55 @@ class NavigationCallbacks(
             }
         }
     }
+}
+
+/**
+ * Add device › Over Bluetooth: PCs paired in Android's Bluetooth settings.
+ * Connecting starts the usual pairing (compare codes) with no network at all.
+ */
+@Composable private fun BluetoothSection(state: AppState, onConnected: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var allowed by remember { mutableStateOf(BluetoothLink.allowed(context)) }
+    var paired by remember { mutableStateOf(BluetoothLink.paired(context)) }
+    var connecting by remember { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf<String?>(null) }
+    val ask = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
+        allowed = granted
+        if (granted) { BluetoothLink.permissionGranted(); paired = BluetoothLink.paired(context) }
+    }
+    // Pairing a device in Android's settings and coming back shows it here.
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { allowed = BluetoothLink.allowed(context); paired = BluetoothLink.paired(context); onPauseOrDispose {} }
+    Text(stringResource(R.string.bluetooth_over), style = MaterialTheme.typography.titleMedium)
+    if (!allowed) {
+        Text(stringResource(R.string.bluetooth_need_permission), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedButton(onClick = { ask.launch(BluetoothLink.permission) }) { Text(stringResource(R.string.bluetooth_allow)) }
+        return
+    }
+    if (paired.isEmpty()) Text(stringResource(R.string.bluetooth_none), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    paired.forEach { device ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Bluetooth, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.padding(horizontal = 12.dp).weight(1f)) {
+                Text(device.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (failed == device.address) Text(stringResource(R.string.bluetooth_failed, device.name), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+            val label = stringResource(R.string.bluetooth_connect_named, device.name)
+            FilledTonalButton(onClick = {
+                connecting = device.address; failed = null
+                ConnectionRepository.launch {
+                    val ok = BluetoothLink.dial(context, device.address)
+                    connecting = null
+                    if (!ok) { failed = device.address; Haptics.play(Haptics.Kind.REJECT) } else { Haptics.play(Haptics.Kind.CONFIRM); onConnected() }
+                }
+            }, enabled = state.running && connecting == null, modifier = Modifier.semantics { contentDescription = label }) {
+                if (connecting == device.address) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Text(stringResource(R.string.bluetooth_connect))
+            }
+        }
+    }
+    TextButton(onClick = { runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) } }) {
+        Text(stringResource(R.string.bluetooth_pair_new))
+    }
+    Text(stringResource(R.string.bluetooth_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** "Choose what to share with Pixel 9": one step after adding a device. */
@@ -290,7 +340,8 @@ class NavigationCallbacks(
                     }
                 }
                 item { Text(stringResource(R.string.device_settings_device_can, peer.name), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
-                items(PHONE_GRANTS, key = { it }) { feature ->
+                // Only the everyday grants here; sensitive ones are chosen later in device settings.
+                items(PHONE_GRANTS.filter { it in labels }, key = { it }) { feature ->
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(choices[feature] == true, role = Role.Checkbox) { choices = choices + (feature to it) }, verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = choices[feature] == true, onCheckedChange = null)
                         Text(stringResource(labels.getValue(feature)), modifier = Modifier.padding(start = 12.dp))

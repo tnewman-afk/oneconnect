@@ -411,7 +411,21 @@
     <string name="share_input_top" formatted="false">Above</string>
     <string name="share_input_bottom" formatted="false">Below</string>
     <string name="bluetooth_title" formatted="false">Bluetooth when there’s no Wi‑Fi</string>
+    <string name="bluetooth_section" formatted="false">Bluetooth</string>
+    <string name="bluetooth_pc_help" formatted="false">Devices paired with this PC in Windows or Linux Bluetooth settings can connect, and be added, without a network. Large files wait for Wi‑Fi.</string>
+    <string name="bluetooth_over" formatted="false">Over Bluetooth</string>
+    <string name="bluetooth_off_here" formatted="false">Bluetooth is off in Settings on this PC.</string>
+    <string name="bluetooth_none" formatted="false">No paired Bluetooth devices yet. Pair the other device in this device’s Bluetooth settings first, then it shows here.</string>
     <string name="bluetooth_help" formatted="false">PCs paired with this phone in Bluetooth settings can reach it without a network. Large files wait for Wi‑Fi. Starts with the next connection.</string>
+    <string name="bluetooth_paired" formatted="false">Paired in Bluetooth settings</string>
+    <string name="bluetooth_connecting" formatted="false">Connecting…</string>
+    <string name="bluetooth_connected" formatted="false">Connected</string>
+    <string name="bluetooth_connect" formatted="false">Connect</string>
+    <string name="bluetooth_connect_named">Connect to %1$s over Bluetooth</string>
+    <string name="bluetooth_failed">Couldn’t reach %1$s over Bluetooth.</string>
+    <string name="bluetooth_pair_new" formatted="false">Pair a new Bluetooth device</string>
+    <string name="bluetooth_need_permission" formatted="false">Allow Nearby devices to see paired Bluetooth devices.</string>
+    <string name="bluetooth_allow" formatted="false">Allow</string>
     <string name="pen_title" formatted="false">Drawing tablet</string>
     <string name="pen_help">Draw here with a stylus to draw on %1$s, with pressure and tilt. The area matches its screen.</string>
     <string name="pen_area">Drawing area for %1$s</string>

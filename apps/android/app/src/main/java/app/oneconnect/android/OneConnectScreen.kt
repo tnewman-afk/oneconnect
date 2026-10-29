@@ -162,7 +162,14 @@ import kotlinx.coroutines.withContext
     }
 
     if (showCode && state.running) ShowCodeDialog(state, onDismiss = { showCode = false }) { request -> showCode = false; onSelectPairingRequest(request) }
-    if (addDevice) AddDeviceSheet(state, onDismiss = { addDevice = false }, onScan = { addDevice = false; scanCode = true }, onShowCode = { addDevice = false; showCode = true }) { address ->
+    // A Bluetooth connection from Add device: its new pairing request opens the code check by itself.
+    var bluetoothFrom by remember { mutableStateOf<Set<String>?>(null) }
+    LaunchedEffect(state.snapshot.pairingRequests, bluetoothFrom) {
+        val from = bluetoothFrom ?: return@LaunchedEffect
+        state.snapshot.pairingRequests.firstOrNull { it.id !in from }?.let { bluetoothFrom = null; onSelectPairingRequest(it.id) }
+    }
+    if (addDevice) AddDeviceSheet(state, onDismiss = { addDevice = false }, onScan = { addDevice = false; scanCode = true }, onShowCode = { addDevice = false; showCode = true },
+        onBluetoothConnected = { bluetoothFrom = state.snapshot.pairingRequests.map { it.id }.toSet(); addDevice = false }) { address ->
         addDevice = false
         onCommand("connect", listOf("address" to address))
     }
@@ -362,7 +369,7 @@ private fun android.content.Context.toast(text: String) = android.widget.Toast.m
     var sharedFolders by remember { mutableStateOf(PhoneFolders.folders(context)) }
     var bluetooth by remember { mutableStateOf(BluetoothLink.enabled(context)) }
     val askBluetooth = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
-        if (!granted) { BluetoothLink.setEnabled(context, false); bluetooth = false }
+        if (granted) BluetoothLink.permissionGranted() else { BluetoothLink.setEnabled(context, false); bluetooth = false }
     }
     val pickFolder = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { tree ->
         if (tree != null) { PhoneFolders.add(context, tree); sharedFolders = PhoneFolders.folders(context) }

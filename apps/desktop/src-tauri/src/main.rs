@@ -189,6 +189,11 @@ enum ServiceAction {
         members: Vec<String>,
     },
     OpenGuestWindow,
+    /// Add device › Over Bluetooth: system-paired devices, and connecting to one.
+    BluetoothDevices,
+    BluetoothConnect {
+        address: String,
+    },
     CloseGuestWindow,
     RenameGroup {
         #[serde(rename = "groupId")]
@@ -955,6 +960,9 @@ struct PcSettings {
     /// The device beside this PC for shared mouse and keyboard; checked by the daemon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     share: Option<Value>,
+    /// Settings › Bluetooth; unset means on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bluetooth: Option<bool>,
 }
 #[derive(Deserialize, serde::Serialize)]
 struct PcCommand {
