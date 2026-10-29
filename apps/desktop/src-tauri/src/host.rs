@@ -445,6 +445,12 @@ fn low_battery_now(before: &Snapshot, peer: &Peer) -> Option<u8> {
 /// What a batch of events means for someone away from the window.
 pub fn notifications(before: &Snapshot, list: &[EngineEvent]) -> Vec<Note> {
     let mut notes = vec![];
+    // Focus sync: a phone this PC follows is in Do Not Disturb.
+    let mut after = before.clone();
+    events::apply(&mut after, list);
+    if after.follows_focus() {
+        return notes;
+    }
     for event in list {
         match event {
             EngineEvent::Peer { peer } if low_battery_now(before, peer).is_some() => {
@@ -949,6 +955,29 @@ mod tests {
         assert!(notes(snapshot(14, false, true), snapshot(12, false, true)).is_empty());
         assert!(notes(snapshot(20, false, true), snapshot(14, true, true)).is_empty());
         assert!(notes(snapshot(20, false, false), snapshot(14, false, false)).is_empty());
+    }
+
+    #[test]
+    fn a_followed_phone_in_do_not_disturb_pauses_notifications() {
+        let before = |follow: bool, dnd: bool| -> Snapshot {
+            serde_json::from_value(json!({
+                "localDevice": {"id":"me","name":"PC","platform":"windows","deviceType":"desktop","port":45454},
+                "peers": [{"id":"p","name":"Pixel 9","platform":"android","address":"","paired":true,"online":true,"lastSeen":0,"permissions":{"followFocus":follow}}],
+                "statuses": [{"peerId":"p","status":{"dnd":dnd},"updatedAt":1}],
+                "pairingRequests": [], "transfers": [], "messages": [], "discoveryRunning": true, "receiveDirectory": ""
+            }))
+            .unwrap()
+        };
+        let text: EngineEvent = serde_json::from_value(json!({"type":"message","message":{"id":"m","peerId":"p","text":"hi","kind":"text","receivedAt":1,"direction":"receive"}})).unwrap();
+        assert!(notifications(&before(true, true), std::slice::from_ref(&text)).is_empty());
+        assert_eq!(
+            notifications(&before(false, true), std::slice::from_ref(&text)).len(),
+            1
+        );
+        assert_eq!(
+            notifications(&before(true, false), std::slice::from_ref(&text)).len(),
+            1
+        );
     }
 
     #[test]

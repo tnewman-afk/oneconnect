@@ -114,6 +114,9 @@ enum FeaturePermission {
     /// Local only: tell me when its battery is low.
     #[serde(rename = "batteryAlert")]
     BatteryAlert,
+    /// Local only: pause notifications here while it is in Do Not Disturb.
+    #[serde(rename = "followFocus")]
+    FollowFocus,
 }
 
 /// Channels the interface may send on; see crates/core/src/channel.rs.

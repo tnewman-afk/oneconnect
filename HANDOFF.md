@@ -2,6 +2,29 @@
 
 For the next agent picking up this work. Read the latest follow-up first, then `plan.md` → phase progress (§14). Earlier sections retain the history of their own verification.
 
+## 29 October, late: Phase 4 build-out (branch `phase-4b`, pushed, no PR yet)
+
+The owner asked to build all of Phase 4. Stopped here because the laptop battery was running out.
+
+- **Done on `phase-4b`** (each item has its own commit; `plan.md` → Phase 4 table has the details):
+  - durable sends;
+  - device groups: engine, desktop and Android;
+  - 4.4 PC → phone keyboard (`RemoteKeyboard.kt`, desktop `TypePad.tsx`; the window may send only text and named keys on `input`);
+  - 4.9 Automations (low-battery alert, grouped presets);
+  - 4.10 Guest sharing (`guest.rs`; **needs a security review before release**);
+  - 4.8 Focus sync, phone → PC (`status.dnd`, `followFocus`, `crates/daemon/src/focus.rs`).
+- **Last commit, focus sync:** the core tests, desktop build plus 162 tests, Android unit tests and lint, and workspace Clippy passed. The new host test `a_followed_phone_in_do_not_disturb_pauses_notifications` was still compiling and is **unconfirmed**. Run `CARGO_TARGET_DIR=target/phase2 cargo test --release -p oneconnect-desktop`.
+- **Not yet run on Linux/WSL or the emulator** since PR #4: the Android UI test `aGroupChoosesItsDevicesAndSendsToAllOfThem` is new, so raise the suite count from 25 to 26 in `scripts/test-android-ui.mjs` (its `OK (25 tests)` assert) and `docs/benchmarks/verify-android-qr-integration.mjs` (`ui.tests` 25) before the next emulator run. Rebuild native libs and APKs first (the FFI changed). Stop the dev app before peer rounds (port 45454).
+- **Remaining Phase 4:**
+  - 4.12 contacts, calls and messages (Play-safe: notification-based);
+  - 4.13 PC → phone notifications (Linux) and phone shared folders;
+  - 4.5 remote control and 4.7 tablet receiver (Android accessibility service, decision B);
+  - 4.6 drawing tablet (uinput pen);
+  - 4.7 shared mouse and keyboard;
+  - 4.11 Bluetooth (`Link` variant plus RFCOMM listeners).
+- **Gaps noted:** sending a folder or a group's files from Android; text from guests; sending as a guest from Android.
+- **Then:** open a PR from `phase-4b` and merge (GitHub Actions is still blocked by billing; run checks locally as above).
+
 ## 29 October: PR #3 merged, local CI, Phase 4 started
 
 - **PR #3 merged** into `main` (`db9187b`) with every GitHub check green. Two CI fixes went in with it: the Android report verifier now takes the test count from the report (it still expected 12 of the 25 tests), and emulator APK installs get 3 minutes (a fresh CI emulator hit the 30-second adb limit).

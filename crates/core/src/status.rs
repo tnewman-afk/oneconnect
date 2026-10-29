@@ -31,6 +31,17 @@ fn understands(peer: Option<&Peer>) -> bool {
     peer.and_then(|p| p.capabilities.as_ref())
         .is_some_and(|c| c.contains_key("status"))
 }
+/// Older devices reject fields they don't know: Do Not Disturb goes only to
+/// devices that list `status.dnd`.
+fn shown(peer: Option<&Peer>, status: Option<PhoneStatus>) -> Option<PhoneStatus> {
+    let dnd = peer
+        .and_then(|p| p.capabilities.as_ref())
+        .is_some_and(|c| c.contains_key("status.dnd"));
+    status.map(|s| PhoneStatus {
+        dnd: s.dnd.filter(|_| dnd),
+        ..s
+    })
+}
 
 impl Engine {
     /// The phone's current status, sent at once to every device allowed to see it.
@@ -51,8 +62,9 @@ impl Engine {
                     .is_some_and(|p| p.permissions.share_status)
                 && understands(state.snapshot.peers.iter().find(|p| &p.id == peer))
             {
+                let peer = state.snapshot.peers.iter().find(|p| &p.id == peer);
                 let _ = session.tx.try_send(Frame::Control(Control::PhoneStatus {
-                    status: status.clone(),
+                    status: shown(peer, status.clone()),
                 }));
             }
         }
@@ -74,6 +86,7 @@ impl Engine {
         if allowed && status.is_none() {
             return;
         }
+        let status = shown(state.snapshot.peers.iter().find(|p| p.id == peer), status);
         let _ = session
             .tx
             .try_send(Frame::Control(Control::PhoneStatus { status }));

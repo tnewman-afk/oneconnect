@@ -55,7 +55,9 @@ val Transfer.inFolder get() = folder != null && folder != id
 @Serializable data class MediaStatus(val sessionId: String, val title: String = "", val artist: String = "", val playing: Boolean = false, val positionMs: Long = 0, val durationMs: Long = 0, val actions: List<String> = emptyList())
 @Serializable data class RemoteMedia(val peerId: String, val status: MediaStatus, val updatedAt: Long, val error: String? = null)
 /** Signal (0-4), network, storage in bytes and ringer, shared with devices this phone allows. */
-@Serializable data class PhoneStatus(val signal: Int? = null, val network: String? = null, val storageFree: Long? = null, val storageTotal: Long? = null, val ringer: String? = null)
+@Serializable data class PhoneStatus(val signal: Int? = null, val network: String? = null, val storageFree: Long? = null, val storageTotal: Long? = null, val ringer: String? = null,
+    /** Do Not Disturb, for PCs that follow it (focus sync). */
+    val dnd: Boolean? = null)
 @Serializable data class RemoteStatus(val peerId: String, val status: PhoneStatus, val updatedAt: Long = 0)
 /** State another device shares over a channel (crates/core/src/channel.rs); [id] is "peer/channel/key". */
 @Serializable data class ChannelState(val id: String, val peerId: String, val channel: String, val key: String, val body: JsonElement = JsonNull, val updatedAt: Long = 0)

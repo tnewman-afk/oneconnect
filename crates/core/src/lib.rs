@@ -1312,7 +1312,14 @@ impl Engine {
     pub fn set_permission(&self, peer: &str, permission: &str, value: &str) -> Result<()> {
         ensure!(
             GRANT_FEATURES.contains(&permission)
-                || ["proximity", "calls", "screenshots", "batteryAlert"].contains(&permission),
+                || [
+                    "proximity",
+                    "calls",
+                    "screenshots",
+                    "batteryAlert",
+                    "followFocus"
+                ]
+                .contains(&permission),
             "Unknown sharing permission"
         );
         let allowed = match value {
@@ -1348,6 +1355,7 @@ impl Engine {
                 "calls" => paired.permissions.pause_for_calls = allowed,
                 "screenshots" => paired.permissions.send_screenshots = allowed,
                 "batteryAlert" => paired.permissions.alert_low_battery = allowed,
+                "followFocus" => paired.permissions.follow_focus = allowed,
                 "notifications" => paired.permissions.share_notifications = allowed,
                 "input" => paired.permissions.remote_input = allowed,
                 "commands" => paired.permissions.run_commands = allowed,

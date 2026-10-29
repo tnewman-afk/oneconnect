@@ -369,6 +369,8 @@
     <string name="keyboard_setup" formatted="false">OneConnect keyboard</string>
     <string name="keyboard_setup_help" formatted="false">To type here from your PC, turn on the OneConnect keyboard, then choose it in a text field.</string>
     <string name="device_settings_automations" formatted="false">Automations</string>
+    <string name="device_settings_follow_focus" formatted="false">Follow its Do Not Disturb</string>
+    <string name="device_settings_follow_focus_help">While %1$s is in Do Not Disturb, OneConnect’s notifications pause here, and on GNOME system banners turn off too.</string>
     <string name="device_settings_battery_alert" formatted="false">Tell me when its battery is low</string>
     <string name="device_settings_battery_alert_help">A notification when %1$s drops below 15%% and isn’t charging.</string>
     <string name="notify_low_battery">%1$s battery is low: %2$s%%</string>

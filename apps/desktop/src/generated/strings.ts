@@ -349,6 +349,8 @@ export interface StringParams {
   "keyboard.setup": undefined;
   "keyboard.setupHelp": undefined;
   "deviceSettings.automations": undefined;
+  "deviceSettings.followFocus": undefined;
+  "deviceSettings.followFocusHelp": { "device": string | number };
   "deviceSettings.batteryAlert": undefined;
   "deviceSettings.batteryAlertHelp": { "device": string | number };
   "notify.lowBattery": { "device": string | number; "level": string | number };
@@ -2471,6 +2473,17 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "deviceSettings.automations": [
     "Automations"
+  ],
+  "deviceSettings.followFocus": [
+    "Follow its Do Not Disturb"
+  ],
+  "deviceSettings.followFocusHelp": [
+    "While ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " is in Do Not Disturb, OneConnect’s notifications pause here, and on GNOME system banners turn off too."
   ],
   "deviceSettings.batteryAlert": [
     "Tell me when its battery is low"

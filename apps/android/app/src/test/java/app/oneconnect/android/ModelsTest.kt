@@ -49,6 +49,12 @@ class ModelsTest {
         assertNull(lowBatteryNow(laptop(20), laptop(14, permissions = PeerPermissions())))
         assertEquals(10, lowBatteryNow(null, laptop(10)))
     }
+    @Test fun doNotDisturbIsAnyFilterButAll() {
+        assertEquals(false, StatusObserver.isQuiet(android.app.NotificationManager.INTERRUPTION_FILTER_ALL))
+        assertEquals(true, StatusObserver.isQuiet(android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY))
+        assertEquals(true, StatusObserver.isQuiet(android.app.NotificationManager.INTERRUPTION_FILTER_NONE))
+        assertNull(StatusObserver.isQuiet(android.app.NotificationManager.INTERRUPTION_FILTER_UNKNOWN))
+    }
     @Test fun grantsAndTrustDefaultsFollowThePlan() {
         val peer = Peer("pc", "PC", grantsFromPeer = listOf("files", "media"))
         assertEquals(true, peer.allows("media"))

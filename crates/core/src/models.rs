@@ -180,6 +180,8 @@ pub struct PeerPermissions {
     pub send_screenshots: bool,
     /// Local only: say when its battery runs low (an automation).
     pub alert_low_battery: bool,
+    /// Local only: pause notifications here while it is in Do Not Disturb.
+    pub follow_focus: bool,
 }
 impl PeerPermissions {
     /// A new pairing, or forgetting a device, needs fresh consent for
@@ -213,6 +215,7 @@ impl Default for PeerPermissions {
             pause_for_calls: false,
             send_screenshots: false,
             alert_low_battery: false,
+            follow_focus: false,
         }
     }
 }
@@ -380,6 +383,16 @@ fn default_retention() -> u32 {
     crate::history::DEFAULT_RETENTION_DAYS
 }
 impl Snapshot {
+    /// Focus sync: a device this one follows is in Do Not Disturb.
+    pub fn follows_focus(&self) -> bool {
+        self.peers.iter().any(|p| {
+            p.permissions.follow_focus
+                && self
+                    .statuses
+                    .iter()
+                    .any(|s| s.peer_id == p.id && s.status.dnd == Some(true))
+        })
+    }
     /// Text, links and clipboard items that arrived from other devices.
     pub fn received_messages(&self) -> Vec<Message> {
         self.messages
@@ -417,6 +430,9 @@ pub struct PhoneStatus {
     pub storage_total: Option<u64>,
     #[serde(default)]
     pub ringer: Option<String>,
+    /// Do Not Disturb; only sent to devices that list `status.dnd`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dnd: Option<bool>,
 }
 /// One piece of state another device shares, such as its volume or one
 /// notification. `id` is "peer/channel/key".

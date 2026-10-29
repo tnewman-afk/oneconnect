@@ -5,6 +5,7 @@ pub mod battery;
 pub mod channels;
 pub mod clipboard;
 pub mod device;
+pub mod focus;
 pub mod media;
 pub mod system;
 use anyhow::{ensure, Context, Result};

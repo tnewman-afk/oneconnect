@@ -347,6 +347,8 @@
   "keyboard.setup": "OneConnect keyboard",
   "keyboard.setupHelp": "To type here from your PC, turn on the OneConnect keyboard, then choose it in a text field.",
   "deviceSettings.automations": "Automations",
+  "deviceSettings.followFocus": "Follow its Do Not Disturb",
+  "deviceSettings.followFocusHelp": "While {device} is in Do Not Disturb, OneConnect’s notifications pause here, and on GNOME system banners turn off too.",
   "deviceSettings.batteryAlert": "Tell me when its battery is low",
   "deviceSettings.batteryAlertHelp": "A notification when {device} drops below 15% and isn’t charging.",
   "notify.lowBattery": "{device} battery is low: {level}%",

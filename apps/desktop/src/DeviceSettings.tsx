@@ -126,6 +126,12 @@ export default function DeviceSettings({ peer, data, localBattery, available, se
         const action: Action = { action: 'set_permission', peerId: peer.id, permission: 'calls', value: on ? 'block' : 'allow' };
         return <PermissionSwitch label={t('deviceSettings.pauseForCalls')} description={t('deviceSettings.pauseForCallsHelp')} allowed={on} disabled={!editable || peer.permissions?.shareMedia !== true} pending={service.pending(actionKey(action))} error={service.errorFor(actionKey(action))} onChange={() => void service.run(action)} />;
       })() : null}
+      {peerSupports(peer, 'status') && peerAllows(peer, 'status') === true && (() => {
+        // Its Do Not Disturb arrives with its phone status.
+        const on = peer.permissions?.followFocus === true;
+        const action: Action = { action: 'set_permission', peerId: peer.id, permission: 'followFocus', value: on ? 'block' : 'allow' };
+        return <PermissionSwitch label={t('deviceSettings.followFocus')} description={t('deviceSettings.followFocusHelp', { device: peer.name })} allowed={on} disabled={!editable} pending={service.pending(actionKey(action))} error={service.errorFor(actionKey(action))} onChange={() => void service.run(action)} />;
+      })()}
       {peerAllows(peer, 'battery') === true && (() => {
         // Needs its battery, which it shares with this PC.
         const on = peer.permissions?.alertLowBattery === true;
