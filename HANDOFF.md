@@ -14,9 +14,12 @@ For the next agent picking up this work. Read the latest follow-up first, then `
 - **Phase 4** is on branch `phase-4` (pushed, no PR yet). `plan.md` → "Phase 4 plan" has the ordered list 4.0–4.13 and three decisions taken while the owner was away (Play-safe telephony first; opt-in Android accessibility service; portals/libei on Linux with uinput only for the pen). The owner dropped the KDE adapter.
   - 4.0 ledger re-audit: done.
   - 4.1 transport-neutral sessions: done (`Link`, generic `run_session`, in-memory session test).
-  - 4.2 resumable transfers, part 1: done (`resume.rs`, `FileResume`, `files.resume` capability, `resume_tests.rs`). Remaining: folders and sender-restart-proof queues.
-  - Checks on `phase-4`: Windows fmt, Clippy, all workspace tests (98 core), desktop host type-check. The resume tests were run five times without a failure.
-- **Next:** finish 4.2 (folders, then durable send queues), then 4.3 device groups and 4.4 the PC → phone keyboard. Open a PR from `phase-4` when a coherent slice is ready; GitHub CI will not run until billing is fixed.
+  - 4.2 resumable transfers, part 1: done (`resume.rs`, `FileResume`, `files.resume` capability, `resume_tests.rs`).
+  - 4.2 part 2, folders: engine (`folders.rs`, `FolderOffer`/`FolderFile`, `folders_tests.rs`), desktop (send by Send folder, palette or drop; receive; Activity/notifications once per folder) and Android receiving (`Download/OneConnect/<folder>/…`). Both apps list `files.folders`. Not built: sending a folder from Android. **Not yet exercised on an emulator or real devices.**
+  - Checks on `phase-4` (`b40651b`): Windows fmt, strict Clippy, workspace tests (102 core), desktop native (30, release), desktop build and 157 tests, shared strings, Android unit tests, androidTest compile and lint; Linux fmt, Clippy, workspace and desktop native tests on the folder commits.
+  - Remaining in 4.2: send queues that survive a sender restart, and folders from Android.
+- **Owner's dev environment:** my first local `npm ci` (blocked by the running dev app's `esbuild.exe`) had deleted most of `apps/desktop/node_modules`. It was restored by copying the missing entries from a clean install of the same lockfile without overwriting anything; the top-level listing now matches and the build and tests run in the main checkout. If the dev server misbehaves, stop it and run `npm ci --prefix apps/desktop`.
+- **Next:** an emulator pass of folders and resume (dev app stopped), then the rest of 4.2, 4.3 device groups and 4.4 the PC → phone keyboard. Open a PR from `phase-4` when ready; GitHub CI will not run until billing is fixed.
 
 ## 28 October decision: Phase 2 manual checks waived
 
