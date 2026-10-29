@@ -3024,6 +3024,7 @@ dependencies = [
  "tokio",
  "windows",
  "windows-sys 0.61.2",
+ "zbus",
 ]
 
 [[package]]
@@ -3055,6 +3056,7 @@ dependencies = [
  "uuid",
  "webview2-com",
  "windows-core",
+ "windows-sys 0.61.2",
  "zbus",
 ]
 

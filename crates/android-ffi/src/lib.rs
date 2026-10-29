@@ -40,6 +40,15 @@ fn body(request: &Value) -> Result<Value> {
     }
 }
 
+fn group_members(request: &Value) -> Result<Vec<String>> {
+    request["members"]
+        .as_array()
+        .context("Missing members")?
+        .iter()
+        .map(|m| m.as_str().map(str::to_owned).context("Invalid member"))
+        .collect()
+}
+
 fn dispatch(
     engine: &mut Option<Arc<Engine>>,
     request: &Value,
@@ -82,9 +91,17 @@ fn dispatch(
                 "folders",
                 "photos",
                 "clipboard",
+                // This phone or tablet can be a PC's drawing tablet.
+                "pen",
                 "notifications.share",
                 "photos.share",
                 "calls.share",
+                // Shared notifications describe calls and conversations, and a ringing call can be silenced.
+                "notifications.calls",
+                // PCs this phone allows may type here through the OneConnect keyboard.
+                "input.share",
+                // ...and, with remote control turned on, navigate, use media keys and a pointer.
+                "input.remote",
             ]
             .map(String::from)
             .to_vec(),
@@ -181,6 +198,38 @@ fn dispatch(
             engine.rename_local(string(request, "name")?)?;
             Ok(Value::Null)
         }
+        "openGuestWindow" => {
+            engine.open_guest_window()?;
+            Ok(Value::Null)
+        }
+        "closeGuestWindow" => {
+            engine.close_guest_window();
+            Ok(Value::Null)
+        }
+        "createGroup" => Ok(json!(
+            engine.create_group(string(request, "name")?, &group_members(request)?)?
+        )),
+        "renameGroup" => {
+            engine.rename_group(string(request, "groupId")?, string(request, "name")?)?;
+            Ok(Value::Null)
+        }
+        "setGroupMembers" => {
+            engine.set_group_members(string(request, "groupId")?, &group_members(request)?)?;
+            Ok(Value::Null)
+        }
+        "deleteGroup" => {
+            engine.delete_group(string(request, "groupId")?)?;
+            Ok(Value::Null)
+        }
+        "addToMyDevices" => {
+            engine.add_to_my_devices(string(request, "peerId")?)?;
+            Ok(Value::Null)
+        }
+        "sendTextToGroup" => Ok(serde_json::to_value(engine.send_text_to_group(
+            string(request, "groupId")?,
+            string(request, "text")?,
+            request["kind"].as_str().unwrap_or("text"),
+        )?)?),
         "sendText" => Ok(json!(engine.send_text(
             string(request, "peerId")?,
             string(request, "text")?,
@@ -234,6 +283,14 @@ fn dispatch(
         }
         "sendFile" => Ok(json!(engine.send_file(
             string(request, "peerId")?,
+            &PathBuf::from(string(request, "path")?)
+        )?)),
+        "sendFolder" => Ok(json!(engine.send_folder(
+            string(request, "peerId")?,
+            &PathBuf::from(string(request, "path")?)
+        )?)),
+        "sendAsGuest" => Ok(json!(engine.send_as_guest(
+            string(request, "address")?,
             &PathBuf::from(string(request, "path")?)
         )?)),
         "cancelTransfer" => {
@@ -290,6 +347,12 @@ fn dispatch(
         "networkChanged" => {
             engine.network_changed();
             Ok(Value::Null)
+        }
+        // A Bluetooth connection the app accepted: a one-time loopback port and token to hand it over.
+        "bluetoothBridge" => {
+            let (port, token) =
+                engine.bluetooth_bridge(request["dialed"].as_bool().unwrap_or(false))?;
+            Ok(json!({ "port": port, "token": token }))
         }
         _ => bail!("Unknown action"),
     }

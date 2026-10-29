@@ -6,6 +6,21 @@ export interface StringParams {
   "app.wordmark": undefined;
   "nav.sidebar": undefined;
   "nav.devices": undefined;
+  "nav.groups": undefined;
+  "group.new": undefined;
+  "group.nameField": undefined;
+  "group.create": undefined;
+  "group.members": { "group": string | number };
+  "group.memberCount": { "count": number };
+  "group.noMembers": undefined;
+  "group.rename": { "group": string | number };
+  "group.delete": undefined;
+  "group.deleteConfirm": { "group": string | number };
+  "group.sendFiles": { "group": string | number };
+  "group.sent": { "count": number };
+  "group.someFailed": { "count": number; "error": string | number };
+  "group.offlineLater": undefined;
+  "group.offlineLaterPhone": undefined;
   "nav.app": undefined;
   "nav.activity": undefined;
   "nav.settings": undefined;
@@ -151,6 +166,17 @@ export interface StringParams {
   "notifications.mute": { "app": string | number };
   "notifications.unmute": { "app": string | number };
   "notifications.muted": undefined;
+  "contacts.access": undefined;
+  "contacts.accessHelp": undefined;
+  "messages.none": { "device": string | number };
+  "messages.you": undefined;
+  "messages.image": undefined;
+  "messages.conversation": { "name": string | number };
+  "calls.incoming": { "caller": string | number };
+  "calls.ongoing": { "caller": string | number };
+  "calls.missed": { "caller": string | number };
+  "calls.silence": undefined;
+  "calls.unknown": undefined;
   "photos.recent": undefined;
   "photos.copy": { "name": string | number };
   "photos.access": undefined;
@@ -178,6 +204,7 @@ export interface StringParams {
   "status.connected": undefined;
   "status.connectedWifi": { "ms": string | number };
   "status.connectedTailscale": { "ms": string | number };
+  "status.connectedBluetooth": { "ms": string | number };
   "status.connecting": undefined;
   "status.pausedOn": { "device": string | number };
   "status.asleep": undefined;
@@ -203,6 +230,7 @@ export interface StringParams {
   "tab.photos": undefined;
   "tab.media": undefined;
   "tab.notifications": undefined;
+  "tab.messages": undefined;
   "tab.touchpad": undefined;
   "tab.presenter": undefined;
   "time.today": undefined;
@@ -323,9 +351,84 @@ export interface StringParams {
   "grant.statusDescription": undefined;
   "grant.notifications": undefined;
   "grant.notificationsDescription": undefined;
+  "grant.pcNotificationsDescription": { "device": string | number };
+  "remote.serviceLabel": undefined;
+  "remote.serviceDescription": undefined;
+  "remote.setup": undefined;
+  "remote.setupHelp": { "device": string | number };
+  "remote.disclosureTitle": undefined;
+  "remote.disclosureBody": undefined;
+  "remote.disclosureAgree": undefined;
+  "remote.title": undefined;
+  "remote.notReady": { "device": string | number };
+  "remote.surface": { "device": string | number };
+  "remote.up": undefined;
+  "remote.down": undefined;
+  "remote.left": undefined;
+  "remote.right": undefined;
+  "remote.ok": undefined;
+  "remote.back": undefined;
+  "remote.home": undefined;
+  "remote.recents": undefined;
+  "remote.notifications": undefined;
+  "remote.previous": undefined;
+  "remote.playPause": undefined;
+  "remote.next": undefined;
+  "remote.volumeDown": undefined;
+  "remote.volumeUp": undefined;
+  "deviceSettings.notesWhenActive": undefined;
+  "deviceSettings.notesWhenActiveHelp": { "device": string | number };
+  "shareInput.title": undefined;
+  "shareInput.help": { "device": string | number };
+  "shareInput.replaces": undefined;
+  "shareInput.off": undefined;
+  "shareInput.left": undefined;
+  "shareInput.right": undefined;
+  "shareInput.top": undefined;
+  "shareInput.bottom": undefined;
+  "bluetooth.title": undefined;
+  "bluetooth.help": undefined;
+  "pen.title": undefined;
+  "pen.help": { "device": string | number };
+  "pen.area": { "device": string | number };
+  "phoneFolders.title": undefined;
+  "phoneFolders.add": undefined;
+  "phoneFolders.help": undefined;
+  "phoneFolders.remove": { "name": string | number };
+  "phoneFolders.missing": undefined;
+  "pcNotes.channel": undefined;
+  "pcNotes.mute": { "app": string | number };
+  "pcNotes.from": { "app": string | number; "device": string | number };
   "grant.photos": undefined;
   "grant.photosDescription": undefined;
   "grant.input": undefined;
+  "grant.typeHere": undefined;
+  "youCan.typeOn": undefined;
+  "keyboard.name": undefined;
+  "keyboard.ready": undefined;
+  "keyboard.switch": undefined;
+  "keyboard.setup": undefined;
+  "keyboard.setupHelp": undefined;
+  "deviceSettings.automations": undefined;
+  "deviceSettings.followFocus": undefined;
+  "deviceSettings.followFocusHelp": { "device": string | number };
+  "deviceSettings.batteryAlert": undefined;
+  "deviceSettings.batteryAlertHelp": { "device": string | number };
+  "notify.lowBattery": { "device": string | number; "level": string | number };
+  "guest.title": undefined;
+  "guest.help": undefined;
+  "guest.open": undefined;
+  "guest.banner": { "time": string | number };
+  "guest.stop": undefined;
+  "guest.send": undefined;
+  "guest.sendNamed": { "device": string | number };
+  "guest.sent": { "file": string | number };
+  "offer.guestTitle": { "device": string | number; "file": string | number };
+  "type.title": { "device": string | number };
+  "type.area": undefined;
+  "type.help": { "device": string | number };
+  "type.notReady": { "device": string | number };
+  "type.failed": { "device": string | number };
   "grant.inputDescription": undefined;
   "grant.commands": undefined;
   "grant.commandsDescription": undefined;
@@ -652,6 +755,9 @@ export interface StringParams {
   "notify.ringingBody": { "device": string | number };
   "notify.stop": undefined;
   "notify.phoneNote": { "app": string | number; "device": string | number };
+  "notify.call": { "caller": string | number };
+  "notify.callBody": { "device": string | number };
+  "notify.unknownCaller": undefined;
   "notify.backgroundBody": undefined;
   "settings.shortcuts": undefined;
   "settings.globalShortcut": undefined;
@@ -802,6 +908,132 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "nav.devices": [
     "Devices"
+  ],
+  "nav.groups": [
+    "Groups"
+  ],
+  "group.new": [
+    "New group"
+  ],
+  "group.nameField": [
+    "Group name"
+  ],
+  "group.create": [
+    "Create group"
+  ],
+  "group.members": [
+    "Devices in ",
+    {
+      "type": "arg",
+      "name": "group"
+    }
+  ],
+  "group.memberCount": [
+    {
+      "type": "plural",
+      "name": "count",
+      "branches": {
+        "one": [
+          {
+            "type": "count",
+            "name": "count"
+          },
+          " device"
+        ],
+        "other": [
+          {
+            "type": "count",
+            "name": "count"
+          },
+          " devices"
+        ]
+      }
+    }
+  ],
+  "group.noMembers": [
+    "Choose which paired devices belong to this group."
+  ],
+  "group.rename": [
+    "Rename ",
+    {
+      "type": "arg",
+      "name": "group"
+    }
+  ],
+  "group.delete": [
+    "Delete group"
+  ],
+  "group.deleteConfirm": [
+    "Delete ",
+    {
+      "type": "arg",
+      "name": "group"
+    },
+    "? Its devices stay paired."
+  ],
+  "group.sendFiles": [
+    "Send files to ",
+    {
+      "type": "arg",
+      "name": "group"
+    }
+  ],
+  "group.sent": [
+    "Sent to ",
+    {
+      "type": "plural",
+      "name": "count",
+      "branches": {
+        "one": [
+          {
+            "type": "count",
+            "name": "count"
+          },
+          " device"
+        ],
+        "other": [
+          {
+            "type": "count",
+            "name": "count"
+          },
+          " devices"
+        ]
+      }
+    },
+    "."
+  ],
+  "group.someFailed": [
+    {
+      "type": "plural",
+      "name": "count",
+      "branches": {
+        "one": [
+          {
+            "type": "count",
+            "name": "count"
+          },
+          " device couldn’t take it"
+        ],
+        "other": [
+          {
+            "type": "count",
+            "name": "count"
+          },
+          " devices couldn’t take it"
+        ]
+      }
+    },
+    ": ",
+    {
+      "type": "arg",
+      "name": "error"
+    }
+  ],
+  "group.offlineLater": [
+    "Devices that are away get text and files when they connect while this PC is on."
+  ],
+  "group.offlineLaterPhone": [
+    "Devices that are away get text and links when they connect while this phone is on. Send files from each device’s screen."
   ],
   "nav.app": [
     "OneConnect"
@@ -1449,6 +1681,60 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   "notifications.muted": [
     "Not shared"
   ],
+  "contacts.access": [
+    "Show contact names"
+  ],
+  "contacts.accessHelp": [
+    "Calls and texts from saved numbers show the contact’s name on the devices you allow. Your contacts stay on this phone."
+  ],
+  "messages.none": [
+    "No conversations from ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " right now. New texts and chats show up here."
+  ],
+  "messages.you": [
+    "You"
+  ],
+  "messages.image": [
+    "Sent a picture"
+  ],
+  "messages.conversation": [
+    "Conversation with ",
+    {
+      "type": "arg",
+      "name": "name"
+    }
+  ],
+  "calls.incoming": [
+    {
+      "type": "arg",
+      "name": "caller"
+    },
+    " is calling"
+  ],
+  "calls.ongoing": [
+    "On a call with ",
+    {
+      "type": "arg",
+      "name": "caller"
+    }
+  ],
+  "calls.missed": [
+    "Missed call from ",
+    {
+      "type": "arg",
+      "name": "caller"
+    }
+  ],
+  "calls.silence": [
+    "Silence"
+  ],
+  "calls.unknown": [
+    "Unknown caller"
+  ],
   "photos.recent": [
     "Recent photos"
   ],
@@ -1561,6 +1847,14 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "status.connectedTailscale": [
     "Connected · Tailscale · ",
+    {
+      "type": "arg",
+      "name": "ms"
+    },
+    " ms"
+  ],
+  "status.connectedBluetooth": [
+    "Connected · Bluetooth · ",
     {
       "type": "arg",
       "name": "ms"
@@ -1712,6 +2006,9 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "tab.notifications": [
     "Notifications"
+  ],
+  "tab.messages": [
+    "Messages"
   ],
   "tab.touchpad": [
     "Touchpad"
@@ -2274,6 +2571,204 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   "grant.notificationsDescription": [
     "Reply, run their actions and dismiss them from the PC."
   ],
+  "grant.pcNotificationsDescription": [
+    "Notifications from other apps on this PC also show on ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    ". It can stop one app’s from showing."
+  ],
+  "remote.serviceLabel": [
+    "OneConnect remote control"
+  ],
+  "remote.serviceDescription": [
+    "Lets PCs you allow to type on this phone also press Back, Home and Recents, move between items, use media keys and point and tap. Nothing on screen is read or sent anywhere."
+  ],
+  "remote.setup": [
+    "Turn on remote control"
+  ],
+  "remote.setupHelp": [
+    "Lets ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " press Back and Home, move between items and point and tap, like a TV remote."
+  ],
+  "remote.disclosureTitle": [
+    "Turn on remote control?"
+  ],
+  "remote.disclosureBody": [
+    "OneConnect uses Android’s accessibility service to press Back, Home and Recents, move between items, play media and tap on this phone, only for devices you let type here and only while you are connected. It does not read what is on the screen or collect anything. You can turn it off in Accessibility settings at any time."
+  ],
+  "remote.disclosureAgree": [
+    "Open settings"
+  ],
+  "remote.title": [
+    "Remote"
+  ],
+  "remote.notReady": [
+    "Turn on remote control on ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " to use Back, Home and the pointer. Its settings for this PC have the switch."
+  ],
+  "remote.surface": [
+    "Touch area: click to tap that spot on ",
+    {
+      "type": "arg",
+      "name": "device"
+    }
+  ],
+  "remote.up": [
+    "Up"
+  ],
+  "remote.down": [
+    "Down"
+  ],
+  "remote.left": [
+    "Left"
+  ],
+  "remote.right": [
+    "Right"
+  ],
+  "remote.ok": [
+    "OK"
+  ],
+  "remote.back": [
+    "Back"
+  ],
+  "remote.home": [
+    "Home"
+  ],
+  "remote.recents": [
+    "Recent apps"
+  ],
+  "remote.notifications": [
+    "Notifications"
+  ],
+  "remote.previous": [
+    "Previous track"
+  ],
+  "remote.playPause": [
+    "Play or pause"
+  ],
+  "remote.next": [
+    "Next track"
+  ],
+  "remote.volumeDown": [
+    "Volume down"
+  ],
+  "remote.volumeUp": [
+    "Volume up"
+  ],
+  "deviceSettings.notesWhenActive": [
+    "Show its notifications only while I’m using this PC"
+  ],
+  "deviceSettings.notesWhenActiveHelp": [
+    "With more than one PC, ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    "’s notifications pop up on the one you’re at. They stay in its Notifications tab either way."
+  ],
+  "shareInput.title": [
+    "Share this PC’s mouse and keyboard"
+  ],
+  "shareInput.help": [
+    "Move the pointer off that edge of this screen to use ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " with this PC’s mouse and keyboard. Move back, or press Ctrl+Alt+Esc, to return."
+  ],
+  "shareInput.replaces": [
+    "This replaces the device you share with now."
+  ],
+  "shareInput.off": [
+    "Off"
+  ],
+  "shareInput.left": [
+    "To the left"
+  ],
+  "shareInput.right": [
+    "To the right"
+  ],
+  "shareInput.top": [
+    "Above"
+  ],
+  "shareInput.bottom": [
+    "Below"
+  ],
+  "bluetooth.title": [
+    "Bluetooth when there’s no Wi‑Fi"
+  ],
+  "bluetooth.help": [
+    "PCs paired with this phone in Bluetooth settings can reach it without a network. Large files wait for Wi‑Fi. Starts with the next connection."
+  ],
+  "pen.title": [
+    "Drawing tablet"
+  ],
+  "pen.help": [
+    "Draw here with a stylus to draw on ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    ", with pressure and tilt. The area matches its screen."
+  ],
+  "pen.area": [
+    "Drawing area for ",
+    {
+      "type": "arg",
+      "name": "device"
+    }
+  ],
+  "phoneFolders.title": [
+    "Shared folders"
+  ],
+  "phoneFolders.add": [
+    "Share a folder"
+  ],
+  "phoneFolders.help": [
+    "Devices you let browse this phone’s files can open these folders and download from them."
+  ],
+  "phoneFolders.remove": [
+    "Stop sharing ",
+    {
+      "type": "arg",
+      "name": "name"
+    }
+  ],
+  "phoneFolders.missing": [
+    "That folder isn’t shared any more."
+  ],
+  "pcNotes.channel": [
+    "Notifications from your PCs"
+  ],
+  "pcNotes.mute": [
+    "Don’t show ",
+    {
+      "type": "arg",
+      "name": "app"
+    }
+  ],
+  "pcNotes.from": [
+    {
+      "type": "arg",
+      "name": "app"
+    },
+    " on ",
+    {
+      "type": "arg",
+      "name": "device"
+    }
+  ],
   "grant.photos": [
     "See your recent photos"
   ],
@@ -2282,6 +2777,147 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "grant.input": [
     "Use the touchpad and keyboard"
+  ],
+  "grant.typeHere": [
+    "Type on this phone"
+  ],
+  "youCan.typeOn": [
+    "Type on it"
+  ],
+  "keyboard.name": [
+    "OneConnect keyboard"
+  ],
+  "keyboard.ready": [
+    "Ready for typing from your PC"
+  ],
+  "keyboard.switch": [
+    "Switch keyboard"
+  ],
+  "keyboard.setup": [
+    "OneConnect keyboard"
+  ],
+  "keyboard.setupHelp": [
+    "To type here from your PC, turn on the OneConnect keyboard, then choose it in a text field."
+  ],
+  "deviceSettings.automations": [
+    "Automations"
+  ],
+  "deviceSettings.followFocus": [
+    "Follow its Do Not Disturb"
+  ],
+  "deviceSettings.followFocusHelp": [
+    "While ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " is in Do Not Disturb, OneConnect’s notifications pause here, and on GNOME system banners turn off too."
+  ],
+  "deviceSettings.batteryAlert": [
+    "Tell me when its battery is low"
+  ],
+  "deviceSettings.batteryAlertHelp": [
+    "A notification when ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " drops below 15% and isn’t charging."
+  ],
+  "notify.lowBattery": [
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " battery is low: ",
+    {
+      "type": "arg",
+      "name": "level"
+    },
+    "%"
+  ],
+  "guest.title": [
+    "Receive from anyone nearby"
+  ],
+  "guest.help": [
+    "For 10 minutes, devices you haven’t paired can send you files. You accept or decline each one; they get no other access."
+  ],
+  "guest.open": [
+    "Open for 10 minutes"
+  ],
+  "guest.banner": [
+    "Anyone nearby can send you files until ",
+    {
+      "type": "arg",
+      "name": "time"
+    },
+    ". You’re asked about each one."
+  ],
+  "guest.stop": [
+    "Stop"
+  ],
+  "guest.send": [
+    "Send as guest"
+  ],
+  "guest.sendNamed": [
+    "Send a file to ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " as a guest"
+  ],
+  "guest.sent": [
+    {
+      "type": "arg",
+      "name": "file"
+    },
+    " is on its way. The other device is asked first."
+  ],
+  "offer.guestTitle": [
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    ", not paired, wants to send ",
+    {
+      "type": "arg",
+      "name": "file"
+    }
+  ],
+  "type.title": [
+    "Type on ",
+    {
+      "type": "arg",
+      "name": "device"
+    }
+  ],
+  "type.area": [
+    "Select here and type. Keys go to the field selected on the other device."
+  ],
+  "type.help": [
+    "Typing goes to the field selected on ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    "."
+  ],
+  "type.notReady": [
+    "Choose the OneConnect keyboard on ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " to type there."
+  ],
+  "type.failed": [
+    "Couldn’t type on ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    "."
   ],
   "grant.inputDescription": [
     "Move the pointer, click, scroll, type and present slides."
@@ -3717,6 +4353,23 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
       "type": "arg",
       "name": "device"
     }
+  ],
+  "notify.call": [
+    {
+      "type": "arg",
+      "name": "caller"
+    },
+    " is calling"
+  ],
+  "notify.callBody": [
+    "On ",
+    {
+      "type": "arg",
+      "name": "device"
+    }
+  ],
+  "notify.unknownCaller": [
+    "Unknown caller"
   ],
   "notify.backgroundBody": [
     "Files and messages keep arriving. Open OneConnect from your app launcher to see them."

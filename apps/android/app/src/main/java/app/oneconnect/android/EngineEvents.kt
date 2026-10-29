@@ -3,6 +3,8 @@ package app.oneconnect.android
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
@@ -24,6 +26,8 @@ internal fun Snapshot.applyEvents(events: JsonArray): Snapshot {
             "discovery" -> next.copy(discoveryRunning = event.getValue("running").jsonPrimitive.boolean)
             "receiveDirectory" -> next.copy(receiveDirectory = text("path"))
             "sharedItems" -> next.copy(sharedItems = wireJson.decodeFromJsonElement(event.getValue("items")))
+            "groups" -> next.copy(groups = wireJson.decodeFromJsonElement(event.getValue("groups")))
+            "guestWindow" -> next.copy(guestUntil = (event["until"] as? JsonPrimitive)?.longOrNull)
             "peer" -> next.copy(peers = next.peers.upsert(wireJson.decodeFromJsonElement<Peer>(event.getValue("peer"))) { it.id })
             "peerRemoved" -> next.copy(peers = next.peers.filterNot { it.id == text("id") })
             "pairingRequest" -> next.copy(pairingRequests = next.pairingRequests.upsert(wireJson.decodeFromJsonElement<PairingRequest>(event.getValue("request"))) { it.id })

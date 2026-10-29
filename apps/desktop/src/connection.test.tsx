@@ -372,6 +372,8 @@ describe('choose what to share after adding a device', () => {
       { action: 'set_permission', peerId: peer.id, permission: 'battery', value: 'allow' },
       { action: 'set_permission', peerId: peer.id, permission: 'clipboard', value: 'allow' },
       { action: 'set_permission', peerId: peer.id, permission: 'ring', value: 'allow' },
+      // Your own device also joins My devices.
+      { action: 'add_to_my_devices', peerId: peer.id },
     ]);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -384,6 +386,7 @@ describe('choose what to share after adding a device', () => {
     await user.click(screen.getByRole('radio', { name: 'It belongs to someone else' }));
     await user.click(screen.getByRole('button', { name: 'Done' }));
     expect(run).toHaveBeenCalledWith({ action: 'set_permission', peerId: peer.id, permission: 'files', value: 'ask' }, 'share-setup');
+    expect(run).not.toHaveBeenCalledWith({ action: 'add_to_my_devices', peerId: peer.id }, 'share-setup');
   });
   it('recommends only files and text for someone else’s device', async () => {
     const user = userEvent.setup();
@@ -426,6 +429,7 @@ describe('model rules', () => {
     const now = 1_000_000;
     expect(deviceStatus(true, { ...peer, online: true })).toBe('Connected');
     expect(deviceStatus(true, { ...peer, online: false, lastSeen: now - 7200 }, now)).toBe('Offline · seen 2 h ago');
+    expect(deviceStatus(true, { ...peer, online: true, via: 'bluetooth', rttMs: 40 })).toBe('Connected · Bluetooth · 40 ms');
     expect(deviceStatus(false, { ...peer, online: true, lastSeen: now - 30 }, now)).toBe('Offline · seen just now');
     expect(deviceStatus(true, { ...peer, online: false, lastSeen: 0 }, now)).toBe('Offline');
   });

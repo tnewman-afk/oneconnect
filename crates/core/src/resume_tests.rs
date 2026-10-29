@@ -201,3 +201,107 @@ fn forgetting_a_device_removes_what_it_left_and_a_bad_prefix_is_never_published(
     assert!(partials(&received).is_empty());
     b.stop();
 }
+
+fn sends_file(root: &Path, name: &str) -> PathBuf {
+    root.join(name).join("state").join("sends.bin")
+}
+
+#[test]
+fn a_send_outlasts_a_sender_restart_and_finishes_from_what_arrived() {
+    let root = tempfile::tempdir().unwrap();
+    let port = ports();
+    let (a, b, aid, bid) = pair_for_files(root.path(), port);
+    let size = 48 * 1024 * 1024;
+    let source = generated(root.path(), size);
+    let id = a.send_file(&bid, &source).unwrap();
+    assert!(sends_file(root.path(), "A").exists());
+    until(Duration::from_secs(20), || {
+        transfer(&b, &id).is_some_and(|t| t.transferred_bytes >= 4 * 1024 * 1024)
+    });
+    a.stop();
+    let a = Engine::start(config(root.path(), "A", port)).unwrap();
+    // Restored as waiting for the device, then sent again from what B kept.
+    let restored = transfer(&a, &id).unwrap();
+    assert_eq!(
+        (restored.status.as_str(), restored.peer_id.as_str()),
+        ("queued", bid.as_str())
+    );
+    until(Duration::from_secs(30), || {
+        transfer(&a, &id).is_some_and(|t| t.status == "complete")
+    });
+    assert_eq!(transfer(&b, &id).unwrap().peer_id, aid);
+    let saved = root.path().join("B/received/video.bin");
+    assert_eq!(
+        std::fs::read(saved).unwrap(),
+        std::fs::read(&source).unwrap()
+    );
+    // The record goes once the send task sees the result, just after the row.
+    until(Duration::from_secs(5), || {
+        !sends_file(root.path(), "A").exists()
+    });
+    a.stop();
+    b.stop();
+}
+
+#[test]
+fn a_restored_send_waits_for_an_offline_device_and_can_be_cancelled() {
+    let root = tempfile::tempdir().unwrap();
+    let port = ports();
+    let (a, b, aid, bid) = pair_for_files(root.path(), port);
+    let source = generated(root.path(), 48 * 1024 * 1024);
+    let first = a.send_file(&bid, &source).unwrap();
+    until(Duration::from_secs(20), || {
+        transfer(&b, &first).is_some_and(|t| t.transferred_bytes > 0)
+    });
+    b.stop();
+    a.stop();
+    // A restarts while B is away; its send waits rather than failing.
+    let a = Engine::start(config(root.path(), "A", port)).unwrap();
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(transfer(&a, &first).unwrap().status, "queued");
+    let b = Engine::start(config(root.path(), "B", port + 1)).unwrap();
+    until(Duration::from_secs(30), || {
+        transfer(&a, &first).is_some_and(|t| t.status == "complete")
+    });
+    // A second send, cancelled while restored and waiting, never goes.
+    let second = a.send_file(&bid, &source).unwrap();
+    until(Duration::from_secs(20), || {
+        transfer(&b, &second).is_some_and(|t| t.transferred_bytes > 0)
+    });
+    b.stop();
+    a.stop();
+    let a = Engine::start(config(root.path(), "A", port)).unwrap();
+    a.cancel_transfer(&second).unwrap();
+    let b = Engine::start(config(root.path(), "B", port + 1)).unwrap();
+    until(Duration::from_secs(5), || {
+        b.snapshot().peers.iter().any(|p| p.id == aid && p.online)
+    });
+    std::thread::sleep(Duration::from_millis(700));
+    assert_eq!(transfer(&a, &second).unwrap().status, "cancelled");
+    assert!(transfer(&b, &second).is_none_or(|t| t.status == "failed"));
+    until(Duration::from_secs(5), || {
+        !sends_file(root.path(), "A").exists()
+    });
+    a.stop();
+    b.stop();
+}
+
+#[test]
+fn forgetting_a_device_drops_the_sends_kept_for_it() {
+    let root = tempfile::tempdir().unwrap();
+    let port = ports();
+    let (a, b, _, bid) = pair_for_files(root.path(), port);
+    let source = generated(root.path(), 48 * 1024 * 1024);
+    let id = a.send_file(&bid, &source).unwrap();
+    until(Duration::from_secs(20), || {
+        transfer(&b, &id).is_some_and(|t| t.transferred_bytes > 0)
+    });
+    b.stop();
+    assert!(sends_file(root.path(), "A").exists());
+    a.unpair(&bid).unwrap();
+    assert!(!sends_file(root.path(), "A").exists());
+    a.stop();
+    let a = Engine::start(config(root.path(), "A", port)).unwrap();
+    assert!(transfer(&a, &id).is_none_or(|t| t.status != "queued"));
+    a.stop();
+}

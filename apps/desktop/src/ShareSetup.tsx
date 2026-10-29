@@ -29,6 +29,8 @@ export default function ShareSetup({ peer, run, onDone }: { peer: Peer; run: (ac
       const response = await run({ action: 'set_permission', peerId: peer.id, permission: feature, value }, 'share-setup');
       if (!response?.ok) { setSaving(false); setProblem(t('setup.failed')); return; }
     }
+    // "It's mine" also puts it in My devices, to send to all of them at once.
+    if (mine && !(await run({ action: 'add_to_my_devices', peerId: peer.id }, 'share-setup'))?.ok) { setSaving(false); setProblem(t('setup.failed')); return; }
     setSaving(false);
     onDone();
   }

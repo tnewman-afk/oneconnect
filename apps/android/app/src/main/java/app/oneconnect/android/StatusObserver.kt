@@ -33,8 +33,9 @@ internal class StatusObserver(private val context: Context, private val scope: C
 
     fun start() {
         check(worker == null) { "status observer already started" } // not interface text
-        // RINGER_MODE_CHANGED is a protected system broadcast.
-        registered = runCatching { context.registerReceiver(receiver, IntentFilter(AudioManager.RINGER_MODE_CHANGED_ACTION)) }.isSuccess
+        // RINGER_MODE_CHANGED and the Do Not Disturb change are protected system broadcasts.
+        val filter = IntentFilter(AudioManager.RINGER_MODE_CHANGED_ACTION).apply { addAction(android.app.NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED) }
+        registered = runCatching { context.registerReceiver(receiver, filter) }.isSuccess
         worker = scope.launch {
             var previous: PhoneStatus? = null
             while (isActive) {
@@ -76,8 +77,18 @@ internal class StatusObserver(private val context: Context, private val scope: C
             AudioManager.RINGER_MODE_SILENT -> "silent" // not interface text
             else -> null
         }
-        return PhoneStatus(signal?.coerceIn(0, 4), network, storage?.availableBytes, storage?.totalBytes, ringer)
+        // Do Not Disturb, for PCs that follow it; reading it needs no permission.
+        val dnd = context.getSystemService(android.app.NotificationManager::class.java)?.currentInterruptionFilter?.let(::isQuiet)
+        return PhoneStatus(signal?.coerceIn(0, 4), network, storage?.availableBytes, storage?.totalBytes, ringer, dnd)
     }
 
-    companion object { private const val POLL_MS = 15_000L }
+    companion object {
+        private const val POLL_MS = 15_000L
+        /** Any filter but "all" means Do Not Disturb is on; unknown means it can't tell. */
+        fun isQuiet(filter: Int): Boolean? = when (filter) {
+            android.app.NotificationManager.INTERRUPTION_FILTER_ALL -> false
+            android.app.NotificationManager.INTERRUPTION_FILTER_UNKNOWN -> null
+            else -> true
+        }
+    }
 }

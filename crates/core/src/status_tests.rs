@@ -47,6 +47,7 @@ fn status() -> PhoneStatus {
         storage_free: Some(10),
         storage_total: Some(64),
         ringer: Some("vibrate".into()),
+        dnd: Some(false),
     }
 }
 
@@ -104,6 +105,59 @@ fn status_is_sent_on_reconnect_and_cleared_when_the_phone_leaves() {
     until(|| pc.snapshot().statuses.iter().any(|s| s.peer_id == phone_id));
     phone.stop();
     pc.stop();
+}
+
+#[test]
+fn a_pc_follows_its_phones_do_not_disturb_only_when_asked() {
+    let root = tempfile::tempdir().unwrap();
+    let phone = engine(root.path(), "Phone");
+    let pc = engine(root.path(), "PC");
+    let (phone_id, pc_id) = pair(&phone, &pc);
+    phone.set_permission(&pc_id, "status", "allow").unwrap();
+    let quiet = PhoneStatus {
+        dnd: Some(true),
+        ..status()
+    };
+    phone.update_local_status(Some(quiet.clone())).unwrap();
+    until(|| pc.snapshot().statuses.iter().any(|s| s.status == quiet));
+    assert!(!pc.snapshot().follows_focus());
+    pc.set_permission(&phone_id, "followFocus", "allow")
+        .unwrap();
+    assert!(pc.snapshot().follows_focus());
+    phone.update_local_status(Some(status())).unwrap();
+    until(|| !pc.snapshot().follows_focus());
+    phone.stop();
+    pc.stop();
+}
+
+#[test]
+fn do_not_disturb_goes_only_to_devices_that_understand_it() {
+    let mut older = Peer::unpaired("p", "PC", "windows", "desktop", "");
+    older.capabilities = Some([("status".to_string(), 1)].into());
+    let quiet = PhoneStatus {
+        dnd: Some(true),
+        ..status()
+    };
+    assert_eq!(
+        super::shown(Some(&older), Some(quiet.clone())).unwrap().dnd,
+        None
+    );
+    older
+        .capabilities
+        .as_mut()
+        .unwrap()
+        .insert("status.dnd".into(), 1);
+    assert_eq!(
+        super::shown(Some(&older), Some(quiet)).unwrap().dnd,
+        Some(true)
+    );
+    // Without the field, older devices read the status as before.
+    let plain = serde_json::to_value(PhoneStatus {
+        dnd: None,
+        ..status()
+    })
+    .unwrap();
+    assert!(plain.get("dnd").is_none());
 }
 
 #[test]

@@ -15,6 +15,7 @@ pub fn text(key: &str, args: &[(&str, &str)]) -> String {
         "device.fallbackName" => &[Part::Text("Device")],
         "status.connected" => &[Part::Text("Connected")],
         "status.offline" => &[Part::Text("Offline")],
+        "notify.lowBattery" => &[Part::Arg("device"), Part::Text(" battery is low: "), Part::Arg("level"), Part::Text("%")],
         "notify.file" => &[Part::Arg("file"), Part::Text(" from "), Part::Arg("device")],
         "notify.text" => &[Part::Arg("device"), Part::Text(": "), Part::Arg("text")],
         "notify.link" => &[Part::Arg("device"), Part::Text(" sent a link: "), Part::Arg("text")],
@@ -36,6 +37,9 @@ pub fn text(key: &str, args: &[(&str, &str)]) -> String {
         "notify.ringingBody" => &[Part::Text("Stop it here or on "), Part::Arg("device"), Part::Text(".")],
         "notify.stop" => &[Part::Text("Stop")],
         "notify.phoneNote" => &[Part::Arg("app"), Part::Text(" on "), Part::Arg("device")],
+        "notify.call" => &[Part::Arg("caller"), Part::Text(" is calling")],
+        "notify.callBody" => &[Part::Text("On "), Part::Arg("device")],
+        "notify.unknownCaller" => &[Part::Text("Unknown caller")],
         "notify.backgroundBody" => &[Part::Text("Files and messages keep arriving. Open OneConnect from your app launcher to see them.")],
         _ => return key.to_owned(),
     };

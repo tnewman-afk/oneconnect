@@ -123,6 +123,41 @@ describe('device-first desktop shell', () => {
     await user.click(screen.getByRole('button', { name: 'Don’t share Chat' }));
     expect(service.perform).toHaveBeenCalledWith({ action: 'channel_send', peerId: 'phone', channel: 'notifications', key: 'mute', body: { app: 'com.chat' } });
   });
+  it('shows the phone’s conversations and calls, answers a text and silences a ringing call', async () => {
+    const user = userEvent.setup();
+    const sharing = { ...phone, capabilities: { 'notifications.share': 1, 'notifications.calls': 1, notifications: 1 }, grantsFromPeer: ['files', 'text', 'notifications'] };
+    const chat = { app: 'com.sms', appName: 'Messages', title: 'Climbing', text: 'Saturday?', time: now, kind: 'message', conversation: 'Climbing', group: true,
+      messages: [{ from: 'Sam', text: 'Saturday?', time: now - 60 }, { from: null, text: 'Maybe', time: now - 30, image: false }, { from: 'Ali', text: '', time: now, image: true }],
+      actions: [{ index: 0, title: 'Reply', reply: true }] };
+    const call = { app: 'com.dialer', appName: 'Phone', title: '+44 7700 900123', person: 'Mum', text: 'Incoming call', time: now, kind: 'call', callType: 'incoming',
+      actions: [{ index: 0, title: 'Decline', reply: false }, { index: 1, title: 'Answer', reply: false }] };
+    const missed = { app: 'com.dialer', appName: 'Phone', title: 'Dentist', text: 'Missed call', time: now - 600, kind: 'missedCall', actions: [] };
+    start({ ...data, peers: [sharing], channels: [
+      { id: 'phone/notifications/m1', peerId: 'phone', channel: 'notifications', key: 'm1', body: chat, updatedAt: now },
+      { id: 'phone/notifications/c1', peerId: 'phone', channel: 'notifications', key: 'c1', body: call, updatedAt: now },
+      { id: 'phone/notifications/x1', peerId: 'phone', channel: 'notifications', key: 'x1', body: missed, updatedAt: now },
+    ] });
+    vi.mocked(service.perform).mockResolvedValue({ ok: true, revision: 2 });
+    render(<App />);
+    expect(await screen.findByText('Mum is calling')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Answer' }));
+    expect(service.perform).toHaveBeenCalledWith({ action: 'channel_send', peerId: 'phone', channel: 'notifications', key: 'action', body: { key: 'c1', index: 1 } });
+    await user.click(screen.getByRole('button', { name: 'Silence' }));
+    expect(service.perform).toHaveBeenCalledWith({ action: 'channel_send', peerId: 'phone', channel: 'notifications', key: 'silence', body: {} });
+    await user.click(screen.getByRole('tab', { name: 'Messages' }));
+    const conversation = screen.getByRole('listitem', { name: 'Conversation with Climbing' });
+    expect(within(conversation).getByText('Sam')).toBeVisible();
+    expect(within(conversation).getByText('You')).toBeVisible();
+    expect(within(conversation).getByText('Sent a picture')).toBeVisible();
+    await user.type(within(conversation).getByRole('textbox', { name: 'Reply to Climbing' }), 'Saturday works');
+    await user.click(within(conversation).getByRole('button', { name: 'Send reply' }));
+    expect(service.perform).toHaveBeenCalledWith({ action: 'channel_send', peerId: 'phone', channel: 'notifications', key: 'reply', body: { key: 'm1', index: 0, text: 'Saturday works' } });
+    // Conversations and the live call stay out of the notification list; a missed call stays in it.
+    await user.click(screen.getByRole('tab', { name: 'Notifications' }));
+    expect(screen.getByText('Missed call from Dentist')).toBeVisible();
+    expect(screen.queryByRole('listitem', { name: 'Conversation with Climbing' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Incoming call')).not.toBeInTheDocument();
+  });
   it('keeps a clipboard history to copy from again', async () => {
     const user = userEvent.setup();
     start({ ...data, peers: [phone], messages: [{ id: 'c1', peerId: 'phone', text: 'Wi-Fi code 4417', kind: 'clipboardSync', receivedAt: now, direction: 'receive' }],
@@ -247,6 +282,79 @@ describe('device-first desktop shell', () => {
     await user.click(screen.getByRole('button', { name: 'Back to Pixel 9' }));
     expect(screen.getByRole('toolbar', { name: 'Quick actions' })).toBeVisible();
   });
+  it('lets a phone see this PC’s notifications only on Linux', async () => {
+    const user = userEvent.setup();
+    start({ ...data, localDevice: { ...data.localDevice, platform: 'linux' }, peers: [phone] });
+    vi.mocked(service.perform).mockResolvedValue({ ok: true, revision: 2 });
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'Pixel 9 settings' }));
+    const can = screen.getByRole('region', { name: 'Pixel 9 can' });
+    expect(within(can).getByText('Notifications from other apps on this PC also show on Pixel 9. It can stop one app’s from showing.')).toBeVisible();
+    await user.click(within(can).getByRole('switch', { name: /See your notifications/ }));
+    expect(service.perform).toHaveBeenCalledWith({ action: 'set_permission', peerId: 'phone', permission: 'notifications', value: 'allow' });
+    cleanup();
+    start({ ...data, localDevice: { ...data.localDevice, platform: 'windows' }, peers: [phone] });
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'Pixel 9 settings' }));
+    expect(within(screen.getByRole('region', { name: 'Pixel 9 can' })).queryByRole('switch', { name: /See your notifications/ })).not.toBeInTheDocument();
+  });
+  it('browses the folders a phone shares and downloads a file', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(crypto, 'randomUUID').mockReturnValueOnce('00000000-0000-4000-8000-000000000001').mockReturnValueOnce('00000000-0000-4000-8000-000000000002');
+    const sharing = { ...phone, capabilities: { folders: 1 }, grantsFromPeer: ['files', 'text', 'library'] };
+    const roots = { id: 'phone/folders/roots', peerId: 'phone', channel: 'folders', key: 'roots', body: { items: [{ id: 'p0', name: 'Camera' }] }, updatedAt: now };
+    const snapshot = { ...data, peers: [sharing], channels: [roots] };
+    start(snapshot);
+    vi.mocked(service.perform).mockResolvedValue({ ok: true, revision: 2 });
+    render(<App />);
+    await user.click(await screen.findByRole('tab', { name: 'Shared folders' }));
+    await user.click(screen.getByRole('button', { name: 'Camera' }));
+    expect(service.perform).toHaveBeenCalledWith({ action: 'channel_send', peerId: 'phone', channel: 'folders', key: 'list', body: { request: '00000000-0000-4000-8000-000000000001', root: 'p0', path: '' } });
+    const listing = (request: string, path: string, entries: unknown[]) => ({ id: `phone/folders/listing:${request}`, peerId: 'phone', channel: 'folders', key: `listing:${request}`, body: { request, root: 'p0', path, entries }, updatedAt: now });
+    act(() => push({ type: 'snapshot', revision: 2, snapshot: { ...snapshot, channels: [roots, listing('00000000-0000-4000-8000-000000000001', '', [{ name: '2026', dir: true, size: 0 }, { name: 'IMG_1.jpg', dir: false, size: 2048 }])] } }));
+    await user.click(await screen.findByRole('button', { name: '2026' }));
+    expect(service.perform).toHaveBeenCalledWith({ action: 'channel_send', peerId: 'phone', channel: 'folders', key: 'list', body: { request: '00000000-0000-4000-8000-000000000002', root: 'p0', path: '2026' } });
+    await user.click(screen.getByRole('button', { name: 'Up one folder' }));
+    act(() => push({ type: 'snapshot', revision: 3, snapshot: { ...snapshot, channels: [roots, listing(String(vi.mocked(crypto.randomUUID).mock.results.at(-1)?.value), '', [{ name: 'IMG_1.jpg', dir: false, size: 2048 }])] } }));
+    await user.click(await screen.findByRole('button', { name: 'Download IMG_1.jpg' }));
+    expect(service.perform).toHaveBeenCalledWith({ action: 'channel_send', peerId: 'phone', channel: 'folders', key: 'get', body: { root: 'p0', path: 'IMG_1.jpg' } });
+  });
+  it('drives a phone like a TV remote once its remote control is on', async () => {
+    const user = userEvent.setup();
+    const remote = { ...phone, capabilities: { 'input.share': 1, 'input.remote': 1, input: 1 }, grantsFromPeer: ['files', 'text', 'input'] };
+    start({ ...data, peers: [remote] });
+    vi.mocked(service.perform).mockResolvedValue({ ok: true, revision: 2 });
+    render(<App />);
+    expect(await screen.findByText(/Turn on remote control on Pixel 9/)).toBeVisible();
+    act(() => push({ type: 'snapshot', revision: 2, snapshot: { ...data, peers: [remote], channels: [{ id: 'phone/input/remote', peerId: 'phone', channel: 'input', key: 'remote', body: { ready: true }, updatedAt: now }] } }));
+    await waitFor(() => expect(screen.queryByText(/Turn on remote control on Pixel 9/)).not.toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await user.click(screen.getByRole('button', { name: 'Up' }));
+    await user.click(screen.getByRole('button', { name: 'Play or pause' }));
+    await waitFor(() => expect(service.perform).toHaveBeenCalledWith({ action: 'channel_send', peerId: 'phone', channel: 'input', key: 'key', body: { key: 'playPause' } }));
+    expect(service.perform).toHaveBeenCalledWith({ action: 'channel_send', peerId: 'phone', channel: 'input', key: 'key', body: { key: 'back' } });
+    expect(service.perform).toHaveBeenCalledWith({ action: 'channel_send', peerId: 'phone', channel: 'input', key: 'key', body: { key: 'up' } });
+    const surface = screen.getByRole('button', { name: 'Touch area: click to tap that spot on Pixel 9' });
+    surface.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 200, right: 100, bottom: 200, x: 0, y: 0, toJSON: () => ({}) });
+    await user.pointer({ keys: '[MouseLeft]', target: surface, coords: { clientX: 25, clientY: 150 } });
+    await waitFor(() => expect(service.perform).toHaveBeenCalledWith({ action: 'channel_send', peerId: 'phone', channel: 'input', key: 'tap', body: { x: 0.25, y: 0.75 } }));
+  });
+  it('places a device beside this PC to share its mouse and keyboard', async () => {
+    const user = userEvent.setup();
+    const laptop: Peer = { ...phone, id: 'laptop', name: 'Laptop', platform: 'linux', deviceType: 'laptop', capabilities: { input: 1, 'input.share': 1 }, grantsFromPeer: ['files', 'text', 'input'] };
+    start({ ...data, peers: [laptop] });
+    const saved = { commands: [], folders: [] };
+    vi.mocked(service.pcSettings).mockResolvedValue(saved);
+    vi.mocked(service.setPcSettings).mockImplementation(async (settings) => settings);
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'Laptop settings' }));
+    const where = await screen.findByRole('combobox', { name: 'Share this PC’s mouse and keyboard' });
+    expect(where).toHaveValue('off');
+    await user.selectOptions(where, 'To the right');
+    expect(service.setPcSettings).toHaveBeenCalledWith({ commands: [], folders: [], share: { peerId: 'laptop', side: 'right' } });
+    await user.selectOptions(where, 'Off');
+    expect(service.setPcSettings).toHaveBeenLastCalledWith({ commands: [], folders: [], share: null });
+  });
   it('keeps a nickname on this PC only', async () => {
     const user = userEvent.setup();
     start({ ...data, peers: [phone] });
@@ -296,6 +404,70 @@ describe('device-first desktop shell', () => {
     await user.click(await screen.findByRole('button', { name: 'Send folder' }));
     expect(service.selectFolder).toHaveBeenCalledWith('phone');
     expect(service.selectFiles).not.toHaveBeenCalled();
+  });
+  it('makes a group, chooses its devices and sends to all of them at once', async () => {
+    const user = userEvent.setup();
+    const laptop: Peer = { ...phone, id: 'laptop', name: 'Work laptop', deviceType: 'laptop', platform: 'windows', online: false };
+    start({ ...data, peers: [phone, laptop] });
+    vi.mocked(service.perform).mockImplementation(async (action) => action.action === 'create_group' ? { ok: true, revision: 2, result: 'g1' } : { ok: true, revision: 2 });
+    const { unmount } = render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'New group' }));
+    await user.type(screen.getByRole('textbox', { name: 'Group name' }), 'Home{Enter}');
+    expect(service.perform).toHaveBeenCalledWith({ action: 'create_group', name: 'Home', members: [] });
+    unmount();
+    start({ ...data, peers: [phone, laptop], groups: [{ id: 'g1', name: 'Home', members: ['phone'] }] });
+    vi.mocked(service.perform).mockImplementation(async (action) => action.action === 'send_text_to_group'
+      ? { ok: true, revision: 3, result: JSON.stringify([{ peerId: 'phone', id: 'm1' }, { peerId: 'laptop', id: 'm2' }]) }
+      : { ok: true, revision: 3 });
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: /^Home/ }));
+    expect(screen.getByRole('heading', { name: 'Home' })).toBeVisible();
+    expect(screen.getByRole('checkbox', { name: 'Pixel 9' })).toBeChecked();
+    await user.click(screen.getByRole('checkbox', { name: 'Work laptop' }));
+    expect(service.perform).toHaveBeenCalledWith({ action: 'set_group_members', groupId: 'g1', members: ['phone', 'laptop'] });
+    await user.type(screen.getByRole('textbox', { name: 'Message or link for Home' }), 'Dinner at 7{Enter}');
+    expect(service.perform).toHaveBeenCalledWith({ action: 'send_text_to_group', groupId: 'g1', text: 'Dinner at 7', kind: 'text' });
+    expect(await screen.findByText('Sent to 2 devices.')).toBeVisible();
+    vi.mocked(service.selectFilesForGroup).mockResolvedValue([[{ peerId: 'phone', id: 't1' }, { peerId: 'laptop', error: 'Device is offline' }]]);
+    await user.click(screen.getByRole('button', { name: 'Attach files' }));
+    expect(service.selectFilesForGroup).toHaveBeenCalledWith('g1');
+    expect(await screen.findByText('Sent to 1 device. 1 device couldn’t take it: Device is offline')).toBeVisible();
+  });
+  it('types on a phone that allows it, once its OneConnect keyboard is chosen', async () => {
+    const user = userEvent.setup();
+    start({ ...data, peers: [{ ...phone, capabilities: { 'input.share': 1 }, grantsFromPeer: ['files', 'text'] }] });
+    const { unmount } = render(<App />);
+    await screen.findByRole('button', { name: 'Send files' });
+    expect(screen.queryByRole('textbox', { name: 'Type on Pixel 9' })).toBeNull();
+    unmount();
+    const typing = { ...phone, capabilities: { 'input.share': 1 }, grantsFromPeer: ['files', 'text', 'input'] };
+    start({ ...data, peers: [typing] });
+    const second = render(<App />);
+    expect(await screen.findByText('Choose the OneConnect keyboard on Pixel 9 to type there.')).toBeVisible();
+    second.unmount();
+    start({ ...data, peers: [typing], channels: [{ id: 'phone/input/keyboard', peerId: 'phone', channel: 'input', key: 'keyboard', body: { active: true }, updatedAt: now }] });
+    vi.mocked(service.perform).mockResolvedValue({ ok: true, revision: 2 });
+    render(<App />);
+    const pad = await screen.findByRole('textbox', { name: 'Type on Pixel 9' });
+    expect(screen.getByText('Typing goes to the field selected on Pixel 9.')).toBeVisible();
+    pad.focus();
+    await user.keyboard('hi{Enter}');
+    await waitFor(() => expect(service.perform).toHaveBeenCalledTimes(3));
+    expect(vi.mocked(service.perform).mock.calls.map(([action]) => action)).toEqual([
+      { action: 'channel_send', peerId: 'phone', channel: 'input', key: 'text', body: { text: 'h' } },
+      { action: 'channel_send', peerId: 'phone', channel: 'input', key: 'text', body: { text: 'i' } },
+      { action: 'channel_send', peerId: 'phone', channel: 'input', key: 'key', body: { key: 'enter' } },
+    ]);
+  });
+  it('shows an open guest window with Stop, and names a guest that isn’t paired', async () => {
+    const user = userEvent.setup();
+    start({ ...data, peers: [phone], guestUntil: now + 600, fileOffers: [{ id: 'g', peerId: 'stranger', fileName: 'menu.pdf', size: 2048, offeredAt: now, guestName: 'Sam’s laptop' }] });
+    vi.mocked(service.perform).mockResolvedValue({ ok: true, revision: 2 });
+    render(<App />);
+    expect(await screen.findByText(/Anyone nearby can send you files until/)).toBeVisible();
+    expect(screen.getByText('Sam’s laptop, not paired, wants to send menu.pdf')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(service.perform).toHaveBeenCalledWith({ action: 'close_guest_window' });
   });
   it('runs actions from the command palette', async () => {
     const user = userEvent.setup();

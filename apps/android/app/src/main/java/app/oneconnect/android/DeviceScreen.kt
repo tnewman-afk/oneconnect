@@ -42,7 +42,7 @@ class DeviceCallbacks(
     val savedToDownloads: (Transfer) -> Boolean,
 )
 
-private enum class Section { ACTIVITY, FILES, PHOTOS, MEDIA, FOLDERS, TOUCHPAD, PRESENTER, SETTINGS }
+private enum class Section { ACTIVITY, FILES, PHOTOS, MEDIA, FOLDERS, TOUCHPAD, PRESENTER, PEN, SETTINGS }
 
 /**
  * The device screen pushed over the device list: header, quick actions,
@@ -84,6 +84,7 @@ private enum class Section { ACTIVITY, FILES, PHOTOS, MEDIA, FOLDERS, TOUCHPAD, 
                 Section.FOLDERS -> FoldersPage(peer, state)
                 Section.TOUCHPAD -> TouchpadPage(peer, state)
                 Section.PRESENTER -> PresenterPage(peer, state)
+                Section.PEN -> PenPage(peer, state)
                 Section.SETTINGS -> DeviceSettingsScreen(peer, state, motion, callbacks.command, onForgotten = { onBack?.invoke() })
             }
         }
@@ -95,8 +96,14 @@ private data class QuickAction(val icon: ImageVector, val label: String, val ena
 @Composable private fun DeviceActivity(peer: Peer, state: AppState, motion: Boolean, online: Boolean, callbacks: DeviceCallbacks, onSection: (Section) -> Unit) {
     val offline = stringResource(R.string.device_offline_reason, peer.name)
     var confirming by remember { mutableStateOf<PcCommand?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val pickFolder = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree != null) ConnectionRepository.launch { ConnectionRepository.sendFolder(context, peer.id, tree) }
+    }
     val actions = buildList {
         add(QuickAction(Icons.Outlined.UploadFile, stringResource(R.string.action_send_files), state.running && peer.paired && !state.sendQueue.active) { callbacks.pickFiles(peer.id) })
+        // A device that takes folders gets a whole one, with its structure.
+        if (peer.capabilities?.containsKey("files.folders") == true) add(QuickAction(Icons.Outlined.DriveFolderUpload, stringResource(R.string.action_send_folder), online) { pickFolder.launch(null) })
         add(QuickAction(Icons.Outlined.ContentPasteGo, stringResource(R.string.action_send_clipboard), online) { callbacks.sendClipboard(peer) })
         if (peer.allows("media") != false) add(QuickAction(Icons.Outlined.PlayCircle, stringResource(R.string.tab_media), online) { onSection(Section.MEDIA) })
         if (peer.allows("library") != false) {
@@ -119,6 +126,8 @@ private data class QuickAction(val icon: ImageVector, val label: String, val ena
         if (peer.supports("input") && peer.allows("input") == true) {
             add(QuickAction(Icons.Outlined.TouchApp, stringResource(R.string.tab_touchpad), online) { onSection(Section.TOUCHPAD) })
             add(QuickAction(Icons.Outlined.Slideshow, stringResource(R.string.tab_presenter), online) { onSection(Section.PRESENTER) })
+            // A PC that takes pen input (4.6): this tablet becomes its drawing tablet.
+            if (peer.capabilities?.containsKey("pen") == true && peer.platform != "android") add(QuickAction(Icons.Outlined.Draw, stringResource(R.string.pen_title), online) { onSection(Section.PEN) })
         }
         if (state.snapshot.channel(peer.id, "folders", "roots") != null && peer.allows("library") == true)
             add(QuickAction(Icons.Outlined.FolderShared, stringResource(R.string.folders_title), online) { onSection(Section.FOLDERS) })
@@ -190,7 +199,7 @@ private data class QuickAction(val icon: ImageVector, val label: String, val ena
 
 private val GRANT_LABELS = mapOf("files" to R.string.grant_files, "text" to R.string.grant_text, "battery" to R.string.grant_battery, "clipboard" to R.string.grant_clipboard, "media" to R.string.grant_media, "library" to R.string.grant_library,
     "ring" to R.string.grant_ring, "lock" to R.string.grant_lock, "awake" to R.string.grant_awake, "open" to R.string.grant_open, "status" to R.string.grant_status,
-    "notifications" to R.string.grant_notifications, "photos" to R.string.grant_photos, "input" to R.string.grant_input, "commands" to R.string.grant_commands)
+    "notifications" to R.string.grant_notifications, "photos" to R.string.grant_photos, "input" to R.string.grant_type_here, "commands" to R.string.grant_commands)
 private val YOU_CAN = mapOf("files" to R.string.you_can_files, "text" to R.string.you_can_text, "battery" to R.string.you_can_battery, "clipboard" to R.string.you_can_clipboard, "media" to R.string.you_can_media, "library" to R.string.you_can_library,
     "ring" to R.string.you_can_ring, "lock" to R.string.you_can_lock, "awake" to R.string.you_can_awake, "open" to R.string.you_can_open, "status" to R.string.you_can_status,
     "notifications" to R.string.you_can_notifications, "photos" to R.string.you_can_photos, "input" to R.string.you_can_input, "commands" to R.string.you_can_commands)
@@ -205,9 +214,25 @@ private val YOU_CAN = mapOf("files" to R.string.you_can_files, "text" to R.strin
     // Notification and photo sharing need Android's own permission as well as this device's.
     var listenerAccess by remember { mutableStateOf(PhoneListener.hasAccess(context)) }
     var muted by remember { mutableStateOf(PhoneListener.mutedApps(context)) }
-    LifecycleResumeEffect(Unit) { listenerAccess = PhoneListener.hasAccess(context); muted = PhoneListener.mutedApps(context); onPauseOrDispose {} }
+    // Typing from a PC needs the OneConnect keyboard turned on in Android's settings.
+    fun keyboardOn() = context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.enabledInputMethodList?.any { it.packageName == context.packageName } == true
+    var keyboardEnabled by remember { mutableStateOf(keyboardOn()) }
+    // Remote control is an accessibility service; Play asks for a clear disclosure before sending people to turn it on.
+    var remoteEnabled by remember { mutableStateOf(RemoteControl.enabled(context)) }
+    var remoteDisclosure by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) { listenerAccess = PhoneListener.hasAccess(context); muted = PhoneListener.mutedApps(context); keyboardEnabled = keyboardOn(); remoteEnabled = RemoteControl.enabled(context); onPauseOrDispose {} }
+    if (remoteDisclosure) AlertDialog(
+        onDismissRequest = { remoteDisclosure = false },
+        title = { Text(stringResource(R.string.remote_disclosure_title)) },
+        text = { Text(stringResource(R.string.remote_disclosure_body)) },
+        confirmButton = { TextButton(onClick = { remoteDisclosure = false; context.startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text(stringResource(R.string.remote_disclosure_agree)) } },
+        dismissButton = { TextButton(onClick = { remoteDisclosure = false }) { Text(stringResource(R.string.action_not_now)) } },
+    )
     val photoPermission = if (android.os.Build.VERSION.SDK_INT >= 33) android.Manifest.permission.READ_MEDIA_IMAGES else android.Manifest.permission.READ_EXTERNAL_STORAGE
     val askPhotos = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
+    // Contact names for numbers in calls and texts are optional.
+    var contacts by remember { mutableStateOf(Telephony.canReadContacts(context)) }
+    val askContacts = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { contacts = it }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         requests.forEach { request ->
             item(key = "ask-${request.id}") {
@@ -245,10 +270,21 @@ private val YOU_CAN = mapOf("files" to R.string.you_can_files, "text" to R.strin
                     if (allow && feature == "photos" && context.checkSelfPermission(photoPermission) != android.content.pm.PackageManager.PERMISSION_GRANTED) askPhotos.launch(photoPermission)
                 }
             }
+            if (feature == "input" && peer.permissions.remoteInput && !keyboardEnabled) item(key = "access-keyboard") {
+                AccessRow(stringResource(R.string.keyboard_setup), stringResource(R.string.keyboard_setup_help)) {
+                    context.startActivity(android.content.Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS))
+                }
+            }
+            if (feature == "input" && peer.permissions.remoteInput && !remoteEnabled) item(key = "access-remote") {
+                AccessRow(stringResource(R.string.remote_setup), stringResource(R.string.remote_setup_help, peer.name)) { remoteDisclosure = true }
+            }
             if (feature == "notifications" && peer.permissions.shareNotifications && !listenerAccess) item(key = "access-notifications") {
                 AccessRow(stringResource(R.string.notifications_access), stringResource(R.string.notifications_access_help)) {
                     context.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                 }
+            }
+            if (feature == "notifications" && peer.permissions.shareNotifications && listenerAccess && !contacts) item(key = "access-contacts") {
+                AccessRow(stringResource(R.string.contacts_access), stringResource(R.string.contacts_access_help)) { askContacts.launch(android.Manifest.permission.READ_CONTACTS) }
             }
             if (feature == "notifications" && peer.permissions.shareNotifications) muted.sorted().forEach { app ->
                 item(key = "muted-$app") {
@@ -279,6 +315,14 @@ private val YOU_CAN = mapOf("files" to R.string.you_can_files, "text" to R.strin
                     Icon(if (allowed) Icons.Outlined.CheckCircle else Icons.Outlined.RemoveCircleOutline, null, tint = if (allowed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(stringResource(YOU_CAN.getValue(feature)) + stringResource(if (allowed) R.string.grant_allowed_suffix else R.string.grant_not_allowed_suffix), modifier = Modifier.padding(start = 12.dp).weight(1f))
                     if (!allowed) TextButton(onClick = { onCommand("requestGrant", listOf("peerId" to peer.id, "feature" to feature)) }, enabled = online) { Text(stringResource(R.string.action_ask_device, peer.name)) }
+                }
+            }
+        }
+        if (peer.allows("battery") == true) {
+            item { SectionTitle(stringResource(R.string.device_settings_automations)) }
+            item(key = "automation-battery") {
+                DevicePermissionToggle(stringResource(R.string.device_settings_battery_alert), peer.permissions.alertLowBattery, editable, motion) { on ->
+                    onCommand("setPermission", listOf("peerId" to peer.id, "permission" to "batteryAlert", "value" to if (on) "allow" else "block"))
                 }
             }
         }

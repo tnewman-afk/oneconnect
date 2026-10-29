@@ -14,11 +14,21 @@ internal val wireJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 @Serializable data class PeerPermissions(val receiveFiles: Boolean = true, val receiveText: Boolean = true, val shareBattery: Boolean = false, val syncClipboard: Boolean = false, val shareLibrary: Boolean = false, val shareMedia: Boolean = false,
     val askFiles: Boolean = false, val ringDevice: Boolean = false, val lockDevice: Boolean = false, val keepAwake: Boolean = false,
     val openLinks: Boolean = false, val shareStatus: Boolean = false, val shareNotifications: Boolean = false, val remoteInput: Boolean = false,
-    val runCommands: Boolean = false, val sharePhotos: Boolean = false, val pauseForCalls: Boolean = false, val sendScreenshots: Boolean = false)
+    val runCommands: Boolean = false, val sharePhotos: Boolean = false, val pauseForCalls: Boolean = false, val sendScreenshots: Boolean = false,
+    /** Local only: say when its battery runs low (an automation). */
+    val alertLowBattery: Boolean = false)
+/** Below this a device opted in to the low-battery automation is announced. */
+const val LOW_BATTERY = 15
+/** The level when [now] takes an opted-in, discharging device below [LOW_BATTERY]; once per drop. */
+fun lowBatteryNow(before: Peer?, now: Peer): Int? {
+    fun low(peer: Peer?) = peer?.battery?.let { !it.charging && it.level < LOW_BATTERY } == true
+    return now.battery?.level?.takeIf { now.permissions.alertLowBattery && low(now) && !low(before) }
+}
 /** A ring or keep-awake in progress; [incoming] when another device is doing it here. */
 @Serializable data class DeviceAction(val id: String, val peerId: String, val kind: String, val incoming: Boolean, val since: Long = 0, val error: String? = null)
 /** "Pixel 9 wants to send report.pdf", waiting for Accept or Decline. */
-@Serializable data class FileOffer(val id: String, val peerId: String, val fileName: String, val size: Long = 0, val offeredAt: Long = 0)
+@Serializable data class FileOffer(val id: String, val peerId: String, val fileName: String, val size: Long = 0, val offeredAt: Long = 0,
+    val files: Int? = null, /** A device that isn't paired, offering as a guest. */ val guestName: String? = null)
 @Serializable data class Peer(val id: String, val name: String, val platform: String = "", val deviceType: String = "unknown", val address: String = "", val paired: Boolean = false, val online: Boolean = false, val lastSeen: Long = 0, val permissions: PeerPermissions = PeerPermissions(), val battery: RemoteBattery? = null,
     val presence: String = "offline", val rttMs: Int? = null, val via: String? = null, val grantsFromPeer: List<String>? = null,
     val capabilities: Map<String, Int>? = null)
@@ -45,15 +55,24 @@ val Transfer.inFolder get() = folder != null && folder != id
 @Serializable data class MediaStatus(val sessionId: String, val title: String = "", val artist: String = "", val playing: Boolean = false, val positionMs: Long = 0, val durationMs: Long = 0, val actions: List<String> = emptyList())
 @Serializable data class RemoteMedia(val peerId: String, val status: MediaStatus, val updatedAt: Long, val error: String? = null)
 /** Signal (0-4), network, storage in bytes and ringer, shared with devices this phone allows. */
-@Serializable data class PhoneStatus(val signal: Int? = null, val network: String? = null, val storageFree: Long? = null, val storageTotal: Long? = null, val ringer: String? = null)
+@Serializable data class PhoneStatus(val signal: Int? = null, val network: String? = null, val storageFree: Long? = null, val storageTotal: Long? = null, val ringer: String? = null,
+    /** Do Not Disturb, for PCs that follow it (focus sync). */
+    val dnd: Boolean? = null)
 @Serializable data class RemoteStatus(val peerId: String, val status: PhoneStatus, val updatedAt: Long = 0)
 /** State another device shares over a channel (crates/core/src/channel.rs); [id] is "peer/channel/key". */
 @Serializable data class ChannelState(val id: String, val peerId: String, val channel: String, val key: String, val body: JsonElement = JsonNull, val updatedAt: Long = 0)
 /** A request or reply from another device; [granted] when this phone allowed the sender this channel's grant. */
 @Serializable data class ChannelMessage(val peerId: String, val channel: String, val key: String, val body: JsonElement = JsonNull, val granted: Boolean = false)
+@Serializable data class DeviceGroup(val id: String, val name: String, val members: List<String> = emptyList())
+/** What a send to a group did for one device. */
+@Serializable data class GroupSend(val peerId: String, val id: String? = null, val error: String? = null)
 @Serializable data class Snapshot(val localDevice: LocalDevice = LocalDevice(), val peers: List<Peer> = emptyList(), val pairingRequests: List<PairingRequest> = emptyList(), val transfers: List<Transfer> = emptyList(), val messages: List<ReceivedMessage> = emptyList(), val discoveryRunning: Boolean = false, val receiveDirectory: String = "", val localBattery: BatteryStatus? = null, val sharedItems: List<SharedItem> = emptyList(), val libraries: List<RemoteLibrary> = emptyList(), val media: List<RemoteMedia> = emptyList(),
     val grantRequests: List<GrantRequest> = emptyList(), val historyRetentionDays: Int = 7, val fileOffers: List<FileOffer> = emptyList(),
-    val actions: List<DeviceAction> = emptyList(), val statuses: List<RemoteStatus> = emptyList(), val channels: List<ChannelState> = emptyList()) {
+    val actions: List<DeviceAction> = emptyList(), val statuses: List<RemoteStatus> = emptyList(), val channels: List<ChannelState> = emptyList(),
+    /** This phone's own groups of paired devices. */
+    val groups: List<DeviceGroup> = emptyList(),
+    /** While devices that aren't paired may send here: when it ends, in seconds. */
+    val guestUntil: Long? = null) {
     /** One piece of state [peerId] shares over [channel]. */
     fun channel(peerId: String, channel: String, key: String): JsonElement? = channels.find { it.peerId == peerId && it.channel == channel && it.key == key }?.body
     /** Text, links and clipboard items that arrived from other devices. */
@@ -119,7 +138,7 @@ fun seenAgo(lastSeen: Long, now: Long = System.currentTimeMillis() / 1000): UiTe
 
 fun Peer.status(running: Boolean, now: Long = System.currentTimeMillis() / 1000): UiText {
     if (!paired) return uiText(R.string.nearby_title)
-    if (running && online) return rttMs?.let { uiText(if (via == "tailscale") R.string.status_connected_tailscale else R.string.status_connected_wifi, it) }
+    if (running && online) return rttMs?.let { uiText(when (via) { "tailscale" -> R.string.status_connected_tailscale; "bluetooth" -> R.string.status_connected_bluetooth; else -> R.string.status_connected_wifi }, it) }
         ?: uiText(R.string.status_connected)
     // A goodbye says why; otherwise all we know is when it was last seen.
     val label = when {
@@ -180,8 +199,8 @@ fun PeerPermissions.allows(feature: String) = when (feature) {
     "input" -> remoteInput; "commands" -> runCommands; else -> false
 }
 /** What only a PC can let another device do. */
-val PC_ONLY = listOf("input", "commands")
-/** What this phone can let another device do: everything but locking, keeping awake, input and quick actions. */
+val PC_ONLY = listOf("commands")
+/** What this phone can let another device do: everything but locking, keeping awake and quick actions. Input here means typing (the OneConnect keyboard). */
 val PHONE_GRANTS = FEATURES.filter { (it !in ACTIONS || it in PHONE_ACTIONS) && it !in PC_ONLY }
 /** Grants only the device that has the thing can offer: a phone its status, notifications and photos, a PC its input and quick actions. */
 private val SHARED_BY_OWNER = setOf("status", "notifications", "photos", "input", "commands")

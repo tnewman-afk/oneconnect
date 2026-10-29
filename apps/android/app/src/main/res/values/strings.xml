@@ -5,6 +5,30 @@
     <string name="app_wordmark" formatted="false">oneconnect</string>
     <string name="nav_sidebar" formatted="false">Devices and navigation</string>
     <string name="nav_devices" formatted="false">Devices</string>
+    <string name="nav_groups" formatted="false">Groups</string>
+    <string name="group_new" formatted="false">New group</string>
+    <string name="group_name_field" formatted="false">Group name</string>
+    <string name="group_create" formatted="false">Create group</string>
+    <string name="group_members">Devices in %1$s</string>
+    <plurals name="group_member_count">
+        <item quantity="one">%1$d device</item>
+        <item quantity="other">%1$d devices</item>
+    </plurals>
+    <string name="group_no_members" formatted="false">Choose which paired devices belong to this group.</string>
+    <string name="group_rename">Rename %1$s</string>
+    <string name="group_delete" formatted="false">Delete group</string>
+    <string name="group_delete_confirm">Delete %1$s\? Its devices stay paired.</string>
+    <string name="group_send_files">Send files to %1$s</string>
+    <plurals name="group_sent">
+        <item quantity="one">Sent to %1$d device.</item>
+        <item quantity="other">Sent to %1$d devices.</item>
+    </plurals>
+    <plurals name="group_some_failed">
+        <item quantity="one">%1$d device couldn’t take it: %2$s</item>
+        <item quantity="other">%1$d devices couldn’t take it: %2$s</item>
+    </plurals>
+    <string name="group_offline_later" formatted="false">Devices that are away get text and files when they connect while this PC is on.</string>
+    <string name="group_offline_later_phone" formatted="false">Devices that are away get text and links when they connect while this phone is on. Send files from each device’s screen.</string>
     <string name="nav_app" formatted="false">OneConnect</string>
     <string name="nav_activity" formatted="false">Activity</string>
     <string name="nav_settings" formatted="false">Settings</string>
@@ -153,6 +177,17 @@
     <string name="notifications_mute">Don’t share %1$s</string>
     <string name="notifications_unmute">Share %1$s again</string>
     <string name="notifications_muted" formatted="false">Not shared</string>
+    <string name="contacts_access" formatted="false">Show contact names</string>
+    <string name="contacts_access_help" formatted="false">Calls and texts from saved numbers show the contact’s name on the devices you allow. Your contacts stay on this phone.</string>
+    <string name="messages_none">No conversations from %1$s right now. New texts and chats show up here.</string>
+    <string name="messages_you" formatted="false">You</string>
+    <string name="messages_image" formatted="false">Sent a picture</string>
+    <string name="messages_conversation">Conversation with %1$s</string>
+    <string name="calls_incoming">%1$s is calling</string>
+    <string name="calls_ongoing">On a call with %1$s</string>
+    <string name="calls_missed">Missed call from %1$s</string>
+    <string name="calls_silence" formatted="false">Silence</string>
+    <string name="calls_unknown" formatted="false">Unknown caller</string>
     <string name="photos_recent" formatted="false">Recent photos</string>
     <string name="photos_copy">Copy %1$s to this PC</string>
     <string name="photos_access" formatted="false">Allow photo access</string>
@@ -180,6 +215,7 @@
     <string name="status_connected" formatted="false">Connected</string>
     <string name="status_connected_wifi">Connected · Wi‑Fi · %1$s ms</string>
     <string name="status_connected_tailscale">Connected · Tailscale · %1$s ms</string>
+    <string name="status_connected_bluetooth">Connected · Bluetooth · %1$s ms</string>
     <string name="status_connecting" formatted="false">Connecting…</string>
     <string name="status_paused_on">Paused on %1$s</string>
     <string name="status_asleep" formatted="false">Asleep</string>
@@ -208,6 +244,7 @@
     <string name="tab_photos" formatted="false">Photos</string>
     <string name="tab_media" formatted="false">Media</string>
     <string name="tab_notifications" formatted="false">Notifications</string>
+    <string name="tab_messages" formatted="false">Messages</string>
     <string name="tab_touchpad" formatted="false">Touchpad</string>
     <string name="tab_presenter" formatted="false">Presenter</string>
     <string name="time_today" formatted="false">Today</string>
@@ -334,9 +371,84 @@
     <string name="grant_status_description" formatted="false">Signal, network, free storage and ringer mode.</string>
     <string name="grant_notifications" formatted="false">See your notifications</string>
     <string name="grant_notifications_description" formatted="false">Reply, run their actions and dismiss them from the PC.</string>
+    <string name="grant_pc_notifications_description">Notifications from other apps on this PC also show on %1$s. It can stop one app’s from showing.</string>
+    <string name="remote_service_label" formatted="false">OneConnect remote control</string>
+    <string name="remote_service_description" formatted="false">Lets PCs you allow to type on this phone also press Back, Home and Recents, move between items, use media keys and point and tap. Nothing on screen is read or sent anywhere.</string>
+    <string name="remote_setup" formatted="false">Turn on remote control</string>
+    <string name="remote_setup_help">Lets %1$s press Back and Home, move between items and point and tap, like a TV remote.</string>
+    <string name="remote_disclosure_title" formatted="false">Turn on remote control?</string>
+    <string name="remote_disclosure_body" formatted="false">OneConnect uses Android’s accessibility service to press Back, Home and Recents, move between items, play media and tap on this phone, only for devices you let type here and only while you are connected. It does not read what is on the screen or collect anything. You can turn it off in Accessibility settings at any time.</string>
+    <string name="remote_disclosure_agree" formatted="false">Open settings</string>
+    <string name="remote_title" formatted="false">Remote</string>
+    <string name="remote_not_ready">Turn on remote control on %1$s to use Back, Home and the pointer. Its settings for this PC have the switch.</string>
+    <string name="remote_surface">Touch area: click to tap that spot on %1$s</string>
+    <string name="remote_up" formatted="false">Up</string>
+    <string name="remote_down" formatted="false">Down</string>
+    <string name="remote_left" formatted="false">Left</string>
+    <string name="remote_right" formatted="false">Right</string>
+    <string name="remote_ok" formatted="false">OK</string>
+    <string name="remote_back" formatted="false">Back</string>
+    <string name="remote_home" formatted="false">Home</string>
+    <string name="remote_recents" formatted="false">Recent apps</string>
+    <string name="remote_notifications" formatted="false">Notifications</string>
+    <string name="remote_previous" formatted="false">Previous track</string>
+    <string name="remote_play_pause" formatted="false">Play or pause</string>
+    <string name="remote_next" formatted="false">Next track</string>
+    <string name="remote_volume_down" formatted="false">Volume down</string>
+    <string name="remote_volume_up" formatted="false">Volume up</string>
+    <string name="device_settings_notes_when_active" formatted="false">Show its notifications only while I’m using this PC</string>
+    <string name="device_settings_notes_when_active_help">With more than one PC, %1$s’s notifications pop up on the one you’re at. They stay in its Notifications tab either way.</string>
+    <string name="share_input_title" formatted="false">Share this PC’s mouse and keyboard</string>
+    <string name="share_input_help">Move the pointer off that edge of this screen to use %1$s with this PC’s mouse and keyboard. Move back, or press Ctrl+Alt+Esc, to return.</string>
+    <string name="share_input_replaces" formatted="false">This replaces the device you share with now.</string>
+    <string name="share_input_off" formatted="false">Off</string>
+    <string name="share_input_left" formatted="false">To the left</string>
+    <string name="share_input_right" formatted="false">To the right</string>
+    <string name="share_input_top" formatted="false">Above</string>
+    <string name="share_input_bottom" formatted="false">Below</string>
+    <string name="bluetooth_title" formatted="false">Bluetooth when there’s no Wi‑Fi</string>
+    <string name="bluetooth_help" formatted="false">PCs paired with this phone in Bluetooth settings can reach it without a network. Large files wait for Wi‑Fi. Starts with the next connection.</string>
+    <string name="pen_title" formatted="false">Drawing tablet</string>
+    <string name="pen_help">Draw here with a stylus to draw on %1$s, with pressure and tilt. The area matches its screen.</string>
+    <string name="pen_area">Drawing area for %1$s</string>
+    <string name="phone_folders_title" formatted="false">Shared folders</string>
+    <string name="phone_folders_add" formatted="false">Share a folder</string>
+    <string name="phone_folders_help" formatted="false">Devices you let browse this phone’s files can open these folders and download from them.</string>
+    <string name="phone_folders_remove">Stop sharing %1$s</string>
+    <string name="phone_folders_missing" formatted="false">That folder isn’t shared any more.</string>
+    <string name="pc_notes_channel" formatted="false">Notifications from your PCs</string>
+    <string name="pc_notes_mute">Don’t show %1$s</string>
+    <string name="pc_notes_from">%1$s on %2$s</string>
     <string name="grant_photos" formatted="false">See your recent photos</string>
     <string name="grant_photos_description" formatted="false">Your newest photos and screenshots, to copy to the PC.</string>
     <string name="grant_input" formatted="false">Use the touchpad and keyboard</string>
+    <string name="grant_type_here" formatted="false">Type on this phone</string>
+    <string name="you_can_type_on" formatted="false">Type on it</string>
+    <string name="keyboard_name" formatted="false">OneConnect keyboard</string>
+    <string name="keyboard_ready" formatted="false">Ready for typing from your PC</string>
+    <string name="keyboard_switch" formatted="false">Switch keyboard</string>
+    <string name="keyboard_setup" formatted="false">OneConnect keyboard</string>
+    <string name="keyboard_setup_help" formatted="false">To type here from your PC, turn on the OneConnect keyboard, then choose it in a text field.</string>
+    <string name="device_settings_automations" formatted="false">Automations</string>
+    <string name="device_settings_follow_focus" formatted="false">Follow its Do Not Disturb</string>
+    <string name="device_settings_follow_focus_help">While %1$s is in Do Not Disturb, OneConnect’s notifications pause here, and on GNOME system banners turn off too.</string>
+    <string name="device_settings_battery_alert" formatted="false">Tell me when its battery is low</string>
+    <string name="device_settings_battery_alert_help">A notification when %1$s drops below 15%% and isn’t charging.</string>
+    <string name="notify_low_battery">%1$s battery is low: %2$s%%</string>
+    <string name="guest_title" formatted="false">Receive from anyone nearby</string>
+    <string name="guest_help" formatted="false">For 10 minutes, devices you haven’t paired can send you files. You accept or decline each one; they get no other access.</string>
+    <string name="guest_open" formatted="false">Open for 10 minutes</string>
+    <string name="guest_banner">Anyone nearby can send you files until %1$s. You’re asked about each one.</string>
+    <string name="guest_stop" formatted="false">Stop</string>
+    <string name="guest_send" formatted="false">Send as guest</string>
+    <string name="guest_send_named">Send a file to %1$s as a guest</string>
+    <string name="guest_sent">%1$s is on its way. The other device is asked first.</string>
+    <string name="offer_guest_title">%1$s, not paired, wants to send %2$s</string>
+    <string name="type_title">Type on %1$s</string>
+    <string name="type_area" formatted="false">Select here and type. Keys go to the field selected on the other device.</string>
+    <string name="type_help">Typing goes to the field selected on %1$s.</string>
+    <string name="type_not_ready">Choose the OneConnect keyboard on %1$s to type there.</string>
+    <string name="type_failed">Couldn’t type on %1$s.</string>
     <string name="grant_input_description" formatted="false">Move the pointer, click, scroll, type and present slides.</string>
     <string name="grant_commands" formatted="false">Run quick actions</string>
     <string name="grant_commands_description" formatted="false">Lock, sleep, shut down, mute and the actions you add in Settings.</string>
@@ -687,6 +799,9 @@
     <string name="notify_ringing_body">Stop it here or on %1$s.</string>
     <string name="notify_stop" formatted="false">Stop</string>
     <string name="notify_phone_note">%1$s on %2$s</string>
+    <string name="notify_call">%1$s is calling</string>
+    <string name="notify_call_body">On %1$s</string>
+    <string name="notify_unknown_caller" formatted="false">Unknown caller</string>
     <string name="notify_background_body" formatted="false">Files and messages keep arriving. Open OneConnect from your app launcher to see them.</string>
     <string name="settings_shortcuts" formatted="false">Shortcuts</string>
     <string name="settings_global_shortcut" formatted="false">Send clipboard with Ctrl+Alt+V from any app</string>

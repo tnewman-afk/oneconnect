@@ -1,6 +1,6 @@
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import type { Action, BatchEnvelope, ServiceResponse, PairingCode } from './model';
+import type { Action, BatchEnvelope, GroupSend, ServiceResponse, PairingCode } from './model';
 import type { ServiceFrame } from './store';
 import { t } from './i18n';
 
@@ -42,6 +42,16 @@ export async function perform(action: Action): Promise<ServiceResponse> {
 export async function selectFiles(peerId: string): Promise<BatchEnvelope> {
   if (!nativeAvailable) throw desktopOnly();
   return invoke<BatchEnvelope>('select_files', { peerId });
+}
+/** One file for a nearby device receiving from guests; null when nothing was chosen. */
+export async function selectFileAsGuest(address: string): Promise<string | null> {
+  if (!nativeAvailable) throw desktopOnly();
+  return invoke<string | null>('select_file_as_guest', { address });
+}
+/** Files for every device in a group; returns what happened per file and device. */
+export async function selectFilesForGroup(groupId: string): Promise<GroupSend[][]> {
+  if (!nativeAvailable) throw desktopOnly();
+  return invoke<GroupSend[][]>('select_files_for_group', { groupId });
 }
 /** One folder, sent whole, to a device that receives folders. */
 export async function selectFolder(peerId: string): Promise<BatchEnvelope> {
@@ -130,7 +140,8 @@ export async function publishLibraryFiles(photos: boolean): Promise<ServiceRespo
   return invoke<ServiceResponse>('publish_library_files', { photos });
 }
 /** Quick actions of the person's own and shared folders, kept by the background service. */
-export interface PcSettings { commands: { name: string; command: string }[]; folders: string[] }
+export type ShareSide = 'left' | 'right' | 'top' | 'bottom';
+export interface PcSettings { commands: { name: string; command: string }[]; folders: string[]; share?: { peerId: string; side: ShareSide } | null }
 export async function pcSettings(): Promise<PcSettings> {
   if (!nativeAvailable) throw desktopOnly();
   return invoke<PcSettings>('pc_settings');

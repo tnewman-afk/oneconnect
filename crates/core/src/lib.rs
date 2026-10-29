@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! OneConnect's local device engine. Unknown TLS identities can only pair.
 mod actions;
+mod bluetooth;
+pub use bluetooth::{BLUETOOTH_FILE_LIMIT, BLUETOOTH_UUID};
 #[cfg(test)]
 mod battery_tests;
 #[cfg(test)]
@@ -22,8 +24,15 @@ mod offers_tests;
 pub use invitation::PairingInvitation;
 mod channel;
 mod folders;
+mod groups;
+mod guest;
+pub use groups::{GroupSend, MY_DEVICES};
 #[cfg(test)]
 mod folders_tests;
+#[cfg(test)]
+mod groups_tests;
+#[cfg(test)]
+mod guest_tests;
 #[cfg(test)]
 mod permissions_tests;
 #[cfg(test)]
@@ -36,6 +45,7 @@ mod resume_tests;
 pub mod security;
 #[cfg(test)]
 mod security_tests;
+mod sends;
 pub use channel::{ChannelMessage, CHANNELS};
 mod status;
 mod sync;
@@ -210,6 +220,8 @@ pub fn validate_device_name(name: &str) -> Result<String> {
 #[derive(Debug, Clone, Copy)]
 enum Link {
     Ip(SocketAddr),
+    /// An RFCOMM stream the platform opened (bluetooth.rs).
+    Bluetooth,
     /// An in-process byte stream, standing in for non-IP transports in tests.
     #[cfg(test)]
     Memory,
@@ -218,6 +230,7 @@ impl Link {
     fn address(self) -> Option<SocketAddr> {
         match self {
             Link::Ip(address) => Some(address),
+            Link::Bluetooth => None,
             #[cfg(test)]
             Link::Memory => None,
         }
@@ -225,13 +238,15 @@ impl Link {
     fn via(self) -> &'static str {
         match self {
             Link::Ip(address) => path_name(address.ip()),
+            Link::Bluetooth => "bluetooth",
             #[cfg(test)]
             Link::Memory => "memory",
         }
     }
 }
 /// The byte stream under a session's TLS: TCP today, any reliable stream later.
-trait SessionIo: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static {}
+/// Any reliable byte stream a session can run over (TCP, Bluetooth, a test pipe).
+pub trait SessionIo: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static {}
 impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static> SessionIo for T {}
 fn path_name(ip: std::net::IpAddr) -> &'static str {
     match ip {
@@ -350,6 +365,10 @@ struct Session {
     bye_written: AtomicBool,
     /// The reader ended: the other device closed its side, or this one stopped reading.
     reader_done: AtomicBool,
+    /// A device that isn't paired sending files here (guest.rs).
+    guest: AtomicBool,
+    /// Over Bluetooth; a Wi‑Fi session for the same device is always kept instead.
+    bluetooth: AtomicBool,
 }
 impl Session {
     fn new(
@@ -376,6 +395,8 @@ impl Session {
             bye_reason: Mutex::new(None),
             bye_written: AtomicBool::new(false),
             reader_done: AtomicBool::new(false),
+            guest: AtomicBool::new(false),
+            bluetooth: AtomicBool::new(false),
         }
     }
 }
@@ -528,6 +549,10 @@ struct State {
     /// Where an accepted send starts, when the receiver kept part of it.
     resume_from: HashMap<String, u64>,
     folders_in: HashMap<String, folders::FolderIn>,
+    /// While devices that aren't paired may send here (guest.rs).
+    guest_until: Option<Instant>,
+    /// Sends kept across restarts; see sends.rs.
+    sends: Vec<sends::PendingSend>,
     /// Text for offline devices, sent when they connect.
     outbox: Vec<offers::Queued>,
 }
@@ -655,6 +680,8 @@ impl Engine {
             grant_requests: vec![],
             history_retention_days: retention,
             file_offers: vec![],
+            groups: vec![],
+            guest_until: None,
         };
         let engine = Arc::new(Self {
             config,
@@ -682,6 +709,8 @@ impl Engine {
                 accepted_offers: HashMap::new(),
                 resume_from: HashMap::new(),
                 folders_in: HashMap::new(),
+                guest_until: None,
+                sends: vec![],
                 outbox: vec![],
             }),
             runtime,
@@ -699,6 +728,8 @@ impl Engine {
         });
         lock(&engine.state).snapshot.shared_items = engine.read_shared_items()?;
         engine.load_outbox(&mut lock(&engine.state));
+        let groups = engine.load_groups();
+        lock(&engine.state).snapshot.groups = groups;
         let acceptor = TlsAcceptor::from(engine.identity.server()?);
         let weak = Arc::downgrade(&engine);
         let handle = engine.runtime.spawn(async move {
@@ -738,6 +769,7 @@ impl Engine {
         engine.start_beacon();
         engine.start_reconnect();
         engine.start_housekeeping();
+        engine.resume_sends();
         Ok(engine)
     }
     /// Port 0 binds any free port. Otherwise prefer the saved port inside the
@@ -1274,6 +1306,8 @@ impl Engine {
             (session, self.save_trust(&s))
         };
         self.remove_partials(Some(peer));
+        self.forget_sends_to(peer);
+        self.leave_groups(peer);
         if let Some(session) = session {
             let _ = session.tx.try_send(Frame::Control(Control::Unpair));
             for h in lock(&session.abort).drain(..) {
@@ -1288,7 +1322,15 @@ impl Engine {
     pub fn set_permission(&self, peer: &str, permission: &str, value: &str) -> Result<()> {
         ensure!(
             GRANT_FEATURES.contains(&permission)
-                || ["proximity", "calls", "screenshots"].contains(&permission),
+                || [
+                    "proximity",
+                    "calls",
+                    "screenshots",
+                    "batteryAlert",
+                    "followFocus",
+                    "notesWhenActive"
+                ]
+                .contains(&permission),
             "Unknown sharing permission"
         );
         let allowed = match value {
@@ -1323,6 +1365,9 @@ impl Engine {
                 "proximity" => paired.permissions.lock_when_away = allowed,
                 "calls" => paired.permissions.pause_for_calls = allowed,
                 "screenshots" => paired.permissions.send_screenshots = allowed,
+                "batteryAlert" => paired.permissions.alert_low_battery = allowed,
+                "followFocus" => paired.permissions.follow_focus = allowed,
+                "notesWhenActive" => paired.permissions.notes_when_active = allowed,
                 "notifications" => paired.permissions.share_notifications = allowed,
                 "input" => paired.permissions.remote_input = allowed,
                 "commands" => paired.permissions.run_commands = allowed,
@@ -1546,6 +1591,7 @@ impl Engine {
             metadata.len() <= protocol::MAX_FILE_SIZE,
             "File exceeds the 10 GiB transfer limit"
         );
+        self.check_bluetooth_size(peer, metadata.len())?;
         let name = shared_name
             .or_else(|| path.file_name().and_then(|n| n.to_str()))
             .context("File name must be valid Unicode")?
@@ -1565,55 +1611,20 @@ impl Engine {
             started_at: now(),
             folder: None,
         })?;
-        let e = self.clone();
-        let path = path.to_path_buf();
-        let peer = peer.to_string();
-        let task = self.runtime.spawn(async move {
-            let mut session = session;
-            loop {
-                let sender = session.tx.clone();
-                let resumable = e.peer_lists(&peer, "files.resume");
-                let Err(mut err) = e
-                    .send_file_async(
-                        &peer,
-                        session.clone(),
-                        id,
-                        &path,
-                        (&name, metadata.len()),
-                        if library {
-                            Origin::Library
-                        } else {
-                            Origin::Picked
-                        },
-                    )
-                    .await
-                else {
-                    break;
-                };
-                // A device that can resume gets the file again when it returns.
-                let gone = session.tx.is_closed()
-                    || !e
-                        .authorized_session(&peer)
-                        .is_ok_and(|s| Arc::ptr_eq(&s, &session));
-                if resumable && gone {
-                    if e.await_resume(&peer, &id.to_string(), &session).await {
-                        if let Ok(next) = e.authorized_session(&peer) {
-                            session = next;
-                            continue;
-                        }
-                    }
-                    err = anyhow::anyhow!("Device disconnected");
-                }
-                if e.transfer_status(&id.to_string()) != "failed" {
-                    e.update_transfer(&id.to_string(), "failed", None, Some(err.to_string()));
-                }
-                let _ = sender
-                    .send(Frame::Control(Control::Cancel { id: id.to_string() }))
-                    .await;
-                break;
-            }
-        });
-        self.track_task(task.abort_handle());
+        let send = sends::PendingSend {
+            id: id_text.clone(),
+            peer: peer.into(),
+            path: path.to_path_buf(),
+            name,
+            size: metadata.len(),
+            folder: false,
+            queued_at: now(),
+        };
+        // Files picked by the person outlast a restart; library downloads don't.
+        if !library {
+            self.remember_send(send.clone());
+        }
+        self.spawn_file_send(send, Some(session), library);
         Ok(id_text)
     }
     pub fn cancel_transfer(&self, id: &str) -> Result<()> {
@@ -2077,6 +2088,7 @@ impl Engine {
                 port: local.port,
                 paired: trusted,
                 invitation,
+                guest: false,
             }),
         )
         .await?;
@@ -2092,6 +2104,7 @@ impl Engine {
             port,
             paired,
             invitation,
+            guest,
         }) = hello
         else {
             bail!("Expected device identity");
@@ -2112,6 +2125,20 @@ impl Engine {
                 && port != 0,
             "Invalid device identity"
         );
+        // A guest (guest.rs) may only dial in while the window is open and
+        // never as a paired device or with an invitation.
+        let guest_deadline = if guest {
+            ensure!(
+                accepts_invitation && invitation.is_none() && !trusted,
+                "Unexpected guest"
+            );
+            Some(
+                Self::guest_deadline(&lock(&self.state))
+                    .context("This device isn’t receiving from guests right now")?,
+            )
+        } else {
+            None
+        };
         let session_id = hex::encode(exporter);
         let mut transcript = Sha256::new();
         transcript.update(b"oneconnect-pair-v1");
@@ -2127,7 +2154,7 @@ impl Engine {
         let (tx, mut rx) = mpsc::channel(32);
         let session = Arc::new(Session::new(
             session_id.clone(),
-            Instant::now() + PAIRING_TIMEOUT,
+            guest_deadline.unwrap_or(Instant::now() + PAIRING_TIMEOUT),
             tx,
             !accepts_invitation,
             liveness_interval(&local.device_type, &device_type),
@@ -2150,16 +2177,28 @@ impl Engine {
                 state.sessions.len() < 16 || state.sessions.contains_key(&peer_id),
                 "Too many device sessions"
             );
+            ensure!(
+                !guest || !state.sessions.contains_key(&peer_id),
+                "Device is busy"
+            );
+            session.guest.store(guest, Ordering::SeqCst);
+            let bluetooth = matches!(link, Link::Bluetooth);
+            session.bluetooth.store(bluetooth, Ordering::SeqCst);
             if let Some(existing) = state.sessions.get(&peer_id).cloned() {
                 // Both devices may dial. Each side keeps the connection dialed by
                 // the lower identity; a newer dial from the same side replaces a
                 // stale one. Both sides decide alike, so exactly one survives.
                 let lower_dials = |dialed_locally: bool| dialed_locally == (local.id < peer_id);
                 // A pairing being checked is never replaced by a repeat dial.
-                let keep_existing = (lower_dials(existing.dialed_locally)
-                    && !lower_dials(session.dialed_locally))
-                    || (!existing.authorized.load(Ordering::SeqCst)
-                        && existing.dialed_locally == session.dialed_locally);
+                let existing_bluetooth = existing.bluetooth.load(Ordering::SeqCst);
+                // Wi‑Fi beats Bluetooth whichever came first.
+                let keep_existing = if bluetooth != existing_bluetooth {
+                    bluetooth
+                } else {
+                    (lower_dials(existing.dialed_locally) && !lower_dials(session.dialed_locally))
+                        || (!existing.authorized.load(Ordering::SeqCst)
+                            && existing.dialed_locally == session.dialed_locally)
+                };
                 if keep_existing {
                     duplicate = true;
                 } else {
@@ -2208,7 +2247,7 @@ impl Engine {
                 peer.presence = Presence::Connected;
                 peer.last_seen = now();
                 peer.permissions = permissions;
-                peer.via = Some(link.via().into());
+                peer.via = Some(if guest { "guest" } else { link.via() }.into());
                 // The identity exchange is authenticated by the pinned certificate.
                 // Keep the saved record current so a restart shows the new name
                 // and dials the address the device is listening on now.
@@ -2239,7 +2278,7 @@ impl Engine {
                     );
                     state.snapshot.peers.push(peer);
                 }
-                if !session.authorized.load(Ordering::SeqCst) {
+                if !session.authorized.load(Ordering::SeqCst) && !guest {
                     state.snapshot.pairing_requests.push(PairingRequest {
                         id: session_id.clone(),
                         peer_id: peer_id.clone(),
@@ -2444,6 +2483,7 @@ impl Engine {
         session: Arc<Session>,
     ) -> Result<()> {
         let mut incoming = resume::IncomingFiles::default();
+        let guest = session.guest.load(Ordering::SeqCst);
         let mut seen = HashSet::new();
         let mut last_library_request: Option<Instant> = None;
         let mut profile_revision = 0;
@@ -2597,9 +2637,11 @@ impl Engine {
                     )?;
                 }
                 frame => {
+                    // A guest may only offer files (guest.rs); nothing else.
                     ensure!(
-                        session.authorized.load(Ordering::SeqCst)
-                            && lock(&self.state).trusted.contains_key(peer),
+                        (session.authorized.load(Ordering::SeqCst)
+                            && lock(&self.state).trusted.contains_key(peer))
+                            || (guest && Self::guest_frame(&frame)),
                         "Unpaired device attempted a protected action"
                     );
                     let (frame, placement) = self.place(peer, frame)?;
@@ -2876,10 +2918,11 @@ impl Engine {
                                     }));
                                     return Ok(None);
                                 }
-                                if !state
-                                    .trusted
-                                    .get(peer)
-                                    .is_some_and(|p| p.permissions.receive_files)
+                                if !guest
+                                    && !state
+                                        .trusted
+                                        .get(peer)
+                                        .is_some_and(|p| p.permissions.receive_files)
                                 {
                                     permit.send(Frame::Control(Control::FileResult {
                                         id: id.clone(),
@@ -2888,22 +2931,40 @@ impl Engine {
                                     }));
                                     return Ok(None);
                                 }
+                                // A guest's files are always asked about.
                                 if matches!(placement, folders::Placement::Plain)
-                                    && state
-                                        .trusted
-                                        .get(peer)
-                                        .is_some_and(|p| p.permissions.ask_files)
+                                    && (guest
+                                        || state
+                                            .trusted
+                                            .get(peer)
+                                            .is_some_and(|p| p.permissions.ask_files))
                                 {
                                     // Ask the person; a sender that understands waits longer.
                                     if Self::hold_offer(
                                         &mut state, peer, &id, &name, size, &sha256, None,
                                     ) {
-                                        let waits = state.snapshot.peers.iter().any(|p| {
-                                            p.id == peer
-                                                && p.capabilities
-                                                    .as_ref()
-                                                    .is_some_and(|c| c.contains_key("files.ask"))
-                                        });
+                                        let guest_name = state
+                                            .snapshot
+                                            .peers
+                                            .iter()
+                                            .find(|p| p.id == peer)
+                                            .map(|p| p.name.clone())
+                                            .filter(|_| guest);
+                                        if let Some(offer) = state
+                                            .snapshot
+                                            .file_offers
+                                            .iter_mut()
+                                            .find(|o| o.id == id)
+                                        {
+                                            offer.guest_name = guest_name;
+                                        }
+                                        let waits = guest
+                                            || state.snapshot.peers.iter().any(|p| {
+                                                p.id == peer
+                                                    && p.capabilities.as_ref().is_some_and(|c| {
+                                                        c.contains_key("files.ask")
+                                                    })
+                                            });
                                         if waits {
                                             permit.send(Frame::Control(Control::FileWaiting {
                                                 id: id.clone(),
@@ -3309,7 +3370,11 @@ impl Engine {
         let allowed = state
             .trusted
             .get(peer)
-            .is_some_and(|p| p.permissions.receive_files);
+            .is_some_and(|p| p.permissions.receive_files)
+            || state
+                .sessions
+                .get(peer)
+                .is_some_and(|s| s.guest.load(Ordering::SeqCst));
         let active = state.snapshot.transfers.iter().any(|t| {
             t.id == id && t.peer_id == peer && t.direction == "receive" && t.status == "receiving"
         });

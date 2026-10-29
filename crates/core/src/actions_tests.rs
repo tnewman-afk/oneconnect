@@ -188,6 +188,16 @@ fn proximity_lock_is_a_local_setting_never_sent_as_a_grant() {
     until(|| grants(&phone, &pc_id).iter().any(|g| g == "ring"));
     assert!(!grants(&phone, &pc_id).iter().any(|g| g == "proximity"));
     assert!(phone.request_grant(&pc_id, "proximity").is_err());
+    // The low-battery automation is local in the same way.
+    pc.set_permission(&phone_id, "batteryAlert", "allow")
+        .unwrap();
+    assert!(pc
+        .snapshot()
+        .peers
+        .iter()
+        .any(|p| p.id == phone_id && p.permissions.alert_low_battery));
+    assert!(!grants(&phone, &pc_id).iter().any(|g| g == "batteryAlert"));
+    assert!(phone.request_grant(&pc_id, "batteryAlert").is_err());
     phone.stop();
     pc.stop();
 }

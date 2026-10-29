@@ -323,6 +323,7 @@ fn a_silent_device_goes_offline_after_three_missed_pings() {
                 device_type: "desktop".into(),
                 port: 1,
                 paired: false,
+                guest: false,
                 invitation: None,
             }),
         )

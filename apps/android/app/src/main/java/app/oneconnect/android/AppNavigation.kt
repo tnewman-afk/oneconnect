@@ -63,12 +63,19 @@ class NavigationCallbacks(
     destination: Destination, onDestination: (Destination) -> Unit,
     selectedId: String?, onSelect: (String?) -> Unit,
     navigation: NavigationCallbacks, device: DeviceCallbacks,
+    onGroup: GroupAction = { _, _ -> },
     settings: @Composable () -> Unit,
 ) {
+    var newGroup by remember { mutableStateOf(false) }
+    if (newGroup) GroupNameDialog("", stringResource(R.string.group_create), { newGroup = false }) { name ->
+        newGroup = false
+        onGroup("createGroup", mapOf("name" to kotlinx.serialization.json.JsonPrimitive(name), "members" to kotlinx.serialization.json.JsonArray(emptyList())))
+    }
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         val twoPane = maxWidth >= 840.dp
         val selected = state.snapshot.peers.find { it.id == selectedId }
-        val pushed = !twoPane && destination == Destination.DEVICES && selected != null
+        val group = state.snapshot.groups.find { groupSelection(it.id) == selectedId }
+        val pushed = !twoPane && destination == Destination.DEVICES && (selected != null || group != null)
         BackHandler(enabled = pushed) { onSelect(null) }
         BackHandler(enabled = !pushed && destination != Destination.DEVICES) { onDestination(Destination.DEVICES) }
         val type = if (pushed) NavigationSuiteType.None else NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo())
@@ -100,15 +107,17 @@ class NavigationCallbacks(
                     when (destination) {
                         Destination.DEVICES -> when {
                             twoPane -> Row(Modifier.fillMaxSize()) {
-                                DevicesList(state, motion, selectedId, navigation, device, { onSelect(it) }, Modifier.width(360.dp))
+                                DevicesList(state, motion, selectedId, navigation, device, { onSelect(it) }, { newGroup = true }, Modifier.width(360.dp))
                                 VerticalDivider()
                                 Box(Modifier.weight(1f)) {
                                     if (selected != null) DeviceScreen(selected, state, motion, onBack = null, callbacks = device)
+                                    else if (group != null) GroupScreen(group, state, onBack = null, onGroup = onGroup, paste = device.paste)
                                     else EmptyCard(Icons.Outlined.Devices, stringResource(R.string.phone_choose_device), stringResource(R.string.phone_nothing_open))
                                 }
                             }
                             selected != null -> DeviceScreen(selected, state, motion, onBack = { onSelect(null) }, callbacks = device)
-                            else -> DevicesList(state, motion, null, navigation, device, { onSelect(it) }, Modifier.fillMaxSize())
+                            group != null -> GroupScreen(group, state, onBack = { onSelect(null) }, onGroup = onGroup, paste = device.paste)
+                            else -> DevicesList(state, motion, null, navigation, device, { onSelect(it) }, { newGroup = true }, Modifier.fillMaxSize())
                         }
                         Destination.ACTIVITY -> ActivityScreen(state.snapshot, device.activity, device.savedToDownloads)
                         Destination.SETTINGS -> settings()
@@ -119,7 +128,7 @@ class NavigationCallbacks(
     }
 }
 
-@Composable private fun DevicesList(state: AppState, motion: Boolean, selectedId: String?, navigation: NavigationCallbacks, device: DeviceCallbacks, onSelect: (String) -> Unit, modifier: Modifier) {
+@Composable private fun DevicesList(state: AppState, motion: Boolean, selectedId: String?, navigation: NavigationCallbacks, device: DeviceCallbacks, onSelect: (String) -> Unit, onNewGroup: () -> Unit, modifier: Modifier) {
     val snapshot = state.snapshot
     val outgoing = state.outgoingConnection
     val requests = snapshot.pairingRequests.filter { !(it.id == outgoing?.receipt?.pairingRequestId && it.peerId == outgoing.receipt.peerId) }
@@ -158,6 +167,7 @@ class NavigationCallbacks(
         item { SectionHeading(stringResource(R.string.phone_your_devices)) }
         if (yours.isEmpty()) item { EmptyCard(Icons.Outlined.Devices, stringResource(R.string.devices_empty_title), stringResource(R.string.devices_empty_body)) }
         items(yours, key = { it.id }) { peer -> DeviceCard(peer, state, motion, peer.id == selectedId, navigation.unread(peer.id), { onSelect(peer.id) }, device) }
+        if (yours.isNotEmpty()) groupsSection(state, selectedId, onSelect, onNewGroup)
         if (nearby.isNotEmpty()) {
             item { SectionHeading(stringResource(R.string.nearby_title)) }
             items(nearby, key = { "nearby-${it.id}" }) { peer ->
@@ -166,6 +176,14 @@ class NavigationCallbacks(
                         Icon(deviceIcon(peer), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(peer.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 12.dp).weight(1f))
                         val label = stringResource(R.string.nearby_add_named, peer.name, peer.platform)
+                        // Guest sharing (4.10): one file to a device that's open to anyone nearby, without pairing.
+                        val guestLabel = stringResource(R.string.guest_send_named, peer.name)
+                        val context = androidx.compose.ui.platform.LocalContext.current
+                        val pickGuestFile = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+                            if (uri != null) ConnectionRepository.launch { ConnectionRepository.sendAsGuest(context, peer.address, uri) }
+                        }
+                        TextButton(onClick = { pickGuestFile.launch(arrayOf("*/*")) }, enabled = state.running && peer.address.isNotBlank(),
+                            modifier = Modifier.semantics { contentDescription = guestLabel }) { Text(stringResource(R.string.guest_send)) }
                         FilledTonalButton(onClick = { device.command("connect", listOf("address" to peer.address)) }, enabled = state.running && outgoing == null && peer.address.isNotBlank(),
                             modifier = Modifier.semantics { contentDescription = label }) { Text(stringResource(R.string.action_add)) }
                     }

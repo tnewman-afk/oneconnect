@@ -63,7 +63,8 @@
           "/usr/share/kio/servicemenus/oneconnect-send.desktop": "linux/oneconnect-send.desktop",
           "/usr/share/nemo/actions/oneconnect-send.nemo_action": "linux/oneconnect-send.nemo_action",
           "/usr/share/Thunar/sendto/oneconnect-send.desktop": "linux/oneconnect-send-thunar.desktop",
-          "/usr/share/nautilus-python/extensions/oneconnect-send.py": "linux/oneconnect-send-nautilus.py"
+          "/usr/share/nautilus-python/extensions/oneconnect-send.py": "linux/oneconnect-send-nautilus.py",
+          "/usr/lib/udev/rules.d/70-oneconnect-uinput.rules": "linux/70-oneconnect-uinput.rules"
         }
       },
       "rpm": {
@@ -71,7 +72,8 @@
           "/usr/share/kio/servicemenus/oneconnect-send.desktop": "linux/oneconnect-send.desktop",
           "/usr/share/nemo/actions/oneconnect-send.nemo_action": "linux/oneconnect-send.nemo_action",
           "/usr/share/Thunar/sendto/oneconnect-send.desktop": "linux/oneconnect-send-thunar.desktop",
-          "/usr/share/nautilus-python/extensions/oneconnect-send.py": "linux/oneconnect-send-nautilus.py"
+          "/usr/share/nautilus-python/extensions/oneconnect-send.py": "linux/oneconnect-send-nautilus.py",
+          "/usr/lib/udev/rules.d/70-oneconnect-uinput.rules": "linux/70-oneconnect-uinput.rules"
         }
       }
     }

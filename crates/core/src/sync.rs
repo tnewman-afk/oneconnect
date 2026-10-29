@@ -11,7 +11,7 @@ const BEACON_INTERVAL: Duration = Duration::from_secs(300);
 const HOUSEKEEPING_INTERVAL: Duration = Duration::from_secs(10);
 
 /// What the engine itself can do; platforms add what their providers share.
-const ENGINE_FEATURES: [&str; 13] = [
+const ENGINE_FEATURES: [&str; 14] = [
     "files",
     "files.ask",
     "files.resume",
@@ -25,6 +25,7 @@ const ENGINE_FEATURES: [&str; 13] = [
     "grants.request",
     "receipts",
     "status",
+    "status.dnd",
 ];
 
 impl Engine {
@@ -591,6 +592,7 @@ impl Engine {
                 drop(engine);
                 tokio::time::sleep(HOUSEKEEPING_INTERVAL).await;
                 let Some(engine) = weak.upgrade() else { break };
+                engine.expire_guest_window();
                 let mut state = lock(&engine.state);
                 if !state.pending_offers.is_empty() || !state.accepted_offers.is_empty() {
                     Self::expire_offers(&mut state);

@@ -25,6 +25,7 @@ pub async fn monitor(engine: Weak<Engine>) {
     let mut ringing: Option<(String, Instant, platform::Ring)> = None;
     let mut awake: Option<platform::Awake> = None;
     let mut online: HashMap<String, bool> = HashMap::new();
+    let mut focus = crate::focus::Focus::default();
     loop {
         tokio::select! {
             _ = signal.notified() => {}
@@ -50,6 +51,7 @@ pub async fn monitor(engine: Weak<Engine>) {
             engine.finish_open(&peer, error);
         }
         let snapshot = engine.snapshot();
+        focus.apply(&snapshot).await;
         // Proximity lock: an opted-in device left (not paused on purpose).
         if !departed(&online, &snapshot.peers).is_empty() {
             let _ = platform::lock().await;

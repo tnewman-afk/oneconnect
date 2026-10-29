@@ -2,6 +2,40 @@
 
 For the next agent picking up this work. Read the latest follow-up first, then `plan.md` → phase progress (§14). Earlier sections retain the history of their own verification.
 
+## 29 October, night: Phase 4 built (branch `phase-4b`)
+
+Every Phase 4 item is built; `plan.md` → Phase 4 table has each one's scope, tests and what is left. What still stands between Phase 4 and its gate:
+
+- **Security reviews before release:** guest sharing (4.10) and the remote-control accessibility service (4.5), as the gate asks.
+- **Physical-device checks** (`docs/VALIDATION.md`): telephony with real dialer and messaging apps (4.12), pen with a real stylus (4.6), shared mouse and keyboard across two PCs (4.7), Bluetooth between real devices (4.11), Linux notifications on a GNOME/KDE session (4.13), remote control on a phone or Android TV (4.5).
+- **Not built, by limit or decision:** a Linux PC as the controlling side of shared mouse and keyboard (needs the InputCapture portal + libei) and Wayland receivers; message search/history and MMS pictures on the PC (notification-based telephony, decision A); Windows PC → phone notifications (no listener for unpackaged apps); text from guests (declined so everything from a stranger is asked about); Android sends across an app restart.
+- **Checks run locally on `8fc7d9e`** (GitHub Actions still blocked by billing): Windows fmt, strict workspace Clippy, workspace tests (117 core, 25 daemon, 3 IPC, FFI), shared strings, desktop build and 167 tests, fixture IPC test, desktop native release tests (32), Android native libs, assemble/androidTest/bundleRelease, unit tests and lint; Linux (WSL) fmt, Clippy, workspace tests, desktop native tests (33); emulator API 36: UI suite 26/26 (it caught a phone-width group bug, fixed), peer rounds 1–3 pass, report verifier passes.
+
+## 29 October, late: Phase 4 build-out (branch `phase-4b`, pushed, no PR yet)
+
+The owner asked to build all of Phase 4. Stopped here because the laptop battery was running out.
+
+- **Done on `phase-4b`** (each item has its own commit; `plan.md` → Phase 4 table has the details):
+  - durable sends;
+  - device groups: engine, desktop and Android;
+  - 4.4 PC → phone keyboard (`RemoteKeyboard.kt`, desktop `TypePad.tsx`; the window may send only text and named keys on `input`);
+  - 4.9 Automations (low-battery alert, grouped presets);
+  - 4.10 Guest sharing (`guest.rs`; **needs a security review before release**);
+  - 4.8 Focus sync, phone → PC (`status.dnd`, `followFocus`, `crates/daemon/src/focus.rs`).
+  - 4.11 Bluetooth fallback (core `bluetooth.rs`, Android `BluetoothLink.kt`, daemon `bluetooth.rs`; Wi‑Fi always wins);
+  - 4.7 shared mouse and keyboard, Windows controlling (`share.rs`, `keymap.rs`; receivers Windows, X11, Android tablets);
+  - 4.6 drawing tablet (`pen` channel, Android `PenTablet.kt`, daemon `pen.rs`, udev rule in deb/rpm);
+  - 4.5 remote control (`RemoteControl.kt` accessibility service, desktop `RemotePad.tsx`; **needs a security review before release**);
+  - 4.13 Linux PC → phone notifications (`notes.rs`, `PcNotifications.kt`) and folders shared from the phone (`PhoneFolders.kt`, desktop `PhoneFolders.tsx`);
+  - 4.12 calls, messages and contact names, the Play-safe part (`Telephony.kt`; desktop `CallBar`/`MessagesPanel` in `PhoneShared.tsx`; host `phone_note`). No SMS or call-log permission; contacts optional.
+- **Last commit, focus sync:** the core tests, desktop build plus 162 tests, Android unit tests and lint, and workspace Clippy passed. The new host test `a_followed_phone_in_do_not_disturb_pauses_notifications` then passed too (desktop native 32/32).
+- **Not yet run on Linux/WSL or the emulator** since PR #4: the Android UI test `aGroupChoosesItsDevicesAndSendsToAllOfThem` is new, so raise the suite count from 25 to 26 in `scripts/test-android-ui.mjs` (its `OK (25 tests)` assert) and `docs/benchmarks/verify-android-qr-integration.mjs` (`ui.tests` 25) before the next emulator run. Rebuild native libs and APKs first (the FFI changed). Stop the dev app before peer rounds (port 45454).
+- **Remaining Phase 4:**
+  - 4.12 leftovers: message search/history, MMS pictures on the PC (see plan row);
+  - 4.7 leftovers: a Linux PC as the controlling side (InputCapture portal + libei) and Wayland receivers;
+- **Gaps closed 29 Oct:** folders from Android (`OutgoingTrees.kt`), guest sends from Android, folders to offline group members, notification routing to the PC in use. Text from guests is declined by decision (see plan 4.10). Android sends don't survive an app restart (staged copies are cleared).
+- **Then:** open a PR from `phase-4b` and merge (GitHub Actions is still blocked by billing; run checks locally as above).
+
 ## 29 October: PR #3 merged, local CI, Phase 4 started
 
 - **PR #3 merged** into `main` (`db9187b`) with every GitHub check green. Two CI fixes went in with it: the Android report verifier now takes the test count from the report (it still expected 12 of the 25 tests), and emulator APK installs get 3 minutes (a fresh CI emulator hit the 30-second adb limit).
@@ -20,6 +54,9 @@ For the next agent picking up this work. Read the latest follow-up first, then `
   - Remaining in 4.2: send queues that survive a sender restart, and folders from Android.
 - **Owner's dev environment:** my first local `npm ci` (blocked by the running dev app's `esbuild.exe`) had deleted most of `apps/desktop/node_modules`. It was restored by copying the missing entries from a clean install of the same lockfile without overwriting anything; the top-level listing now matches and the build and tests run in the main checkout. If the dev server misbehaves, stop it and run `npm ci --prefix apps/desktop`.
 - **Emulator pass on `phase-4` (`313ece1` code, API 36, dev app stopped):** UI suite 25/25; peer rounds 1–3 pass (round 1 now passes too, so the earlier failure was the dev daemon on port 45454); report verifier passes. New `--folders-and-resume` round on the real Android engine: a nested folder arrives with every file in place and identical; a 64 MiB desktop → phone file cut at 16.9 MB (the desktop dials the phone over `adb forward`, replacing its session) waits, continues from 17.4 MB rather than from zero, and lands identical with no partial left. The interruption needs the desktop's identity to sort first, so the script exits 3 for "run this round again" (about half of rounds); it is not in CI yet. Removing `adb reverse` does not cut live connections. Report: `.artifacts/android-integration/phase4/result.json`.
+- **PR #4 merged** (`5eaa36b`) without GitHub checks (billing); work continues on `phase-4b`.
+- **Durable sends (`phase-4b`):** `sends.rs` keeps unfinished sends to resume-capable devices in sealed `sends.bin`; after a restart they wait and continue. The shared `drive_send` replaced both send loops; it must *await* its final `Cancel` (a non-waiting send lost it under backpressure; `permissions_tests::negative_completion…` caught that).
+- **Device groups (`phase-4b`):** engine (`groups.rs`, sealed `groups.bin`, daemon actions, `groups` event) and desktop (sidebar Groups, `GroupPage.tsx`, `select_files_for_group`, "It's mine" → My devices). Android ignores the `groups` event until it gets its screens. Checks: Windows/Linux fmt, Clippy, 105–107 core tests, desktop native, desktop build + 158 tests including axe on a group page, Android unit tests and lint.
 - **Next:** the rest of 4.2, 4.3 device groups and 4.4 the PC → phone keyboard. Open a PR from `phase-4` when ready; GitHub CI will not run until billing is fixed.
 
 ## 28 October decision: Phase 2 manual checks waived

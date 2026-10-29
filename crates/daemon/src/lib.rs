@@ -2,10 +2,16 @@
 //! Same-user IPC for the desktop background process. No TCP control endpoint.
 pub mod actions;
 pub mod battery;
+pub mod bluetooth;
 pub mod channels;
 pub mod clipboard;
 pub mod device;
+pub mod focus;
+pub mod keymap;
 pub mod media;
+pub mod notes;
+pub mod pen;
+pub mod share;
 pub mod system;
 use anyhow::{ensure, Context, Result};
 use oneconnect_core::Engine;
@@ -207,6 +213,14 @@ pub fn dispatch(engine: &Arc<Engine>, request: Value) -> Value {
             .and_then(Value::as_str)
             .with_context(|| format!("Missing {k}"))
     }
+    fn members(v: &Value) -> Result<Vec<String>> {
+        v.get("members")
+            .and_then(Value::as_array)
+            .context("Missing members")?
+            .iter()
+            .map(|m| m.as_str().map(str::to_owned).context("Invalid member"))
+            .collect()
+    }
     let mut connection = None;
     let mut invitation = None;
     let result = (|| -> Result<Option<String>> {
@@ -317,6 +331,40 @@ pub fn dispatch(engine: &Arc<Engine>, request: Value) -> Value {
             "send_folder" => {
                 return Ok(Some(engine.send_folder(
                     field(&request, "peerId")?,
+                    Path::new(field(&request, "path")?),
+                )?))
+            }
+            "create_group" => {
+                return Ok(Some(
+                    engine.create_group(field(&request, "name")?, &members(&request)?)?,
+                ))
+            }
+            "rename_group" => {
+                engine.rename_group(field(&request, "groupId")?, field(&request, "name")?)?
+            }
+            "set_group_members" => {
+                engine.set_group_members(field(&request, "groupId")?, &members(&request)?)?
+            }
+            "delete_group" => engine.delete_group(field(&request, "groupId")?)?,
+            "add_to_my_devices" => engine.add_to_my_devices(field(&request, "peerId")?)?,
+            "send_text_to_group" => {
+                return Ok(Some(serde_json::to_string(&engine.send_text_to_group(
+                    field(&request, "groupId")?,
+                    field(&request, "text")?,
+                    field(&request, "kind")?,
+                )?)?))
+            }
+            "send_to_group" => {
+                return Ok(Some(serde_json::to_string(&engine.send_to_group(
+                    field(&request, "groupId")?,
+                    Path::new(field(&request, "path")?),
+                )?)?))
+            }
+            "open_guest_window" => engine.open_guest_window()?,
+            "close_guest_window" => engine.close_guest_window(),
+            "send_as_guest" => {
+                return Ok(Some(engine.send_as_guest(
+                    field(&request, "address")?,
                     Path::new(field(&request, "path")?),
                 )?))
             }

@@ -29,6 +29,7 @@ class ConnectionService : Service() {
     private var lastPairingId: String? = null
     private var lastMessageId: String? = null
     private val completedFiles = mutableSetOf<String>()
+    private var lastPeers: Map<String, Peer> = emptyMap()
     private val offered = mutableSetOf<String>()
     private val owner = java.util.UUID.randomUUID().toString()
     private var batteryObserver: BatteryObserver? = null
@@ -38,6 +39,8 @@ class ConnectionService : Service() {
     private var activityNotifications: ActivityNotifications? = null
     private var lastConnected: List<String>? = null
     private var ringer: Ringer? = null
+    private var pcNotifications: PcNotifications? = null
+    private var bluetoothLink: BluetoothLink? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -45,6 +48,7 @@ class ConnectionService : Service() {
         manager.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.phone_channel_connections), NotificationManager.IMPORTANCE_LOW))
         manager.createNotificationChannel(NotificationChannel(ALERT_CHANNEL, getString(R.string.phone_channel_items), NotificationManager.IMPORTANCE_DEFAULT))
         manager.createNotificationChannel(NotificationChannel(PAIRING_CHANNEL, getString(R.string.phone_channel_pairing), NotificationManager.IMPORTANCE_HIGH))
+        pcNotifications = PcNotifications(this)
         ringer = Ringer(this) { peer -> scope.launch { ConnectionRepository.stopAction(peer, "ring") } }
         activityNotifications = ActivityNotifications(this) { media, action, position ->
             scope.launch { ConnectionRepository.command("mediaCommand", "peerId" to media.peerId, "sessionId" to media.status.sessionId,
@@ -77,6 +81,16 @@ class ConnectionService : Service() {
                 if (text != null) getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText(getString(R.string.app_name), text))
                 return START_NOT_STICKY
             }
+            // A PC's notification swiped away here, or "Don't show" for its app.
+            DISMISS_PC_NOTE, MUTE_PC_APP -> {
+                val peer = intent.getStringExtra("peerId").orEmpty()
+                val dismiss = intent.action == DISMISS_PC_NOTE
+                val value = intent.getStringExtra(if (dismiss) "key" else "app").orEmpty()
+                scope.launch {
+                    ConnectionRepository.channelSend(peer, "notifications", if (dismiss) "dismiss" else "mute", kotlinx.serialization.json.buildJsonObject { put(if (dismiss) "key" else "app", kotlinx.serialization.json.JsonPrimitive(value)) }) // not interface text
+                }
+                return START_NOT_STICKY
+            }
             MEDIA_ACTION -> {
                 val peer = intent.getStringExtra("peerId").orEmpty()
                 val session = intent.getStringExtra("sessionId").orEmpty()
@@ -95,6 +109,8 @@ class ConnectionService : Service() {
                         statusObserver = null
                         phoneShare?.close()
                         phoneShare = null
+                        bluetoothLink?.close()
+                        bluetoothLink = null
                         stopForeground(STOP_FOREGROUND_REMOVE)
                         stopSelf()
                     }
@@ -115,6 +131,7 @@ class ConnectionService : Service() {
                             batteryObserver = BatteryObserver(applicationContext, scope, owner).also { it.start() }
                             statusObserver = StatusObserver(applicationContext, scope, owner).also { it.start() }
                             phoneShare = PhoneShare(applicationContext, scope).also { it.start() }
+                            bluetoothLink = BluetoothLink(applicationContext, scope).also { it.start() }
                         }
                     }
                     lastMessageId = ConnectionRepository.state.value.snapshot.received.lastOrNull()?.id
@@ -123,6 +140,7 @@ class ConnectionService : Service() {
                     watchNetwork()
                     ConnectionRepository.state.map { it.snapshot to it.sendQueue }.distinctUntilChanged().collect { (snapshot, _) ->
                         ringer?.update(snapshot)
+                        pcNotifications?.update(snapshot)
                         val pairing = snapshot.pairingRequests.firstOrNull()
                         if (pairing != null && pairing.id != lastPairingId) {
                             notifyAlert(2, getString(R.string.notify_pairing, pairing.peerName), getString(R.string.phone_review_code), action = getString(R.string.action_review), channel = PAIRING_CHANNEL)
@@ -142,9 +160,17 @@ class ConnectionService : Service() {
                             lastMessageId = message.id
                         }
                         DeviceShortcuts.publish(applicationContext, snapshot.peers)
+                        // The low-battery automation, once per drop.
+                        snapshot.peers.forEach { peer ->
+                            lowBatteryNow(lastPeers[peer.id], peer)?.let { level ->
+                                notifyAlert(("battery" + peer.id).hashCode(), getString(R.string.notify_low_battery, peer.name, level.toString()), "", open = openApp(peer.id))
+                            }
+                        }
+                        lastPeers = snapshot.peers.associateBy { it.id }
                         snapshot.fileOffers.filter { it.id !in offered }.forEach { offer ->
                             val sender = snapshot.peers.find { it.id == offer.peerId }?.name ?: getString(R.string.device_fallback_name)
-                            notifyAlert(offer.id.hashCode(), getString(R.string.notify_offer, sender, offer.fileName), getString(R.string.offer_size, formatBytes(offer.size)), private = true,
+                            val title = offer.guestName?.let { getString(R.string.offer_guest_title, it, offer.fileName) } ?: getString(R.string.notify_offer, sender, offer.fileName)
+                            notifyAlert(offer.id.hashCode(), title, getString(R.string.offer_size, formatBytes(offer.size)), private = true,
                                 channel = PAIRING_CHANNEL, extra = listOf(
                                     NotificationCompat.Action(0, getString(R.string.offer_accept), answer(offer, true)),
                                     NotificationCompat.Action(0, getString(R.string.offer_decline), answer(offer, false)),
@@ -271,6 +297,8 @@ class ConnectionService : Service() {
 
     override fun onDestroy() {
         destroyed = true
+        pcNotifications?.close()
+        bluetoothLink?.close()
         networkCallback?.let { callback -> runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback) } }
         networkCallback = null
         activityNotifications?.close()
@@ -299,6 +327,8 @@ class ConnectionService : Service() {
         const val STOP = "app.oneconnect.android.STOP"
         const val COPY_TEXT = "app.oneconnect.android.COPY_TEXT"
         const val ANSWER_OFFER = "app.oneconnect.android.ANSWER_OFFER"
+        const val DISMISS_PC_NOTE = "app.oneconnect.android.DISMISS_PC_NOTE"
+        const val MUTE_PC_APP = "app.oneconnect.android.MUTE_PC_APP"
         private const val CHANNEL = "connections"
         private const val ALERT_CHANNEL = "shared-items"
         private const val PAIRING_CHANNEL = "pairing-requests"

@@ -40,6 +40,7 @@ async fn attacker(engine: &Engine, dir: &Path) -> (Wire, String, String) {
             device_type: "unknown".into(),
             port: 53317,
             paired: false,
+            guest: false,
             invitation: None,
         }),
     )

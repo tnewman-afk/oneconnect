@@ -4,6 +4,7 @@ import { DeviceIcon, PermissionSwitch, deviceTypeLabel } from './components';
 import { FEATURES, PERMISSION_FIELD, canSend, deviceStatus, peerAllows, peerSupports } from './model';
 import type { Action, Feature, LocalBattery, Peer, Snapshot } from './model';
 import * as native from './service';
+import ShareInputSetting from './ShareInputSetting';
 import { actionKey } from './use-service';
 import type { ServiceState } from './use-service';
 import { t } from './i18n';
@@ -62,6 +63,7 @@ export default function DeviceSettings({ peer, data, localBattery, available, se
       return theirs === undefined ? t('grant.clipboardDescription', { device: peer.name }) : theirs ? t('grant.clipboardOnThere', { device: peer.name }) : t('grant.clipboardOffThere', { device: peer.name });
     }
     if (feature === 'battery' && localBattery === null) return t('grant.batteryNone');
+    if (feature === 'notifications') return t('grant.pcNotificationsDescription', { device: peer.name });
     const key = CAN[feature].description;
     return key ? t(key) : undefined;
   };
@@ -86,7 +88,8 @@ export default function DeviceSettings({ peer, data, localBattery, available, se
     </section>
 
     <section className="settings-section" aria-labelledby="device-can"><h2 id="device-can">{t('deviceSettings.deviceCan', { device: peer.name })}</h2>
-      {ORDER.map((feature) => {
+      {/* On Linux this PC shares other apps' notifications too (Windows offers no listener). */}
+      {(data.localDevice.platform === 'linux' ? [...ORDER, 'notifications' as const] : ORDER).map((feature) => {
         if (feature === 'files') return <FilesGrant key={feature} peer={peer} editable={editable} service={service} />;
         const field = PERMISSION_FIELD[feature];
         const allowed = peer.permissions?.[field] === true;
@@ -105,13 +108,17 @@ export default function DeviceSettings({ peer, data, localBattery, available, se
       {peer.grantsFromPeer == null ? <p className="small-muted">{t('deviceSettings.youCanUnknown', { device: peer.name })}</p> : <ul className="you-can-list">{[...ORDER, ...PHONE_ONLY].filter((feature) => peerSupports(peer, feature)).map((feature) => {
         const allowed = peerAllows(peer, feature) === true;
         const key = actionKey({ action: 'request_grant', peerId: peer.id, feature });
-        return <li key={feature}><span className={`grant-mark ${allowed ? 'on' : ''}`} aria-hidden="true">{allowed ? <Check size={14} /> : <Minus size={14} />}</span><span className="grant-label">{t(YOU_CAN[feature])}<span className="visually-hidden">{allowed ? t('grant.allowedSuffix') : t('grant.notAllowedSuffix')}</span></span>
-          {!allowed && <button className="text-button" disabled={!online} aria-label={t('ask.namedFeature', { device: peer.name, feature: t(YOU_CAN[feature]).toLowerCase() })} aria-busy={service.pending(key) || undefined} onClick={() => void service.run({ action: 'request_grant', peerId: peer.id, feature })}>{service.pending(key) ? <LoaderCircle size={14} className="spin" /> : null}{t('action.askDevice', { device: peer.name })}</button>}
+        // On a phone, input means typing through its OneConnect keyboard.
+        const label = feature === 'input' && peer.platform === 'android' ? 'youCan.typeOn' : YOU_CAN[feature];
+        return <li key={feature}><span className={`grant-mark ${allowed ? 'on' : ''}`} aria-hidden="true">{allowed ? <Check size={14} /> : <Minus size={14} />}</span><span className="grant-label">{t(label)}<span className="visually-hidden">{allowed ? t('grant.allowedSuffix') : t('grant.notAllowedSuffix')}</span></span>
+          {!allowed && <button className="text-button" disabled={!online} aria-label={t('ask.namedFeature', { device: peer.name, feature: t(label).toLowerCase() })} aria-busy={service.pending(key) || undefined} onClick={() => void service.run({ action: 'request_grant', peerId: peer.id, feature })}>{service.pending(key) ? <LoaderCircle size={14} className="spin" /> : null}{t('action.askDevice', { device: peer.name })}</button>}
           {service.errorFor(key) && <span className="error-text inline" role="alert">{service.errorFor(key)}</span>}</li>;
       })}</ul>}
     </section>
 
-    <section className="settings-section" aria-labelledby="when-away"><h2 id="when-away">{t('deviceSettings.whenAway', { device: peer.name })}</h2>
+    <section className="settings-section" aria-labelledby="when-away"><h2 id="when-away">{t('deviceSettings.automations')}</h2>
+      <p className="muted-text">{t('deviceSettings.whenAway', { device: peer.name })}</p>
+      {data.localDevice.platform === 'windows' && peerAllows(peer, 'input') === true && <ShareInputSetting peer={peer} editable={editable} />}
       {(() => {
         const on = peer.permissions?.lockWhenAway === true;
         const action: Action = { action: 'set_permission', peerId: peer.id, permission: 'proximity', value: on ? 'block' : 'allow' };
@@ -123,6 +130,24 @@ export default function DeviceSettings({ peer, data, localBattery, available, se
         const action: Action = { action: 'set_permission', peerId: peer.id, permission: 'calls', value: on ? 'block' : 'allow' };
         return <PermissionSwitch label={t('deviceSettings.pauseForCalls')} description={t('deviceSettings.pauseForCallsHelp')} allowed={on} disabled={!editable || peer.permissions?.shareMedia !== true} pending={service.pending(actionKey(action))} error={service.errorFor(actionKey(action))} onChange={() => void service.run(action)} />;
       })() : null}
+      {peerSupports(peer, 'status') && peerAllows(peer, 'status') === true && (() => {
+        // Its Do Not Disturb arrives with its phone status.
+        const on = peer.permissions?.followFocus === true;
+        const action: Action = { action: 'set_permission', peerId: peer.id, permission: 'followFocus', value: on ? 'block' : 'allow' };
+        return <PermissionSwitch label={t('deviceSettings.followFocus')} description={t('deviceSettings.followFocusHelp', { device: peer.name })} allowed={on} disabled={!editable} pending={service.pending(actionKey(action))} error={service.errorFor(actionKey(action))} onChange={() => void service.run(action)} />;
+      })()}
+      {peerSupports(peer, 'notifications') && peerAllows(peer, 'notifications') === true && (() => {
+        // Routing (4.3): with several PCs, its notifications pop up where the person is.
+        const on = peer.permissions?.notesWhenActive === true;
+        const action: Action = { action: 'set_permission', peerId: peer.id, permission: 'notesWhenActive', value: on ? 'block' : 'allow' };
+        return <PermissionSwitch label={t('deviceSettings.notesWhenActive')} description={t('deviceSettings.notesWhenActiveHelp', { device: peer.name })} allowed={on} disabled={!editable} pending={service.pending(actionKey(action))} error={service.errorFor(actionKey(action))} onChange={() => void service.run(action)} />;
+      })()}
+      {peerAllows(peer, 'battery') === true && (() => {
+        // Needs its battery, which it shares with this PC.
+        const on = peer.permissions?.alertLowBattery === true;
+        const action: Action = { action: 'set_permission', peerId: peer.id, permission: 'batteryAlert', value: on ? 'block' : 'allow' };
+        return <PermissionSwitch label={t('deviceSettings.batteryAlert')} description={t('deviceSettings.batteryAlertHelp', { device: peer.name })} allowed={on} disabled={!editable} pending={service.pending(actionKey(action))} error={service.errorFor(actionKey(action))} onChange={() => void service.run(action)} />;
+      })()}
     </section>
 
     <section className="settings-section" aria-labelledby="connection"><h2 id="connection">{t('deviceSettings.connection')}</h2>

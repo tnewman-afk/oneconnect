@@ -32,3 +32,15 @@ describe('applyEvents', () => {
     expect(activityOf(snapshot, 'p').map((entry) => entry.id)).toEqual(['f', 'plain']);
   });
 });
+
+import { typedInput } from './TypePad';
+describe('typing on another device', () => {
+  it('sends letters as text and named keys by the shared names, and keeps shortcuts here', () => {
+    const plain = { ctrlKey: false, metaKey: false, altKey: false };
+    expect(typedInput({ ...plain, key: 'a' })).toEqual({ key: 'text', body: { text: 'a' } });
+    expect(typedInput({ ...plain, key: 'Enter' })).toEqual({ key: 'key', body: { key: 'enter' } });
+    expect(typedInput({ ...plain, key: 'ArrowLeft' })).toEqual({ key: 'key', body: { key: 'left' } });
+    expect(typedInput({ ...plain, key: 'Shift' })).toBeUndefined();
+    expect(typedInput({ ...plain, key: 'c', ctrlKey: true })).toBeUndefined();
+  });
+});

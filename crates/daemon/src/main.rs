@@ -46,7 +46,12 @@ fn main() -> Result<()> {
         "photos",
         "input.share",
         "commands.share",
+        // Linux shares other apps' notifications with devices allowed to see them.
+        #[cfg(target_os = "linux")]
+        "notifications.share",
         "clipboard",
+        // A tablet's pen (4.6), allowed with the input grant.
+        "pen",
     ]
     .map(String::from)
     .to_vec();
@@ -97,6 +102,15 @@ fn main() -> Result<()> {
         let actions = tokio::spawn(oneconnect_daemon::actions::monitor(
             std::sync::Arc::downgrade(&engine),
         ));
+        let notes = tokio::spawn(oneconnect_daemon::notes::monitor(
+            std::sync::Arc::downgrade(&engine),
+        ));
+        let share = tokio::spawn(oneconnect_daemon::share::monitor(
+            std::sync::Arc::downgrade(&engine),
+        ));
+        let bluetooth = tokio::spawn(oneconnect_daemon::bluetooth::monitor(
+            std::sync::Arc::downgrade(&engine),
+        ));
         let channels = tokio::spawn(oneconnect_daemon::channels::monitor(
             std::sync::Arc::downgrade(&engine),
             storage.clone(),
@@ -113,6 +127,12 @@ fn main() -> Result<()> {
         let _ = actions.await;
         channels.abort();
         let _ = channels.await;
+        notes.abort();
+        let _ = notes.await;
+        share.abort();
+        let _ = share.await;
+        bluetooth.abort();
+        let _ = bluetooth.await;
         result
     });
     engine.stop();

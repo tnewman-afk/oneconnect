@@ -19,6 +19,11 @@ use std::{
 pub struct Settings {
     pub commands: Vec<CustomCommand>,
     pub folders: Vec<String>,
+    /// Apps whose notifications this PC no longer forwards (asked from a device).
+    pub muted_apps: Vec<String>,
+    /// The device beside this PC for shared mouse and keyboard (4.7).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub share: Option<crate::share::ShareInput>,
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -71,10 +76,25 @@ fn validate(settings: &Settings) -> anyhow::Result<()> {
             && settings.folders.iter().all(|f| Path::new(f).is_absolute()),
         "Shared folders must be full paths"
     );
+    anyhow::ensure!(
+        settings.muted_apps.len() <= 100 && settings.muted_apps.iter().all(|a| a.len() <= 200),
+        "Too many muted apps"
+    );
+    anyhow::ensure!(
+        settings
+            .share
+            .as_ref()
+            .is_none_or(|s| !s.peer_id.is_empty() && s.peer_id.len() <= 128),
+        "Choose a device to share with"
+    );
     Ok(())
 }
 /// Save new settings and share the new lists at once.
-pub fn save(engine: &Engine, new: Settings) -> anyhow::Result<()> {
+pub fn save(engine: &Engine, mut new: Settings) -> anyhow::Result<()> {
+    // Muted apps are set from devices, not from the settings screen.
+    if new.muted_apps.is_empty() {
+        new.muted_apps = settings().muted_apps;
+    }
     validate(&new)?;
     let path = settings_path().ok_or_else(|| anyhow::anyhow!("Not ready yet"))?;
     std::fs::write(&path, serde_json::to_vec_pretty(&new)?)?;
@@ -116,6 +136,10 @@ fn publish(engine: &Engine) {
         })
         .collect();
     let _ = engine.channel_set("folders", "roots", Some(json!({ "items": roots })));
+    // A tablet shapes its drawing area to this screen.
+    if let Some((w, h)) = crate::pen::screen() {
+        let _ = engine.channel_set("pen", "screen", Some(json!({ "w": w, "h": h })));
+    }
 }
 
 pub async fn monitor(engine: Weak<Engine>, storage: PathBuf) {
@@ -140,6 +164,7 @@ pub async fn monitor(engine: Weak<Engine>, storage: PathBuf) {
         for message in engine.take_channel_messages() {
             handle(&engine, message, &mut paused).await;
         }
+        crate::pen::tidy();
         // Volume is read only while a device may see it.
         let volume = if engine.channel_audience("volume").is_empty() {
             None
@@ -205,7 +230,40 @@ async fn handle(
         }
         ("input", _) => {
             if let Some(event) = input_event(&key, &body) {
-                let _ = sys::input(event).await;
+                for event in with_held(event) {
+                    let _ = sys::input(event).await;
+                }
+            }
+        }
+        // A device seeing this PC's notifications: dismiss one, or stop seeing an app's.
+        ("notifications", "dismiss") => {
+            let key = body["key"].as_str().unwrap_or_default();
+            if crate::notes::with_shared(|s| s.remove(key)) {
+                let _ = engine.channel_set("notifications", key, None);
+            }
+        }
+        ("notifications", "mute") => {
+            let Some(app) = body["app"]
+                .as_str()
+                .filter(|a| !a.is_empty() && a.len() <= 200)
+            else {
+                return;
+            };
+            let mut next = settings();
+            if !next.muted_apps.iter().any(|a| a == app) {
+                next.muted_apps.push(app.to_owned());
+                if save(engine, next).is_err() {
+                    return;
+                }
+            }
+            for key in crate::notes::with_shared(|s| s.remove_app(app)) {
+                let _ = engine.channel_set("notifications", &key, None);
+            }
+        }
+        // A tablet's pen (4.6): samples become pen input here; the tablet hears why if they can't.
+        ("pen", "events") => {
+            if let Err(error) = crate::pen::apply(&crate::pen::samples(&body)) {
+                reply("error", json!({ "error": error }));
             }
         }
         ("commands", "run") => {
@@ -338,6 +396,12 @@ pub enum Input {
     Click(Button, bool),
     Text(String),
     Key(&'static str),
+    /// Shared mouse and keyboard (4.7): a button or physical key held or let go,
+    /// the pointer placed on the screen (0–1 each way), and letting go of everything.
+    Button(Button, bool),
+    KeyCode(&'static str, bool),
+    MoveTo(f64, f64),
+    Release,
 }
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Button {
@@ -397,13 +461,101 @@ pub fn input_event(key: &str, body: &Value) -> Option<Input> {
             .iter()
             .find(|k| Some(**k) == body["key"].as_str())
             .map(|k| Input::Key(k)),
+        "button" => Some(Input::Button(
+            match body["button"].as_str() {
+                Some("right") => Button::Right,
+                Some("middle") => Button::Middle,
+                _ => Button::Left,
+            },
+            body["down"].as_bool()?,
+        )),
+        "keyCode" => crate::keymap::by_code(body["code"].as_str()?)
+            .map(|k| Input::KeyCode(k.0, body["down"].as_bool().unwrap_or(false))),
+        "moveTo" => {
+            let unit = |name: &str| {
+                body[name]
+                    .as_f64()
+                    .filter(|v| v.is_finite())
+                    .map(|v| v.clamp(0.0, 1.0))
+            };
+            Some(Input::MoveTo(unit("x")?, unit("y")?))
+        }
+        "release" => Some(Input::Release),
         _ => None,
+    }
+}
+
+/// Buttons and keys a controlling PC is holding here, so they can all be let go
+/// when it stops (no stuck Shift after the pointer goes back).
+static HELD: std::sync::Mutex<(Vec<Button>, Vec<&'static str>)> =
+    std::sync::Mutex::new((vec![], vec![]));
+
+/// The input to send for one event, with "let go of everything" spelled out.
+pub fn with_held(event: Input) -> Vec<Input> {
+    let mut held = HELD.lock().unwrap_or_else(|p| p.into_inner());
+    match event {
+        Input::Button(button, down) => {
+            held.0.retain(|b| *b != button);
+            if down {
+                held.0.push(button);
+            }
+            vec![event]
+        }
+        Input::KeyCode(code, down) => {
+            held.1.retain(|c| *c != code);
+            if down {
+                held.1.push(code);
+            }
+            vec![event]
+        }
+        Input::Release => {
+            let (buttons, keys) = std::mem::take(&mut *held);
+            keys.into_iter()
+                .rev()
+                .map(|k| Input::KeyCode(k, false))
+                .chain(buttons.into_iter().map(|b| Input::Button(b, false)))
+                .collect()
+        }
+        other => vec![other],
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_mouse_and_keyboard_input_is_checked_and_held_keys_are_let_go() {
+        assert_eq!(
+            input_event("moveTo", &json!({ "x": 1.5, "y": 0.25 })),
+            Some(Input::MoveTo(1.0, 0.25))
+        );
+        assert_eq!(input_event("moveTo", &json!({ "x": "far" })), None);
+        assert_eq!(
+            input_event("keyCode", &json!({ "code": "NotAKey", "down": true })),
+            None
+        );
+        assert_eq!(input_event("button", &json!({ "button": "left" })), None);
+        // Hold Shift and the left button, press and release A, then let go of everything.
+        let held: Vec<Input> = [
+            json!({ "code": "ShiftLeft", "down": true }),
+            json!({ "code": "KeyA", "down": true }),
+            json!({ "code": "KeyA", "down": false }),
+        ]
+        .iter()
+        .flat_map(|b| with_held(input_event("keyCode", b).unwrap()))
+        .collect();
+        assert_eq!(held.len(), 3);
+        with_held(input_event("button", &json!({ "button": "left", "down": true })).unwrap());
+        assert_eq!(
+            with_held(Input::Release),
+            [
+                Input::KeyCode("ShiftLeft", false),
+                Input::Button(Button::Left, false)
+            ]
+        );
+        assert!(with_held(Input::Release).is_empty());
+    }
 
     #[test]
     fn only_known_input_reaches_the_os() {
@@ -437,6 +589,7 @@ mod tests {
         *SETTINGS.lock().unwrap() = Some(Settings {
             commands: vec![],
             folders: vec![shared.display().to_string()],
+            ..Default::default()
         });
         assert!(resolve("f0", "sub/a.txt").is_ok());
         assert!(resolve("f0", "").is_ok());
@@ -455,11 +608,13 @@ mod tests {
                 command: "x".into()
             }],
             folders: vec![],
+            ..Default::default()
         })
         .is_err());
         assert!(validate(&Settings {
             commands: vec![],
             folders: vec!["relative".into()],
+            ..Default::default()
         })
         .is_err());
     }
@@ -616,6 +771,39 @@ mod sys {
                     let vk = virtual_key(name);
                     vec![key(vk, 0, 0), key(vk, 0, KEYEVENTF_KEYUP)]
                 }
+                Input::Button(button, down) => vec![mouse(
+                    match (button, down) {
+                        (Button::Left, true) => MOUSEEVENTF_LEFTDOWN,
+                        (Button::Left, false) => MOUSEEVENTF_LEFTUP,
+                        (Button::Right, true) => MOUSEEVENTF_RIGHTDOWN,
+                        (Button::Right, false) => MOUSEEVENTF_RIGHTUP,
+                        (Button::Middle, true) => MOUSEEVENTF_MIDDLEDOWN,
+                        (Button::Middle, false) => MOUSEEVENTF_MIDDLEUP,
+                    },
+                    0,
+                    0,
+                    0,
+                )],
+                Input::KeyCode(code, down) => {
+                    let Some(&(_, vk, extended, _)) = crate::keymap::by_code(code) else {
+                        return Ok(());
+                    };
+                    // SAFETY: plain Win32 call.
+                    let scan = unsafe { MapVirtualKeyW(u32::from(vk), MAPVK_VK_TO_VSC) } as u16;
+                    let mut flags = if extended { KEYEVENTF_EXTENDEDKEY } else { 0 };
+                    if !down {
+                        flags |= KEYEVENTF_KEYUP;
+                    }
+                    vec![key(vk, scan, flags)]
+                }
+                // Absolute positions cover the primary screen as 0–65535.
+                Input::MoveTo(x, y) => vec![mouse(
+                    MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE,
+                    (x * 65535.0).round() as i32,
+                    (y * 65535.0).round() as i32,
+                    0,
+                )],
+                Input::Release => vec![],
             };
             if inputs.is_empty() {
                 return Ok(());
@@ -771,6 +959,30 @@ mod sys {
             }
             Input::Text(text) => vec!["type".into(), "--".into(), text],
             Input::Key(name) => vec!["key".into(), key_name(name).into()],
+            Input::Button(button, down) => vec![
+                if down { "mousedown" } else { "mouseup" }.into(),
+                match button {
+                    Button::Left => "1",
+                    Button::Middle => "2",
+                    Button::Right => "3",
+                }
+                .into(),
+            ],
+            Input::KeyCode(code, down) => {
+                let Some(&(_, _, _, keysym)) = crate::keymap::by_code(code) else {
+                    return Ok(());
+                };
+                vec![if down { "keydown" } else { "keyup" }.into(), keysym.into()]
+            }
+            Input::MoveTo(x, y) => {
+                let (w, h) = crate::pen::screen().unwrap_or((1920, 1080));
+                vec![
+                    "mousemove".into(),
+                    ((x * f64::from(w.saturating_sub(1))).round() as i64).to_string(),
+                    ((y * f64::from(h.saturating_sub(1))).round() as i64).to_string(),
+                ]
+            }
+            Input::Release => return Ok(()),
         };
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         output("xdotool", &args, XDOTOOL).await.map(|_| ())

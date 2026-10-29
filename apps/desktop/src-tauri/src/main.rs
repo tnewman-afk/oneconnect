@@ -111,6 +111,15 @@ enum FeaturePermission {
     Proximity,
     Calls,
     Screenshots,
+    /// Local only: tell me when its battery is low.
+    #[serde(rename = "batteryAlert")]
+    BatteryAlert,
+    /// Local only: pause notifications here while it is in Do Not Disturb.
+    #[serde(rename = "followFocus")]
+    FollowFocus,
+    /// Local only: its notifications pop up here only while this PC is in use.
+    #[serde(rename = "notesWhenActive")]
+    NotesWhenActive,
 }
 
 /// Channels the interface may send on; see crates/core/src/channel.rs.
@@ -118,6 +127,7 @@ enum FeaturePermission {
 #[serde(rename_all = "snake_case")]
 enum ChannelName {
     Volume,
+    Input,
     Notifications,
     Commands,
     Folders,
@@ -171,6 +181,36 @@ enum ServiceAction {
     SendText {
         #[serde(rename = "peerId")]
         peer_id: String,
+        text: String,
+        kind: String,
+    },
+    CreateGroup {
+        name: String,
+        members: Vec<String>,
+    },
+    OpenGuestWindow,
+    CloseGuestWindow,
+    RenameGroup {
+        #[serde(rename = "groupId")]
+        group_id: String,
+        name: String,
+    },
+    SetGroupMembers {
+        #[serde(rename = "groupId")]
+        group_id: String,
+        members: Vec<String>,
+    },
+    DeleteGroup {
+        #[serde(rename = "groupId")]
+        group_id: String,
+    },
+    AddToMyDevices {
+        #[serde(rename = "peerId")]
+        peer_id: String,
+    },
+    SendTextToGroup {
+        #[serde(rename = "groupId")]
+        group_id: String,
         text: String,
         kind: String,
     },
@@ -255,6 +295,13 @@ enum ServiceAction {
         key: String,
         body: serde_json::Value,
     },
+}
+impl ServiceAction {
+    /// The window may type on another device (text and named keys) but never
+    /// move its pointer or click: those stay with the device's own touchpad.
+    fn allowed(&self) -> bool {
+        !matches!(self, ServiceAction::ChannelSend { channel: ChannelName::Input, key, .. } if key != "text" && key != "key")
+    }
 }
 
 fn launch_service(state: &ServiceState) -> Result<(), String> {
@@ -409,6 +456,9 @@ async fn service_action(
     state: State<'_, ServiceState>,
     request: ServiceAction,
 ) -> Result<Value, String> {
+    if !request.allowed() {
+        return Err("That request isn’t available here.".into());
+    }
     let pool = state.pool.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let value =
@@ -510,6 +560,97 @@ fn start_batch(
     let queue = queue.clone();
     std::thread::spawn(move || queue.run(id));
     Ok(response)
+}
+
+/// One file for a nearby device that is receiving from guests (guest.rs).
+/// The path stays in this process; the address comes from Nearby.
+#[tauri::command]
+async fn select_file_as_guest(
+    app: tauri::AppHandle,
+    address: String,
+) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(file) = app
+            .dialog()
+            .file()
+            .set_title("Send a file as a guest")
+            .blocking_pick_file()
+        else {
+            return Ok(None);
+        };
+        let path = file
+            .into_path()
+            .map_err(|_| "Choose a file stored on this computer.".to_owned())?;
+        let response = app
+            .state::<ServiceState>()
+            .pool
+            .request(json!({"action":"send_as_guest","address":address,"path":path}))
+            .map_err(|_| "Couldn’t reach the connection service.".to_owned())?;
+        if response["ok"] != true {
+            return Err(response["error"]
+                .as_str()
+                .unwrap_or("That file couldn’t start.")
+                .to_owned());
+        }
+        Ok(response["result"].as_str().map(str::to_owned))
+    })
+    .await
+    .map_err(|_| "Couldn’t open the file picker.".to_owned())?
+}
+
+/// Files for every device in a group. Paths stay in this process; the
+/// service sends to connected members now and to the others when they connect.
+#[tauri::command]
+async fn select_files_for_group(app: tauri::AppHandle, group_id: String) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<ServiceState>();
+        let snapshot = state
+            .pool
+            .request(json!({"action":"snapshot"}))
+            .map_err(|_| "The connection service is unavailable.".to_owned())?;
+        let name = snapshot
+            .pointer("/snapshot/groups")
+            .and_then(Value::as_array)
+            .and_then(|groups| groups.iter().find(|g| g["id"] == group_id.as_str()))
+            .and_then(|g| g["name"].as_str())
+            .ok_or("That group isn’t available any more.")?
+            .to_owned();
+        let Some(files) = app
+            .dialog()
+            .file()
+            .set_title(format!("Send files to {name} · up to 32 files"))
+            .blocking_pick_files()
+        else {
+            return Ok(json!([]));
+        };
+        if files.len() > batch::MAX_FILES {
+            return Err("Choose between 1 and 32 files.".into());
+        }
+        let mut results = vec![];
+        for file in files {
+            let path = file
+                .into_path()
+                .map_err(|_| "Choose files stored on this computer.".to_owned())?;
+            let response = state
+                .pool
+                .request(json!({"action":"send_to_group","groupId":group_id,"path":path}))
+                .map_err(|_| "Couldn’t reach the connection service.".to_owned())?;
+            if response["ok"] != true {
+                return Err(response["error"]
+                    .as_str()
+                    .unwrap_or("Those files couldn’t start.")
+                    .to_owned());
+            }
+            let sent: Value = response["result"]
+                .as_str()
+                .and_then(|text| serde_json::from_str(text).ok())
+                .unwrap_or(Value::Null);
+            results.push(sent);
+        }
+        Ok(Value::Array(results))
+    })
+    .await
+    .map_err(|_| "Couldn’t open the file picker.".to_owned())?
 }
 
 #[tauri::command]
@@ -811,6 +952,9 @@ async fn publish_library_files(app: tauri::AppHandle, photos: bool) -> Result<Va
 struct PcSettings {
     commands: Vec<PcCommand>,
     folders: Vec<String>,
+    /// The device beside this PC for shared mouse and keyboard; checked by the daemon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    share: Option<Value>,
 }
 #[derive(Deserialize, serde::Serialize)]
 struct PcCommand {
@@ -1183,6 +1327,8 @@ fn main() {
             service_action,
             select_files,
             select_folder,
+            select_files_for_group,
+            select_file_as_guest,
             send_dropped,
             batch_snapshot,
             publish_library_files,
@@ -1304,8 +1450,16 @@ mod tests {
             .is_ok());
         }
         assert!(serde_json::from_value::<ServiceAction>(json!({"action":"channel_send","peerId":"peer","channel":"volume","key":"set","body":{"level":40}})).is_ok());
-        // The PC never sends input or call events from its interface.
-        assert!(serde_json::from_value::<ServiceAction>(json!({"action":"channel_send","peerId":"peer","channel":"input","key":"move","body":{}})).is_err());
+        // The window types on another device, but never moves its pointer or clicks.
+        let input = |key: &str| {
+            serde_json::from_value::<ServiceAction>(json!({"action":"channel_send","peerId":"peer","channel":"input","key":key,"body":{}})).unwrap()
+        };
+        assert!(input("text").allowed() && input("key").allowed());
+        assert!(
+            !input("move").allowed() && !input("click").allowed() && !input("scroll").allowed()
+        );
+        // Nor does it send call events.
+        assert!(serde_json::from_value::<ServiceAction>(json!({"action":"channel_send","peerId":"peer","channel":"calls","key":"state","body":{}})).is_err());
         for kind in ["ring", "lock", "awake"] {
             assert!(serde_json::from_value::<ServiceAction>(
                 json!({"action":"set_permission","peerId":"peer","permission":kind,"value":"allow"})

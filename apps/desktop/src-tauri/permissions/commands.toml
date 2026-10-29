@@ -34,6 +34,16 @@ description = "Choose one folder through the native picker for one verified devi
 commands.allow = ["select_folder"]
 
 [[permission]]
+identifier = "allow-select-files-for-group"
+description = "Choose up to 32 files through the native picker for every device in one of this PC's groups."
+commands.allow = ["select_files_for_group"]
+
+[[permission]]
+identifier = "allow-select-file-as-guest"
+description = "Choose one file through the native picker for a nearby device that receives from guests."
+commands.allow = ["select_file_as_guest"]
+
+[[permission]]
 identifier = "allow-shared-library"
 description = "Choose shared files through the native picker and preview library images by opaque item or transfer ID."
 commands.allow = ["publish_library_files", "library_preview"]

@@ -30,6 +30,31 @@ class ModelsTest {
         val wire = wireJson.decodeFromString<Transfer>("""{"id":"c1","peerId":"pc","fileName":"Holiday/beach.jpg","folder":"f"}""")
         assertEquals("f", wire.folder)
     }
+    @Test fun theKeyboardTypesCleanTextAndOnlyKnownKeys() {
+        assertEquals("hi\nthere", RemoteKeyboard.clean("hi\nthe\u0007re"))
+        assertEquals(500, RemoteKeyboard.clean("x".repeat(600)).length)
+        assertEquals(android.view.KeyEvent.KEYCODE_ENTER, RemoteKeyboard.keyCode("enter"))
+        assertEquals(android.view.KeyEvent.KEYCODE_DPAD_LEFT, RemoteKeyboard.keyCode("left"))
+        assertNull(RemoteKeyboard.keyCode("alt+f4"))
+        // A phone may let a PC type on it; quick actions stay a PC's.
+        assertTrue("input" in PHONE_GRANTS && "commands" !in PHONE_GRANTS)
+    }
+    @Test fun theLowBatteryAutomationSpeaksOncePerDrop() {
+        val on = PeerPermissions(alertLowBattery = true)
+        fun laptop(level: Int, charging: Boolean = false, permissions: PeerPermissions = on) =
+            Peer("pc", "Laptop", paired = true, permissions = permissions, battery = RemoteBattery(level, charging, 1))
+        assertEquals(14, lowBatteryNow(laptop(20), laptop(14)))
+        assertNull(lowBatteryNow(laptop(14), laptop(12)))
+        assertNull(lowBatteryNow(laptop(20), laptop(14, charging = true)))
+        assertNull(lowBatteryNow(laptop(20), laptop(14, permissions = PeerPermissions())))
+        assertEquals(10, lowBatteryNow(null, laptop(10)))
+    }
+    @Test fun doNotDisturbIsAnyFilterButAll() {
+        assertEquals(false, StatusObserver.isQuiet(android.app.NotificationManager.INTERRUPTION_FILTER_ALL))
+        assertEquals(true, StatusObserver.isQuiet(android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY))
+        assertEquals(true, StatusObserver.isQuiet(android.app.NotificationManager.INTERRUPTION_FILTER_NONE))
+        assertNull(StatusObserver.isQuiet(android.app.NotificationManager.INTERRUPTION_FILTER_UNKNOWN))
+    }
     @Test fun grantsAndTrustDefaultsFollowThePlan() {
         val peer = Peer("pc", "PC", grantsFromPeer = listOf("files", "media"))
         assertEquals(true, peer.allows("media"))
@@ -42,11 +67,11 @@ class ModelsTest {
         assertTrue(Peer("p", "Phone", capabilities = mapOf("status.share" to 1)).supports("status"))
         assertFalse(Peer("pc", "PC", capabilities = mapOf("status" to 1)).supports("status"))
         assertTrue("status" in PHONE_GRANTS)
-        // A PC offers its touchpad and quick actions; a phone never does.
+        // A PC offers its touchpad and quick actions; a phone offers typing (its OneConnect keyboard) but never quick actions.
         val pc = Peer("pc", "PC", capabilities = mapOf("input" to 1, "input.share" to 1, "commands.share" to 1))
         assertTrue(pc.supports("input") && pc.supports("commands"))
         assertFalse(Peer("p", "Phone", capabilities = mapOf("input" to 1)).supports("input"))
-        assertFalse("input" in PHONE_GRANTS || "commands" in PHONE_GRANTS)
+        assertTrue("input" in PHONE_GRANTS && "commands" !in PHONE_GRANTS)
     }
     @Test fun aPcsQuickActionsAndSharedStateAreRead() {
         val body = kotlinx.serialization.json.Json.parseToJsonElement("""{"items":[{"id":"lock","confirm":false},{"id":"custom:0","name":"Backup","confirm":true}]}""")

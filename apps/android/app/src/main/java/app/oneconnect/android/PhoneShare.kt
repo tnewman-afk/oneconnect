@@ -60,6 +60,12 @@ internal class PhoneShare(private val context: Context, private val scope: Corou
             }
         }
         PhoneListener.instance?.shareAll()
+        jobs += scope.launch { PhoneFolders.publish(context) }
+        // A PC sharing its mouse here keeps its cursor on this screen's shape.
+        jobs += scope.launch {
+            val size = context.resources.displayMetrics
+            ConnectionRepository.channelSet("pen", "screen", buildJsonObject { put("w", size.widthPixels); put("h", size.heightPixels) })
+        }
     }
 
     fun close() {
@@ -83,6 +89,8 @@ internal class PhoneShare(private val context: Context, private val scope: Corou
                 val key = (body["key"] as? JsonPrimitive)?.contentOrNull ?: return
                 withContext(Dispatchers.Main) { PhoneListener.instance?.act(key, message.key, body) }
             }
+            // A device seeing this phone's calls may quiet one that is ringing.
+            "notifications" to "silence" -> withContext(Dispatchers.Main) { Telephony.silence(context) }
             // A device seeing this phone's notifications may ask to stop seeing one app's.
             "notifications" to "mute" -> {
                 val app = (body["app"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.length <= 200 } ?: return
@@ -92,6 +100,21 @@ internal class PhoneShare(private val context: Context, private val scope: Corou
                 val name = (body["name"] as? JsonPrimitive)?.contentOrNull ?: return
                 withContext(Dispatchers.Main) { ClipboardSync.expectImage(message.peerId, name) }
             }
+            // A PC allowed to type here: the OneConnect keyboard puts it in the focused field;
+            // otherwise remote control (if turned on) adds it to the field or acts on the key.
+            "input" to "text" -> {
+                val text = (body["text"] as? JsonPrimitive)?.contentOrNull ?: return
+                withContext(Dispatchers.Main) { if (RemoteKeyboard.instance?.type(text) != true) RemoteControl.instance?.type(text) }
+            }
+            "input" to "key" -> {
+                val key = (body["key"] as? JsonPrimitive)?.contentOrNull ?: return
+                withContext(Dispatchers.Main) { if (RemoteKeyboard.instance?.key(key) != true) RemoteControl.instance?.key(key) }
+            }
+            "input" to "move", "input" to "click", "input" to "scroll", "input" to "tap", "input" to "moveTo", "input" to "button" ->
+                withContext(Dispatchers.Main) { RemoteControl.instance?.pointer(message.key, body) }
+            // Folders shared from this phone, for devices allowed to browse its files.
+            "folders" to "list" -> PhoneFolders.list(context, body)
+            "folders" to "get" -> PhoneFolders.get(context, message.peerId, body)
             "photos" to "get" -> {
                 val id = (body["id"] as? JsonPrimitive)?.longOrNull ?: return
                 ConnectionRepository.sendFile(context, message.peerId, ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id))
@@ -115,6 +138,7 @@ internal class PhoneShare(private val context: Context, private val scope: Corou
             }
             if (call != lastCall) {
                 lastCall = call
+                if (call == "idle") Telephony.restoreRinger(context) // not interface text
                 // Only PCs that let this phone control their media, and that listen for calls.
                 ConnectionRepository.state.value.snapshot.peers.filter { it.online && it.paired && it.capabilities?.containsKey("calls") == true && it.allows("media") == true }.forEach { peer ->
                     ConnectionRepository.channelSend(peer.id, "calls", "state", buildJsonObject { put("state", call) })

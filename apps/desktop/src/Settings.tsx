@@ -74,6 +74,12 @@ export default function Settings({ data, available, service, preferences, onPref
       <div className="setting-row"><div><strong>{t('settings.saveTo')}</strong><p><code>{data?.receiveDirectory ?? t('settings.desktopOnly')}</code></p></div><button className="button small secondary" disabled={!available || !data?.receiveDirectory} onClick={onOpenReceived}><FolderOpen size={15} />{t('action.openFolder')}</button></div>
     </section>
 
+    <section className="settings-section" aria-labelledby="settings-guests"><h2 id="settings-guests">{t('guest.title')}</h2>
+      <div className="setting-row"><div><p>{t('guest.help')}</p></div>
+        {data?.guestUntil ? <button className="button small secondary" disabled={!available} onClick={() => void service.run({ action: 'close_guest_window' })}>{t('guest.stop')}</button>
+          : <button className="button small secondary" disabled={!available} onClick={() => void service.run({ action: 'open_guest_window' })}>{t('guest.open')}</button>}</div>
+    </section>
+
     <section className="settings-section" aria-labelledby="settings-history"><h2 id="settings-history">{t('settings.history')}</h2>
       <p className="muted-text">{t('settings.historyHelp')}</p>
       <Choice<number> legend={t('settings.historyKeep')} name="history" value={data?.historyRetentionDays ?? 7} options={[[0, t('choice.untilRestart')], [7, t('choice.days', { count: 7 })], [30, t('choice.days', { count: 30 })]]} onChange={(days) => void service.run({ action: 'set_history_retention', days: days as 0 | 7 | 30 }, HISTORY)} />

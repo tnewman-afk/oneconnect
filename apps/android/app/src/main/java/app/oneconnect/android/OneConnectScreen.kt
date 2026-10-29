@@ -42,6 +42,7 @@ import kotlinx.coroutines.withContext
     pendingShare: PendingShare? = null,
     onCommand: (String, List<Pair<String, String>>) -> Unit,
     onSendText: (String, String) -> Unit,
+    onGroup: GroupAction = { _, _ -> },
     onPickFile: (String) -> Unit,
     onClipboard: () -> String,
     onCopy: (String) -> Unit,
@@ -83,7 +84,9 @@ import kotlinx.coroutines.withContext
     val selectedPeer = state.snapshot.peers.find { it.id == selectedId }
     LaunchedEffect(initialDevice) { if (initialDevice != null) { selectedId = initialDevice; destination = Destination.DEVICES } }
     LaunchedEffect(openAddDevice) { if (openAddDevice) addDevice = true }
-    LaunchedEffect(selectedId, state.snapshot.peers.map { it.id }) { if (selectedId != null && selectedPeer == null) selectedId = null }
+    // A forgotten device or deleted group closes; a group's selection is kept while the group exists.
+    val selectedGroup = state.snapshot.groups.any { groupSelection(it.id) == selectedId }
+    LaunchedEffect(selectedId, state.snapshot.peers.map { it.id }, state.snapshot.groups.map { it.id }) { if (selectedId != null && selectedPeer == null && !selectedGroup) selectedId = null }
     var rename by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val snapshot = state.snapshot
@@ -137,6 +140,7 @@ import kotlinx.coroutines.withContext
         selectedId = selectedId, onSelect = { selectedId = it },
         navigation = NavigationCallbacks(unread = { id -> unreadCount(id) }, onAdd = { addDevice = true }, onRename = { rename = true }, onRunningChange = onRunningChange, onSelectPairingRequest = onSelectPairingRequest),
         device = device,
+        onGroup = onGroup,
     ) {
         SettingsPage(snapshot, state.running, theme, motion, { rename = true }, onRunningChange, onNotifications, onThemeChange, onMotionChange, notificationOptions, onNotificationOptions, onCopy, keepPrivate, onKeepPrivate, onCommand, localNetwork, onFixLocalNetwork) { selectedId = it; destination = Destination.DEVICES }
     }
@@ -201,6 +205,8 @@ import kotlinx.coroutines.withContext
             val current = when { !peer.permissions.allows(feature) -> "block"; feature == "files" && peer.permissions.askFiles -> "ask"; else -> "allow" }
             if (current != value) onCommand("setPermission", listOf("peerId" to peer.id, "permission" to feature, "value" to value))
         }
+        // "It's mine" also puts it in My devices, to send to all of them at once.
+        if (mine) onGroup("addToMyDevices", mapOf("peerId" to kotlinx.serialization.json.JsonPrimitive(peer.id)))
         onDismissConnectionFlow()
         selectedId = peer.id
         destination = Destination.DEVICES
@@ -244,7 +250,7 @@ import kotlinx.coroutines.withContext
     snapshot.fileOffers.firstOrNull()?.let { offer ->
         val from = snapshot.peers.find { it.id == offer.peerId }?.name ?: stringResource(R.string.device_fallback_name)
         AlertDialog(onDismissRequest = { },
-            title = { Text(stringResource(R.string.offer_title, from, offer.fileName)) },
+            title = { Text(offer.guestName?.let { stringResource(R.string.offer_guest_title, it, offer.fileName) } ?: stringResource(R.string.offer_title, from, offer.fileName)) },
             text = { Text(stringResource(R.string.offer_size, formatBytes(offer.size))) },
             confirmButton = { Button(onClick = { onCommand("answerFileOffer", listOf("offerId" to offer.id, "accept" to "true")) }) { Text(stringResource(R.string.offer_accept)) } },
             dismissButton = { TextButton(onClick = { onCommand("answerFileOffer", listOf("offerId" to offer.id, "accept" to "false")) }) { Text(stringResource(R.string.offer_decline)) } })
@@ -337,10 +343,52 @@ private fun android.content.Context.toast(text: String) = android.widget.Toast.m
             }.getOrDefault(emptyList())
         }
     }
+    var sharedFolders by remember { mutableStateOf(PhoneFolders.folders(context)) }
+    var bluetooth by remember { mutableStateOf(BluetoothLink.enabled(context)) }
+    val askBluetooth = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted) { BluetoothLink.setEnabled(context, false); bluetooth = false }
+    }
+    val pickFolder = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree != null) { PhoneFolders.add(context, tree); sharedFolders = PhoneFolders.folders(context) }
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { PageHeading(stringResource(R.string.nav_settings), stringResource(R.string.phone_preferences)) }
         item { Text(stringResource(R.string.local_this_phone), style = MaterialTheme.typography.titleLarge) }
         item { ActionTile(Icons.Outlined.Smartphone, snapshot.localDevice.name, stringResource(R.string.phone_rename), onClick = onRename) }
+        // Guest sharing (guest.rs): ten minutes in which devices that aren't paired may offer files.
+        item {
+            val open = snapshot.guestUntil != null
+            ActionTile(Icons.Outlined.Groups, stringResource(R.string.guest_title),
+                if (open) stringResource(R.string.guest_stop) + " · " + stringResource(R.string.guest_help) else stringResource(R.string.guest_open) + " · " + stringResource(R.string.guest_help),
+                enabled = running) { onCommand(if (open) "closeGuestWindow" else "openGuestWindow", emptyList()) }
+        }
+        // Bluetooth when there's no Wi-Fi (BluetoothLink); takes effect when connections next start.
+        item {
+            Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
+                Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Icon(Icons.Outlined.Bluetooth, null, tint = MaterialTheme.colorScheme.primary)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(stringResource(R.string.bluetooth_title), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.bluetooth_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = bluetooth, onCheckedChange = { on ->
+                        BluetoothLink.setEnabled(context, on); bluetooth = on
+                        if (on && !BluetoothLink.allowed(context)) askBluetooth.launch(BluetoothLink.permission)
+                    })
+                }
+            }
+        }
+        // Folders this phone shares with devices allowed to browse its files (PhoneFolders).
+        item { Text(stringResource(R.string.phone_folders_title), style = MaterialTheme.typography.titleLarge) }
+        items(sharedFolders, key = { it.toString() }) { tree ->
+            val name = remember(tree) { PhoneFolders.name(context, tree) }
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Folder, null, tint = MaterialTheme.colorScheme.primary)
+                Text(name, Modifier.padding(start = 12.dp).weight(1f))
+                TextButton(onClick = { PhoneFolders.remove(context, tree); sharedFolders = PhoneFolders.folders(context) }) { Text(stringResource(R.string.phone_folders_remove, name)) }
+            }
+        }
+        item { ActionTile(Icons.Outlined.CreateNewFolder, stringResource(R.string.phone_folders_add), stringResource(R.string.phone_folders_help)) { pickFolder.launch(null) } }
         item {
             Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
                 Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {

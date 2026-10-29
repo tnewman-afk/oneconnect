@@ -179,11 +179,30 @@ class InterfaceTest {
     @androidx.compose.runtime.Composable
     private fun ScreenFixture(state: AppState, onCancelQueue: () -> Unit = {}, onSelectPairing: (String) -> Unit = {},
         pendingShare: PendingShare? = null, onShareTo: (String) -> Unit = {},
+        onGroup: GroupAction = { _, _ -> },
         onAction: (String, List<Pair<String, String>>) -> Unit) {
-        OneConnectScreen(state, theme = ThemeChoice.DARK, motion = false, pendingShare = pendingShare, onCommand = onAction, onSendText = { _, _ -> }, onPickFile = { },
+        OneConnectScreen(state, theme = ThemeChoice.DARK, motion = false, pendingShare = pendingShare, onCommand = onAction, onSendText = { _, _ -> }, onGroup = onGroup, onPickFile = { },
             onClipboard = { "" }, onCopy = { }, onReceivedFile = { }, onSaveReceivedFile = { }, onRename = { }, onRunningChange = { }, onNotifications = { }, onThemeChange = { },
             onMotionChange = { }, onShareTo = onShareTo, onDiscardShare = { }, onClearMessage = { }, onCancelFileQueue = onCancelQueue,
             onSelectPairingRequest = onSelectPairing)
+    }
+
+    @Test fun aGroupChoosesItsDevicesAndSendsToAllOfThem() {
+        val phone = Peer("pc", "Work PC", platform = "windows", deviceType = "desktop", paired = true, online = true)
+        val laptop = Peer("laptop", "Laptop", platform = "linux", deviceType = "laptop", paired = true)
+        val home = DeviceGroup("g1", "Home", listOf("pc"))
+        val groups = mutableListOf<Pair<String, Map<String, kotlinx.serialization.json.JsonElement>>>()
+        compose.setContent { OneConnectTheme { ScreenFixture(AppState(snapshot = Snapshot(peers = listOf(phone, laptop), groups = listOf(home)), running = true),
+            onGroup = { action, fields -> groups += action to fields }) { _, _ -> } } }
+        compose.onNodeWithTag("group-g1").performScrollTo().performClick()
+        compose.onNodeWithText("Devices in Home").assertIsDisplayed()
+        compose.onNode(hasText("Laptop") and hasAnyAncestor(hasScrollAction())).performClick()
+        assertEquals("setGroupMembers", groups.last().first)
+        assertEquals(listOf("pc", "laptop"), (groups.last().second["members"] as kotlinx.serialization.json.JsonArray).map { (it as kotlinx.serialization.json.JsonPrimitive).content })
+        compose.onNode(hasSetTextAction()).performTextInput("Dinner at 7")
+        compose.onNodeWithContentDescription("Send").performClick()
+        assertEquals("sendTextToGroup", groups.last().first)
+        assertEquals("Dinner at 7", (groups.last().second["text"] as kotlinx.serialization.json.JsonPrimitive).content)
     }
 
     @Test fun shareSheetQueuesForAnOfflinePeerAndRespectsServiceAndQueueState() {
