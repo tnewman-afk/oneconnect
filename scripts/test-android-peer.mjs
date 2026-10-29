@@ -89,8 +89,10 @@ try {
   daemon.stderr.on('data', bytes => { daemonLog += bytes; });
   await waitFor('desktop fixture start', () => rpc({ action: 'snapshot' }), 30_000);
   console.log('Desktop fixture ready. Installing the debug app and test APK on the disposable device.');
-  await runAdb('install', '-r', apk);
-  await runAdb('install', '-r', testApk);
+  // A busy CI emulator can take well over 30 seconds to install the debug APK.
+  for (const file of [apk, testApk]) {
+    await exec(adb, [...adbArgs, 'install', '-r', file], { timeout: 180_000, maxBuffer: 8 * 1024 * 1024, windowsHide: true });
+  }
   const cleared = await runAdb('shell', 'pm', 'clear', 'app.oneconnect.android');
   assert.equal(cleared.stdout.trim(), 'Success', 'The disposable app data must be cleared before starting a fresh native pairing fixture.');
   // Android Emulator's host alias reaches this disposable daemon. Keep the
