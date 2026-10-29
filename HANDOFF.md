@@ -13,7 +13,7 @@ The owner asked to build all of Phase 4. Stopped here because the laptop battery
   - 4.9 Automations (low-battery alert, grouped presets);
   - 4.10 Guest sharing (`guest.rs`; **needs a security review before release**);
   - 4.8 Focus sync, phone → PC (`status.dnd`, `followFocus`, `crates/daemon/src/focus.rs`).
-- **Last commit, focus sync:** the core tests, desktop build plus 162 tests, Android unit tests and lint, and workspace Clippy passed. The new host test `a_followed_phone_in_do_not_disturb_pauses_notifications` was still compiling and is **unconfirmed**. Run `CARGO_TARGET_DIR=target/phase2 cargo test --release -p oneconnect-desktop`.
+- **Last commit, focus sync:** the core tests, desktop build plus 162 tests, Android unit tests and lint, and workspace Clippy passed. The new host test `a_followed_phone_in_do_not_disturb_pauses_notifications` then passed too (desktop native 32/32).
 - **Not yet run on Linux/WSL or the emulator** since PR #4: the Android UI test `aGroupChoosesItsDevicesAndSendsToAllOfThem` is new, so raise the suite count from 25 to 26 in `scripts/test-android-ui.mjs` (its `OK (25 tests)` assert) and `docs/benchmarks/verify-android-qr-integration.mjs` (`ui.tests` 25) before the next emulator run. Rebuild native libs and APKs first (the FFI changed). Stop the dev app before peer rounds (port 45454).
 - **Remaining Phase 4:**
   - 4.12 contacts, calls and messages (Play-safe: notification-based);
