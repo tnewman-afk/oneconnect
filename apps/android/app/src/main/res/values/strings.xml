@@ -45,6 +45,10 @@
     <string name="action_close" formatted="false">Close</string>
     <string name="action_codes_match" formatted="false">Codes match</string>
     <string name="action_copy" formatted="false">Copy</string>
+    <string name="menu_cut" formatted="false">Cut</string>
+    <string name="menu_copy" formatted="false">Copy</string>
+    <string name="menu_paste" formatted="false">Paste</string>
+    <string name="menu_select_all" formatted="false">Select all</string>
     <string name="action_copy_named">Copy %1$s</string>
     <string name="action_dismiss" formatted="false">Dismiss</string>
     <string name="action_done" formatted="false">Done</string>

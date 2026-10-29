@@ -1291,6 +1291,13 @@ fn main() {
             if shortcut {
                 let _ = host::apply_global_shortcut(&handle, true);
             }
+            // Release builds behave like an app, not a web page (see memory::lock_down).
+            #[cfg(windows)]
+            if !cfg!(debug_assertions) {
+                if let Some(view) = handle.get_webview_window("main") {
+                    memory::lock_down(&view);
+                }
+            }
             let tray = match host::create_tray(&handle) {
                 Ok(()) => host::tray_host_available(),
                 Err(error) => {

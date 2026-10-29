@@ -6,6 +6,7 @@ import BatteryStatus from './BatteryStatus';
 import { canQueue, canSend, currentBattery, deviceStatus, nameProblem } from './model';
 import type { Peer, Snapshot } from './model';
 import { t } from './i18n';
+import { contextMenu } from './contextMenu';
 import * as service from './service';
 
 export type View = { kind: 'device'; id: string; settings?: boolean } | { kind: 'group'; id: string } | { kind: 'activity' } | { kind: 'settings' } | { kind: 'home' };
@@ -88,7 +89,14 @@ export default function Sidebar({ data, available, view, nicknames, unread, rena
         const count = unread(peer.id);
         const presence = presenceOf(available, peer);
         const sendable = canSend(available, peer);
-        return <li key={peer.id} className={`device-row ${selectedId === peer.id ? 'selected' : ''}`}>
+        return <li key={peer.id} className={`device-row ${selectedId === peer.id ? 'selected' : ''}`} onContextMenu={contextMenu(() => [
+          { label: t('action.open'), action: () => onSelect({ kind: 'device', id: peer.id }) },
+          'separator',
+          { label: t('action.sendFiles'), action: () => onSendFiles(peer), enabled: canQueue(available, peer) && !filesBusy },
+          { label: t('action.sendClipboard'), action: () => onSendClipboard(peer), enabled: sendable },
+          'separator',
+          { label: t('device.settingsNamed', { device: name }), action: () => onSelect({ kind: 'device', id: peer.id, settings: true }) },
+        ])}>
           <button className="device-row-main" aria-current={selectedId === peer.id ? 'page' : undefined} aria-label={deviceAccessibleName(peer, available, name, count)} onKeyDown={rove} onClick={() => onSelect({ kind: 'device', id: peer.id })}>
             <span className={`device-icon ${presence}`}><DeviceIcon type={peer.deviceType} platform={peer.platform} size={19} /><StatusDot presence={presence} /></span>
             <span className="device-row-text"><strong>{name}</strong><small>{deviceStatus(available, peer)}</small></span>
@@ -112,7 +120,7 @@ export default function Sidebar({ data, available, view, nicknames, unread, rena
         </form>}
         {groups.length > 0 && <ul className="device-list">{groups.map((group) => {
           const current = view.kind === 'group' && view.id === group.id;
-          return <li key={group.id} className={`device-row ${current ? 'selected' : ''}`}>
+          return <li key={group.id} className={`device-row ${current ? 'selected' : ''}`} onContextMenu={contextMenu(() => [{ label: t('action.open'), action: () => onSelect({ kind: 'group', id: group.id }) }])}>
             <button className="device-row-main" aria-current={current ? 'page' : undefined} onClick={() => onSelect({ kind: 'group', id: group.id })}>
               <span className="device-icon"><Users size={19} /></span>
               <span className="device-row-text"><strong>{group.name}</strong><small>{t('group.memberCount', { count: group.members.length })}</small></span>
@@ -122,7 +130,10 @@ export default function Sidebar({ data, available, view, nicknames, unread, rena
       </section>
 
       {nearby.length > 0 && <section className="sidebar-nearby" aria-labelledby="nearby-heading"><div className="sidebar-heading"><h2 id="nearby-heading">{t('nearby.title')}</h2><span className="scanning-label">{data?.discoveryRunning ? t('nearby.looking') : t('nearby.unavailable')}</span></div>
-        <ul className="device-list">{nearby.map((peer) => <li key={peer.id} className="device-row nearby"><span className="device-icon"><DeviceIcon type={peer.deviceType} platform={peer.platform} size={19} /></span><span className="device-row-text"><strong>{peer.name}</strong><small>{deviceTypeLabel(peer.deviceType, peer.platform)}</small></span><button className="button small secondary" disabled={!available} aria-label={t('nearby.addNamed', { device: peer.name, type: deviceTypeLabel(peer.deviceType, peer.platform) })} onClick={() => onAdd(peer)}>{t('action.add')}</button><button className="icon-button" disabled={!available || !peer.address} aria-label={t('guest.sendNamed', { device: peer.name })} title={t('guest.sendNamed', { device: peer.name })} onClick={() => void service.selectFileAsGuest(peer.address).catch(() => undefined)}><FileUp size={15} /></button></li>)}</ul>
+        <ul className="device-list">{nearby.map((peer) => <li key={peer.id} className="device-row nearby" onContextMenu={contextMenu(() => [
+          { label: t('action.add'), action: () => onAdd(peer), enabled: available },
+          { label: t('guest.sendNamed', { device: peer.name }), action: () => void service.selectFileAsGuest(peer.address).catch(() => undefined), enabled: available && Boolean(peer.address) },
+        ])}><span className="device-icon"><DeviceIcon type={peer.deviceType} platform={peer.platform} size={19} /></span><span className="device-row-text"><strong>{peer.name}</strong><small>{deviceTypeLabel(peer.deviceType, peer.platform)}</small></span><button className="button small secondary" disabled={!available} aria-label={t('nearby.addNamed', { device: peer.name, type: deviceTypeLabel(peer.deviceType, peer.platform) })} onClick={() => onAdd(peer)}>{t('action.add')}</button><button className="icon-button" disabled={!available || !peer.address} aria-label={t('guest.sendNamed', { device: peer.name })} title={t('guest.sendNamed', { device: peer.name })} onClick={() => void service.selectFileAsGuest(peer.address).catch(() => undefined)}><FileUp size={15} /></button></li>)}</ul>
       </section>}
     </nav>
 

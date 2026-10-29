@@ -34,7 +34,7 @@ import androidx.compose.ui.unit.dp
     val label = stringResource(R.string.composer_label, peer.name)
     Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(Tokens.Radius.card), color = MaterialTheme.colorScheme.surface, tonalElevation = 3.dp, shadowElevation = 3.dp) {
         Row(Modifier.padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.Bottom) {
-            IconButton(onClick = onFiles, enabled = enabled && !filesBusy) { Icon(Icons.Outlined.AttachFile, stringResource(R.string.composer_attach)) }
+            IconButton(onClick = { Haptics.play(Haptics.Kind.TAP); onFiles() }, enabled = enabled && !filesBusy) { Icon(Icons.Outlined.AttachFile, stringResource(R.string.composer_attach)) }
             IconButton(onClick = {
                 val pasted = onPaste()
                 if (pasted.isNotBlank()) text = if (text.isBlank()) pasted else "${text.trimEnd()}\n$pasted"

@@ -76,6 +76,20 @@ import kotlinx.coroutines.withContext
     onFixLocalNetwork: () -> Unit = {},
     openAddDevice: Boolean = false,
 ) {
+    // Every action from the screens passes here: one place for its haptic.
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(view) { Haptics.attach(view); onDispose { Haptics.detach(view) } }
+    val baseCommand = onCommand
+    val onCommand: (String, List<Pair<String, String>>) -> Unit = { action, fields -> Haptics.forCommand(action, fields)?.let(Haptics::play); baseCommand(action, fields) }
+    val baseSendText = onSendText
+    val onSendText: (String, String) -> Unit = { peer, text -> Haptics.play(Haptics.Kind.CONFIRM); baseSendText(peer, text) }
+    val baseClipboard = onSendClipboard
+    val onSendClipboard: (String, String) -> Unit = { peer, text -> Haptics.play(Haptics.Kind.CONFIRM); baseClipboard(peer, text) }
+    val baseGroup = onGroup
+    val onGroup: GroupAction = { action, fields ->
+        Haptics.play(when (action) { "sendTextToGroup", "createGroup" -> Haptics.Kind.CONFIRM; "deleteGroup" -> Haptics.Kind.REJECT; else -> Haptics.Kind.TAP })
+        baseGroup(action, fields)
+    }
     var destination by rememberSaveable { mutableStateOf(Destination.DEVICES) }
     var selectedId by rememberSaveable { mutableStateOf(initialDevice) }
     var addDevice by remember { mutableStateOf(openAddDevice) }
@@ -103,6 +117,8 @@ import kotlinx.coroutines.withContext
     }
     LaunchedEffect(state.running) { if (!state.running) { scanCode = false; addDevice = false } }
     val message = (state.error ?: state.notice)?.text()
+    // Something that failed buzzes like a refusal; the action itself already confirmed or tapped.
+    LaunchedEffect(state.error) { if (state.error != null) Haptics.play(Haptics.Kind.REJECT) }
     LaunchedEffect(message) {
         message?.let { snackbar.showSnackbar(it); onClearMessage() }
     }
@@ -372,6 +388,7 @@ private fun android.content.Context.toast(text: String) = android.widget.Toast.m
                         Text(stringResource(R.string.bluetooth_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Switch(checked = bluetooth, onCheckedChange = { on ->
+                        Haptics.toggle(on)
                         BluetoothLink.setEnabled(context, on); bluetooth = on
                         if (on && !BluetoothLink.allowed(context)) askBluetooth.launch(BluetoothLink.permission)
                     })
@@ -497,7 +514,7 @@ private fun android.content.Context.toast(text: String) = android.widget.Toast.m
 }
 
 @Composable private fun ActionTile(icon: ImageVector, title: String, description: String, enabled: Boolean = true, onClick: () -> Unit) {
-    Surface(onClick = onClick, enabled = enabled, modifier = Modifier.alpha(if (enabled) 1f else .5f), shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .5f)) {
+    Surface(onClick = { Haptics.play(Haptics.Kind.TAP); onClick() }, enabled = enabled, modifier = Modifier.alpha(if (enabled) 1f else .5f), shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .5f)) {
         Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
             Column(Modifier.weight(1f).padding(start = 14.dp)) {
@@ -513,7 +530,7 @@ private fun android.content.Context.toast(text: String) = android.widget.Toast.m
     Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
         Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 12.dp)) { Text(title, style = MaterialTheme.typography.titleMedium); Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 3.dp)) }
-            Switch(checked, onChange)
+            Switch(checked, { Haptics.toggle(it); onChange(it) })
         }
     }
 }
@@ -532,7 +549,7 @@ private fun android.content.Context.toast(text: String) = android.widget.Toast.m
                 Text(if (checked) checkedDescription else uncheckedDescription, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 3.dp))
             }
             Box(Modifier.size(52.dp, 48.dp).alpha(if (enabled) 1f else .4f)
-                .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+                .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = { Haptics.toggle(it); onChange(it) })
                 .semantics { contentDescription = title; stateDescription = if (checked) checkedDescription else uncheckedDescription }, contentAlignment = Alignment.Center) {
                 Box(Modifier.size(52.dp, 32.dp).clip(CircleShape).background(trackColor).border(1.dp, if (checked) colors.primary else colors.outline, CircleShape).padding(4.dp)) {
                     Box(Modifier.offset(x = thumbPosition).size(24.dp).clip(CircleShape).background(if (checked) colors.onPrimary else colors.onSurfaceVariant), contentAlignment = Alignment.Center) {

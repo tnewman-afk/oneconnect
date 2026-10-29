@@ -151,7 +151,7 @@ private data class QuickAction(val icon: ImageVector, val label: String, val ena
             LazyVerticalGrid(GridCells.Fixed(3), Modifier.heightIn(max = (((actions.size + 2) / 3) * 92).dp), userScrollEnabled = false,
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(actions, key = { it.label }) { action ->
-                    Surface(onClick = action.onClick, enabled = action.enabled, shape = RoundedCornerShape(Tokens.Radius.card), color = MaterialTheme.colorScheme.surface,
+                    Surface(onClick = { Haptics.play(Haptics.Kind.TAP); action.onClick() }, enabled = action.enabled, shape = RoundedCornerShape(Tokens.Radius.card), color = MaterialTheme.colorScheme.surface,
                         modifier = Modifier.heightIn(min = 76.dp).semantics { if (!action.enabled) stateDescription = offline }) {
                         Column(Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {
                             Icon(action.icon, null, tint = if (action.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)

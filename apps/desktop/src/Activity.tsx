@@ -2,6 +2,8 @@ import { ArrowDownLeft, ArrowUpRight, Check, Clipboard, Copy, ExternalLink, Fold
 import { isActive, isComplete, isLink, isOutgoing, progressOf, readableBytes } from './model';
 import type { ActivityEntry, Message, Peer, Transfer } from './model';
 import { t } from './i18n';
+import { contextMenu } from './contextMenu';
+import type { MenuEntry } from './contextMenu';
 
 export interface ActivityHandlers {
   onCancel: (transfer: Transfer) => void;
@@ -82,6 +84,25 @@ function MessageItem({ message, peerName, showPeer, handlers, updates = 1 }: { m
   </>;
 }
 
+/** Right-click on an Activity line: the same actions as its buttons. */
+function entryMenu(entry: ActivityEntry, handlers: ActivityHandlers): MenuEntry[] {
+  if (entry.kind === 'transfer') {
+    const transfer = entry.transfer;
+    const saved = !isOutgoing(transfer) && isComplete(transfer);
+    return [
+      saved && { label: t('action.open'), action: () => handlers.onOpenFile(transfer, false) },
+      saved && { label: t('action.showInFolder'), action: () => handlers.onOpenFile(transfer, true) },
+      isActive(transfer) && { label: t('action.cancel'), action: () => handlers.onCancel(transfer), enabled: !handlers.cancelPending(transfer) },
+    ];
+  }
+  const message = entry.message;
+  const link = message.kind === 'link' || isLink(message.text);
+  return [
+    link && { label: t('action.open'), action: () => handlers.onOpenLink(message) },
+    { label: t('action.copy'), action: () => handlers.onCopy(message) },
+  ];
+}
+
 /** One timeline; consecutive clipboard syncs collapse into one line. */
 export function ActivityList({ entries, peers, showPeer = false, handlers, label }: { entries: ActivityEntry[]; peers: Peer[]; showPeer?: boolean; handlers: ActivityHandlers; label: string }) {
   const name = (id: string) => peers.find((peer) => peer.id === id)?.name ?? t('device.fallbackName');
@@ -96,7 +117,7 @@ export function ActivityList({ entries, peers, showPeer = false, handlers, label
     else items.push({ entry, updates: 1 });
   }
   return <ol className="activity-list" aria-label={label}>{groups.map((group) => <li key={group.day} className="activity-day"><h3>{group.day}</h3><ol>
-    {group.items.map(({ entry, updates }) => <li key={`${entry.kind}:${entry.id}`} className={`activity-item ${entry.incoming ? 'incoming' : 'outgoing'}`}>
+    {group.items.map(({ entry, updates }) => <li key={`${entry.kind}:${entry.id}`} className={`activity-item ${entry.incoming ? 'incoming' : 'outgoing'}`} onContextMenu={contextMenu(() => entryMenu(entry, handlers))}>
       {entry.kind === 'transfer' ? <TransferItem transfer={entry.transfer} peerName={name(entry.peerId)} showPeer={showPeer} handlers={handlers} /> : <MessageItem message={entry.message} peerName={name(entry.peerId)} showPeer={showPeer} handlers={handlers} updates={updates} />}
       {known(entry.at) && <time className="activity-time" dateTime={new Date(entry.at).toISOString()}>{clock(entry.at)}</time>}
     </li>)}

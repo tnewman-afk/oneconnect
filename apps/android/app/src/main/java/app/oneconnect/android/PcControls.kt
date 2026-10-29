@@ -47,6 +47,8 @@ fun commandIcon(id: String): ImageVector = PRESET_ICONS[id] ?: Icons.Outlined.Bo
 
 /** Send one channel request without waiting; failures surface as the device's own replies. */
 internal fun channelSend(peer: Peer, channel: String, key: String, body: JsonElement) {
+    // A download or a PC action is a confirm; touchpad clicks and keys are taps.
+    Haptics.play(if ((channel == "folders" && key == "get") || (channel == "commands" && key == "run") || channel == "photos") Haptics.Kind.CONFIRM else Haptics.Kind.TAP)
     ConnectionRepository.launch { ConnectionRepository.channelSend(peer.id, channel, key, body) }
 }
 

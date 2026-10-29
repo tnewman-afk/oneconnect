@@ -37,6 +37,10 @@ export interface StringParams {
   "action.close": undefined;
   "action.codesMatch": undefined;
   "action.copy": undefined;
+  "menu.cut": undefined;
+  "menu.copy": undefined;
+  "menu.paste": undefined;
+  "menu.selectAll": undefined;
   "action.copyNamed": { "text": string | number };
   "action.dismiss": undefined;
   "action.done": undefined;
@@ -1090,6 +1094,18 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "action.copy": [
     "Copy"
+  ],
+  "menu.cut": [
+    "Cut"
+  ],
+  "menu.copy": [
+    "Copy"
+  ],
+  "menu.paste": [
+    "Paste"
+  ],
+  "menu.selectAll": [
+    "Select all"
   ],
   "action.copyNamed": [
     "Copy ",
