@@ -595,6 +595,9 @@ impl Engine {
                 if !state.pending_offers.is_empty() || !state.accepted_offers.is_empty() {
                     Self::expire_offers(&mut state);
                 }
+                if !state.folders_in.is_empty() {
+                    Self::expire_folders(&mut state);
+                }
                 if state.snapshot.local_battery.is_some()
                     || !state.battery_received.is_empty()
                     || !state.snapshot.media.is_empty()

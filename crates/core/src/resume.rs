@@ -112,6 +112,7 @@ impl Engine {
             resumed: kept > 0,
             resumable,
             keep: false,
+            place: None,
         })
     }
     pub(crate) fn peer_lists(&self, peer: &str, feature: &str) -> bool {

@@ -107,6 +107,22 @@ pub(crate) enum Control {
         id: String,
         offset: u64,
     },
+    /// A folder, answered like a file offer. Sent only to devices that list
+    /// `files.folders`; see folders.rs.
+    FolderOffer {
+        id: String,
+        name: String,
+        files: u32,
+        size: u64,
+    },
+    /// One file of an accepted folder, at `path` inside it.
+    FolderFile {
+        id: String,
+        folder: String,
+        path: String,
+        size: u64,
+        sha256: String,
+    },
     /// The receiver is asking its owner; wait for FileAccept or FileResult.
     FileWaiting {
         id: String,

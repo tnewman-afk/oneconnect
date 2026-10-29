@@ -83,6 +83,7 @@ fn fixture() -> (State, Arc<Session>) {
             pending_offers: HashMap::new(),
             accepted_offers: HashMap::new(),
             resume_from: HashMap::new(),
+            folders_in: HashMap::new(),
             outbox: vec![],
         },
         session,

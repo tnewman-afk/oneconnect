@@ -23,6 +23,8 @@ pub(crate) struct PendingOffer {
     pub size: u64,
     pub sha256: String,
     pub at: Instant,
+    /// Set for a folder: how many files it holds.
+    pub files: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -45,6 +47,7 @@ impl Engine {
         name: &str,
         size: u64,
         sha256: &str,
+        files: Option<u32>,
     ) -> bool {
         if state.pending_offers.len() >= OFFER_LIMIT {
             return false;
@@ -57,6 +60,7 @@ impl Engine {
                 size,
                 sha256: sha256.into(),
                 at: Instant::now(),
+                files,
             },
         );
         state.snapshot.file_offers.push(FileOffer {
@@ -65,6 +69,7 @@ impl Engine {
             file_name: name.into(),
             size,
             offered_at: now(),
+            files,
         });
         true
     }
@@ -86,7 +91,18 @@ impl Engine {
                 .trusted
                 .get(&offer.peer)
                 .is_some_and(|p| p.permissions.receive_files);
-            if accept && allowed && session.is_some() {
+            if accept && allowed && session.is_some() && offer.files.is_some() {
+                let files = offer.files.unwrap_or_default();
+                let control = self.accept_folder(
+                    &mut state,
+                    &offer.peer,
+                    id,
+                    &offer.name,
+                    files,
+                    offer.size,
+                )?;
+                (session, control)
+            } else if accept && allowed && session.is_some() {
                 Self::add_transfer_locked(
                     &mut state,
                     Transfer {
@@ -99,6 +115,7 @@ impl Engine {
                         status: "receiving".into(),
                         error: None,
                         started_at: now(),
+                        folder: None,
                     },
                 )?;
                 state.accepted_offers.insert(id.into(), offer);
