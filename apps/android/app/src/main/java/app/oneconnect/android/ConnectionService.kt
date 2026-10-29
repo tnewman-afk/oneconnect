@@ -168,8 +168,10 @@ class ConnectionService : Service() {
                         received.filter { it.id !in completedFiles }.forEach { file ->
                             val sender = snapshot.peers.find { it.id == file.peerId }?.name ?: getString(R.string.device_fallback_name)
                             // Saved to Downloads/OneConnect unless the person keeps received files private.
-                            val saved = !ReceivedFiles.keepPrivate(applicationContext) && ReceivedFiles.saveToDownloads(applicationContext, snapshot, file) != null
-                            notifyFile(file, snapshot, getString(R.string.notify_file, file.fileName, sender),
+                            // A folder's files are saved one by one; the folder itself only notifies.
+                            val keep = ReceivedFiles.keepPrivate(applicationContext)
+                            val saved = !keep && (file.isFolder || ReceivedFiles.saveToDownloads(applicationContext, snapshot, file) != null)
+                            if (!file.inFolder) notifyFile(file, snapshot, getString(R.string.notify_file, file.fileName, sender),
                                 getString(if (saved) R.string.phone_notify_file_body else R.string.phone_notify_file_private))
                         }
                         completedFiles.clear()

@@ -1,5 +1,6 @@
 package app.oneconnect.android
 
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.decodeFromJsonElement
 import org.junit.Assert.*
 import org.junit.Test
@@ -13,6 +14,21 @@ class ModelsTest {
         assertEquals(listOf("m2", "t1", "m1", "t2"), snapshot.activity("pc").map { it.id })
         assertEquals(listOf(false, false, true, false), snapshot.activity("pc").map { it.incoming })
         assertEquals(5, snapshot.activity().size)
+    }
+    @Test fun aFolderIsOneActivityEntryAndKeepsItsPathInDownloads() {
+        val snapshot = Snapshot(transfers = listOf(
+            Transfer("f", "pc", "Holiday", status = "complete", startedAt = 1, folder = "f"),
+            Transfer("c1", "pc", "Holiday/beach.jpg", status = "complete", startedAt = 2, folder = "f"),
+            Transfer("c2", "pc", "Holiday/day 2/map.png", status = "complete", startedAt = 3, folder = "f"),
+            Transfer("plain", "pc", "report.pdf", status = "complete", startedAt = 4),
+        ))
+        assertEquals(listOf("f", "plain"), snapshot.activity("pc").map { it.id })
+        assertTrue(snapshot.transfers[0].isFolder && !snapshot.transfers[0].inFolder)
+        assertTrue(snapshot.transfers[2].inFolder && !snapshot.transfers[3].inFolder && !snapshot.transfers[3].isFolder)
+        assertEquals("Download/OneConnect/Holiday/day 2", ReceivedFiles.downloadsPath("Holiday/day 2/map.png"))
+        assertEquals("Download/OneConnect", ReceivedFiles.downloadsPath("report.pdf"))
+        val wire = wireJson.decodeFromString<Transfer>("""{"id":"c1","peerId":"pc","fileName":"Holiday/beach.jpg","folder":"f"}""")
+        assertEquals("f", wire.folder)
     }
     @Test fun grantsAndTrustDefaultsFollowThePlan() {
         val peer = Peer("pc", "PC", grantsFromPeer = listOf("files", "media"))

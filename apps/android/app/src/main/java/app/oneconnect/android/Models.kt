@@ -28,7 +28,13 @@ internal val wireJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 @Serializable data class ConnectReceipt(val peerId: String, val sessionId: String, val pairingRequestId: String?, val paired: Boolean)
 @Serializable data class Transfer(val id: String, val peerId: String, val fileName: String, val totalBytes: Long = 0, val transferredBytes: Long = 0, val direction: String = "", val status: String = "", val error: String? = null,
     /** Local start time in seconds; older engines omit it. */
-    val startedAt: Long = 0)
+    val startedAt: Long = 0,
+    /** A sent folder's id: equal to [id] on the folder's own row, the folder's id on its files' rows. */
+    val folder: String? = null)
+/** The row for a whole folder; it has no file of its own to open. */
+val Transfer.isFolder get() = folder != null && folder == id
+/** One file of a folder; Activity shows the folder instead. */
+val Transfer.inFolder get() = folder != null && folder != id
 @Serializable data class ReceivedMessage(val id: String, val peerId: String, val text: String, val kind: String = "text", val receivedAt: Long = 0,
     val direction: String = "receive", val delivery: String? = null)
 @Serializable data class GrantRequest(val id: String, val peerId: String, val feature: String, val requestedAt: Long = 0)
@@ -158,7 +164,7 @@ fun toMillis(time: Long): Long = if (time > 1_000_000_000_000L) time else time *
 
 /** Oldest first. Transfers from engines without a start time keep their order at the end. */
 fun Snapshot.activity(peerId: String? = null): List<ActivityEntry> {
-    val files = transfers.mapIndexed { index, transfer -> FileActivity(transfer, if (transfer.startedAt > 0) toMillis(transfer.startedAt) else Long.MAX_VALUE - transfers.size + index) }
+    val files = transfers.filterNot { it.inFolder }.mapIndexed { index, transfer -> FileActivity(transfer, if (transfer.startedAt > 0) toMillis(transfer.startedAt) else Long.MAX_VALUE - transfers.size + index) }
     return (files + messages.map(::MessageActivity)).filter { peerId == null || it.peerId == peerId }.sortedBy { it.at }
 }
 

@@ -68,6 +68,8 @@ fn dispatch(
             bind_address: string(request, "bindAddress")?.to_owned(),
             // Android shares its battery; media and clipboard stay app-driven.
             extra_features: [
+                // Received folders save into Downloads with their structure.
+                "files.folders",
                 "battery.share",
                 "ring",
                 "status.share",
