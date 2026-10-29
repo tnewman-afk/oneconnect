@@ -9,6 +9,7 @@ fn config(root: &Path, name: &str, port: u16) -> EngineConfig {
         name: name.into(),
         bind_address: "127.0.0.1".into(),
         port,
+        extra_features: vec!["files.folders".into()],
         ..Default::default()
     }
 }
@@ -164,4 +165,42 @@ fn a_group_send_reaches_connected_members_now_and_others_when_they_connect() {
     a.stop();
     b.stop();
     c.stop();
+}
+
+#[test]
+fn a_folder_for_an_offline_member_waits_and_arrives_when_it_returns() {
+    let root = tempfile::tempdir().unwrap();
+    let port = ports(2);
+    let a = Engine::start(config(root.path(), "A", port)).unwrap();
+    let b = Engine::start(config(root.path(), "B", port + 1)).unwrap();
+    let aid = a.snapshot().local_device.id;
+    let bid = pair(&a, &b);
+    b.set_permission(&aid, "files", "allow").unwrap();
+    let group = a
+        .create_group("Studio", std::slice::from_ref(&bid))
+        .unwrap();
+    b.stop();
+    until(|| a.snapshot().peers.iter().any(|p| p.id == bid && !p.online));
+    let folder = root.path().join("Sketches");
+    std::fs::create_dir_all(folder.join("week 1")).unwrap();
+    std::fs::write(folder.join("week 1/cat.txt"), b"a cat").unwrap();
+    let sends = a.send_to_group(&group, &folder).unwrap();
+    assert!(
+        sends[0].id.is_some() && sends[0].error.is_none(),
+        "{sends:?}"
+    );
+    let b = Engine::start(config(root.path(), "B", port + 1)).unwrap();
+    until(|| {
+        root.path()
+            .join("B/received/Sketches/week 1/cat.txt")
+            .exists()
+    });
+    until(|| {
+        std::fs::read(root.path().join("B/received/Sketches/week 1/cat.txt"))
+            .ok()
+            .as_deref()
+            == Some(&b"a cat"[..])
+    });
+    a.stop();
+    b.stop();
 }

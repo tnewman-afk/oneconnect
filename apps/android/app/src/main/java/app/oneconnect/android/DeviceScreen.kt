@@ -96,8 +96,14 @@ private data class QuickAction(val icon: ImageVector, val label: String, val ena
 @Composable private fun DeviceActivity(peer: Peer, state: AppState, motion: Boolean, online: Boolean, callbacks: DeviceCallbacks, onSection: (Section) -> Unit) {
     val offline = stringResource(R.string.device_offline_reason, peer.name)
     var confirming by remember { mutableStateOf<PcCommand?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val pickFolder = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree != null) ConnectionRepository.launch { ConnectionRepository.sendFolder(context, peer.id, tree) }
+    }
     val actions = buildList {
         add(QuickAction(Icons.Outlined.UploadFile, stringResource(R.string.action_send_files), state.running && peer.paired && !state.sendQueue.active) { callbacks.pickFiles(peer.id) })
+        // A device that takes folders gets a whole one, with its structure.
+        if (peer.capabilities?.containsKey("files.folders") == true) add(QuickAction(Icons.Outlined.DriveFolderUpload, stringResource(R.string.action_send_folder), online) { pickFolder.launch(null) })
         add(QuickAction(Icons.Outlined.ContentPasteGo, stringResource(R.string.action_send_clipboard), online) { callbacks.sendClipboard(peer) })
         if (peer.allows("media") != false) add(QuickAction(Icons.Outlined.PlayCircle, stringResource(R.string.tab_media), online) { onSection(Section.MEDIA) })
         if (peer.allows("library") != false) {

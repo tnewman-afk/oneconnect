@@ -1327,7 +1327,8 @@ impl Engine {
                     "calls",
                     "screenshots",
                     "batteryAlert",
-                    "followFocus"
+                    "followFocus",
+                    "notesWhenActive"
                 ]
                 .contains(&permission),
             "Unknown sharing permission"
@@ -1366,6 +1367,7 @@ impl Engine {
                 "screenshots" => paired.permissions.send_screenshots = allowed,
                 "batteryAlert" => paired.permissions.alert_low_battery = allowed,
                 "followFocus" => paired.permissions.follow_focus = allowed,
+                "notesWhenActive" => paired.permissions.notes_when_active = allowed,
                 "notifications" => paired.permissions.share_notifications = allowed,
                 "input" => paired.permissions.remote_input = allowed,
                 "commands" => paired.permissions.run_commands = allowed,

@@ -176,6 +176,14 @@ class NavigationCallbacks(
                         Icon(deviceIcon(peer), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(peer.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 12.dp).weight(1f))
                         val label = stringResource(R.string.nearby_add_named, peer.name, peer.platform)
+                        // Guest sharing (4.10): one file to a device that's open to anyone nearby, without pairing.
+                        val guestLabel = stringResource(R.string.guest_send_named, peer.name)
+                        val context = androidx.compose.ui.platform.LocalContext.current
+                        val pickGuestFile = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+                            if (uri != null) ConnectionRepository.launch { ConnectionRepository.sendAsGuest(context, peer.address, uri) }
+                        }
+                        TextButton(onClick = { pickGuestFile.launch(arrayOf("*/*")) }, enabled = state.running && peer.address.isNotBlank(),
+                            modifier = Modifier.semantics { contentDescription = guestLabel }) { Text(stringResource(R.string.guest_send)) }
                         FilledTonalButton(onClick = { device.command("connect", listOf("address" to peer.address)) }, enabled = state.running && outgoing == null && peer.address.isNotBlank(),
                             modifier = Modifier.semantics { contentDescription = label }) { Text(stringResource(R.string.action_add)) }
                     }

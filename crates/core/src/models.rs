@@ -182,6 +182,9 @@ pub struct PeerPermissions {
     pub alert_low_battery: bool,
     /// Local only: pause notifications here while it is in Do Not Disturb.
     pub follow_focus: bool,
+    /// Local only: show its notifications here only while this PC is in use,
+    /// so they pop up on the computer the person is at (4.3 routing).
+    pub notes_when_active: bool,
 }
 impl PeerPermissions {
     /// A new pairing, or forgetting a device, needs fresh consent for
@@ -216,6 +219,7 @@ impl Default for PeerPermissions {
             send_screenshots: false,
             alert_low_battery: false,
             follow_focus: false,
+            notes_when_active: false,
         }
     }
 }

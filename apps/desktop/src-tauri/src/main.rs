@@ -117,6 +117,9 @@ enum FeaturePermission {
     /// Local only: pause notifications here while it is in Do Not Disturb.
     #[serde(rename = "followFocus")]
     FollowFocus,
+    /// Local only: its notifications pop up here only while this PC is in use.
+    #[serde(rename = "notesWhenActive")]
+    NotesWhenActive,
 }
 
 /// Channels the interface may send on; see crates/core/src/channel.rs.

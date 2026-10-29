@@ -86,6 +86,7 @@ object ConnectionRepository {
                 runCatching {
                     if (!coldStartCleaned) {
                         runCatching { OutgoingFileStore.clearAbandoned(File(context.cacheDir, "outgoing")) }
+                        OutgoingTrees.clear(context)
                         coldStartCleaned = true
                     }
                     DeviceIdentityVault.load(context).use { identity ->
@@ -279,6 +280,7 @@ object ConnectionRepository {
                     commitConfirmedStop(NativeBridge.transact(buildJsonObject { put("action", "stop"); put("reason", reason) }.toString())) {
                         fileQueue.cancel()
                         staged.engineStopped()
+                        OutgoingTrees.clearKnown()
                         connectLifecycle.engineStopped {
                             mutable.update { it.copy(running = false, outgoingConnection = null, incomingPairing = null,
                                 snapshot = it.snapshot.copy(discoveryRunning = false, localBattery = null, peers = it.snapshot.peers.map { peer -> peer.copy(online = false, battery = null) })) }
@@ -598,6 +600,19 @@ object ConnectionRepository {
 
     suspend fun sendFile(context: Context, peerId: String, uri: Uri) = execute {
         prepareAndDispatch(context, peerId, uri, {}, {})
+    }
+
+    /** A whole folder, with its structure, to a device that takes folders. */
+    suspend fun sendFolder(context: Context, peerId: String, tree: Uri) = execute {
+        val copy = withContext(Dispatchers.IO) { OutgoingTrees.stageFolder(context, tree) }
+        call("sendFolder", mapOf("peerId" to JsonPrimitive(peerId), "path" to JsonPrimitive(copy.path)))
+    }
+
+    /** One file to a device that isn't paired but is open to guests (guest.rs). */
+    suspend fun sendAsGuest(context: Context, address: String, uri: Uri) = execute {
+        val copy = withContext(Dispatchers.IO) { OutgoingTrees.stageFile(context, uri) }
+        call("sendAsGuest", mapOf("address" to JsonPrimitive(address), "path" to JsonPrimitive(copy.path)))
+        mutable.update { it.copy(notice = uiText(R.string.guest_sent, copy.name)) }
     }
 
     private suspend fun execute(publishErrorIf: () -> Boolean = { true }, operation: suspend () -> Unit) {

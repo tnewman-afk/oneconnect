@@ -362,7 +362,7 @@ fn accept(app: &AppHandle, frame: Value) {
                     return;
                 };
                 if let Some(snapshot) = current.as_mut() {
-                    notes = notifications(snapshot, &list);
+                    notes = notifications_in_use(snapshot, &list, in_use());
                     tray_changed = list.iter().any(|event| {
                         matches!(
                             event,
@@ -442,8 +442,69 @@ fn low_battery_now(before: &Snapshot, peer: &Peer) -> Option<u8> {
     (peer.permissions.alert_low_battery && !was_low).then_some(now.level)
 }
 
+/// The person used this PC within this long: phone notifications routed
+/// "only while I'm using this PC" still pop up here.
+const IN_USE: Duration = Duration::from_secs(5 * 60);
+
+/// Whether someone is using this PC now; unknown counts as yes.
+fn in_use() -> bool {
+    idle().is_none_or(|idle| idle < IN_USE)
+}
+
+#[cfg(windows)]
+fn idle() -> Option<Duration> {
+    use windows_sys::Win32::{
+        System::SystemInformation::GetTickCount,
+        UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO},
+    };
+    let mut info = LASTINPUTINFO {
+        cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    // SAFETY: a valid structure with its size set.
+    if unsafe { GetLastInputInfo(&mut info) } == 0 {
+        return None;
+    }
+    // SAFETY: plain Win32 call; both are milliseconds on the same wrapping clock.
+    let now = unsafe { GetTickCount() };
+    Some(Duration::from_millis(u64::from(
+        now.wrapping_sub(info.dwTime),
+    )))
+}
+
+/// GNOME's idle monitor; other desktops don't say, so they count as in use.
+#[cfg(target_os = "linux")]
+fn idle() -> Option<Duration> {
+    let connection = zbus::blocking::Connection::session().ok()?;
+    let reply = connection
+        .call_method(
+            Some("org.gnome.Mutter.IdleMonitor"),
+            "/org/gnome/Mutter/IdleMonitor/Core",
+            Some("org.gnome.Mutter.IdleMonitor"),
+            "GetIdletime",
+            &(),
+        )
+        .ok()?;
+    reply
+        .body()
+        .deserialize::<u64>()
+        .ok()
+        .map(Duration::from_millis)
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn idle() -> Option<Duration> {
+    None
+}
+
 /// What a batch of events means for someone away from the window.
 pub fn notifications(before: &Snapshot, list: &[EngineEvent]) -> Vec<Note> {
+    notifications_in_use(before, list, true)
+}
+
+/// As [notifications], knowing whether someone is using this PC now: phones
+/// set to notify only the PC in use stay quiet here while it sits idle.
+pub fn notifications_in_use(before: &Snapshot, list: &[EngineEvent], in_use: bool) -> Vec<Note> {
     let mut notes = vec![];
     // Focus sync: a phone this PC follows is in Do Not Disturb.
     let mut after = before.clone();
@@ -546,6 +607,14 @@ pub fn notifications(before: &Snapshot, list: &[EngineEvent]) -> Vec<Note> {
                 });
             }
             EngineEvent::Channel { state } if state.channel == "notifications" => {
+                let routed_away = !in_use
+                    && before
+                        .peers
+                        .iter()
+                        .any(|p| p.id == state.peer_id && p.permissions.notes_when_active);
+                if routed_away {
+                    continue;
+                }
                 let old = before.channels.iter().find(|s| s.id == state.id);
                 notes.extend(phone_note(state, old, &peer_name(before, &state.peer_id)));
             }
@@ -1149,6 +1218,18 @@ Chat on Pixel 9"
         events::apply(&mut seen, &[chat("Saturday?")]);
         assert!(notifications(&seen, &[chat("Saturday?")]).is_empty());
         assert_eq!(notifications(&seen, &[chat("Or Sunday")]).len(), 1);
+        // Routed to the PC in use: an idle PC stays quiet for that phone only.
+        let mut routed = before.clone();
+        routed.peers[0].permissions.notes_when_active = true;
+        assert!(notifications_in_use(&routed, std::slice::from_ref(&note), false).is_empty());
+        assert_eq!(
+            notifications_in_use(&routed, std::slice::from_ref(&note), true).len(),
+            1
+        );
+        assert_eq!(
+            notifications_in_use(&before, std::slice::from_ref(&note), false).len(),
+            1
+        );
         // Volume and other channel state never notify.
         let volume: EngineEvent = serde_json::from_value(json!({"type":"channel","state":{"id":"p/volume/output","peerId":"p","channel":"volume","key":"output","body":{"level":3},"updatedAt":1}})).unwrap();
         assert!(notifications(&before, &[volume]).is_empty());

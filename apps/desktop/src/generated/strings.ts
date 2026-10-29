@@ -376,6 +376,8 @@ export interface StringParams {
   "remote.next": undefined;
   "remote.volumeDown": undefined;
   "remote.volumeUp": undefined;
+  "deviceSettings.notesWhenActive": undefined;
+  "deviceSettings.notesWhenActiveHelp": { "device": string | number };
   "shareInput.title": undefined;
   "shareInput.help": { "device": string | number };
   "shareInput.replaces": undefined;
@@ -420,6 +422,7 @@ export interface StringParams {
   "guest.stop": undefined;
   "guest.send": undefined;
   "guest.sendNamed": { "device": string | number };
+  "guest.sent": { "file": string | number };
   "offer.guestTitle": { "device": string | number; "file": string | number };
   "type.title": { "device": string | number };
   "type.area": undefined;
@@ -2662,6 +2665,17 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   "remote.volumeUp": [
     "Volume up"
   ],
+  "deviceSettings.notesWhenActive": [
+    "Show its notifications only while I’m using this PC"
+  ],
+  "deviceSettings.notesWhenActiveHelp": [
+    "With more than one PC, ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    "’s notifications pop up on the one you’re at. They stay in its Notifications tab either way."
+  ],
   "shareInput.title": [
     "Share this PC’s mouse and keyboard"
   ],
@@ -2852,6 +2866,13 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
       "name": "device"
     },
     " as a guest"
+  ],
+  "guest.sent": [
+    {
+      "type": "arg",
+      "name": "file"
+    },
+    " is on its way. The other device is asked first."
   ],
   "offer.guestTitle": [
     {

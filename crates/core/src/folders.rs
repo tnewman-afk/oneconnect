@@ -117,6 +117,25 @@ impl Engine {
     /// Sends a folder and everything in it to a device that lists `files.folders`.
     pub fn send_folder(self: &Arc<Self>, peer: &str, dir: &Path) -> Result<String> {
         let session = self.authorized_session(peer)?;
+        self.start_folder(peer, dir, Some(session))
+    }
+    /// A folder for a paired device that is away (a group send): it waits for the device.
+    pub(crate) fn queue_folder(self: &Arc<Self>, peer: &str, dir: &Path) -> Result<String> {
+        ensure!(
+            lock(&self.state)
+                .trusted
+                .get(peer)
+                .is_some_and(|p| p.paired),
+            "Device is offline"
+        );
+        self.start_folder(peer, dir, None)
+    }
+    fn start_folder(
+        self: &Arc<Self>,
+        peer: &str,
+        dir: &Path,
+        session: Option<Arc<Session>>,
+    ) -> Result<String> {
         ensure!(
             self.peer_lists(peer, "files.folders"),
             "This device can’t receive folders yet"
@@ -158,7 +177,7 @@ impl Engine {
         };
         drop(entries);
         self.remember_send(send.clone());
-        self.spawn_folder_send(send, Some(session));
+        self.spawn_folder_send(send, session);
         Ok(id)
     }
     pub(crate) async fn send_folder_async(

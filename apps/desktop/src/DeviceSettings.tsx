@@ -136,6 +136,12 @@ export default function DeviceSettings({ peer, data, localBattery, available, se
         const action: Action = { action: 'set_permission', peerId: peer.id, permission: 'followFocus', value: on ? 'block' : 'allow' };
         return <PermissionSwitch label={t('deviceSettings.followFocus')} description={t('deviceSettings.followFocusHelp', { device: peer.name })} allowed={on} disabled={!editable} pending={service.pending(actionKey(action))} error={service.errorFor(actionKey(action))} onChange={() => void service.run(action)} />;
       })()}
+      {peerSupports(peer, 'notifications') && peerAllows(peer, 'notifications') === true && (() => {
+        // Routing (4.3): with several PCs, its notifications pop up where the person is.
+        const on = peer.permissions?.notesWhenActive === true;
+        const action: Action = { action: 'set_permission', peerId: peer.id, permission: 'notesWhenActive', value: on ? 'block' : 'allow' };
+        return <PermissionSwitch label={t('deviceSettings.notesWhenActive')} description={t('deviceSettings.notesWhenActiveHelp', { device: peer.name })} allowed={on} disabled={!editable} pending={service.pending(actionKey(action))} error={service.errorFor(actionKey(action))} onChange={() => void service.run(action)} />;
+      })()}
       {peerAllows(peer, 'battery') === true && (() => {
         // Needs its battery, which it shares with this PC.
         const on = peer.permissions?.alertLowBattery === true;

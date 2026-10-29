@@ -285,6 +285,14 @@ fn dispatch(
             string(request, "peerId")?,
             &PathBuf::from(string(request, "path")?)
         )?)),
+        "sendFolder" => Ok(json!(engine.send_folder(
+            string(request, "peerId")?,
+            Path::new(string(request, "path")?)
+        )?)),
+        "sendAsGuest" => Ok(json!(engine.send_as_guest(
+            string(request, "address")?,
+            Path::new(string(request, "path")?)
+        )?)),
         "cancelTransfer" => {
             engine.cancel_transfer(string(request, "transferId")?)?;
             Ok(Value::Null)

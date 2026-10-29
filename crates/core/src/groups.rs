@@ -212,7 +212,7 @@ impl Engine {
             .map(|peer| {
                 let result = match (folder, self.authorized_session(&peer).is_ok()) {
                     (true, true) => self.send_folder(&peer, path),
-                    (true, false) => Err(anyhow::anyhow!("Device is offline")),
+                    (true, false) => self.queue_folder(&peer, path),
                     (false, true) => self.send_file(&peer, path),
                     (false, false) => self.queue_file(&peer, path),
                 };

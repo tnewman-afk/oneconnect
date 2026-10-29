@@ -24,7 +24,7 @@ The owner asked to build all of Phase 4. Stopped here because the laptop battery
 - **Remaining Phase 4:**
   - 4.12 leftovers: message search/history, MMS pictures on the PC (see plan row);
   - 4.7 leftovers: a Linux PC as the controlling side (InputCapture portal + libei) and Wayland receivers;
-- **Gaps noted:** sending a folder or a group's files from Android; text from guests; sending as a guest from Android.
+- **Gaps closed 29 Oct:** folders from Android (`OutgoingTrees.kt`), guest sends from Android, folders to offline group members, notification routing to the PC in use. Text from guests is declined by decision (see plan 4.10). Android sends don't survive an app restart (staged copies are cleared).
 - **Then:** open a PR from `phase-4b` and merge (GitHub Actions is still blocked by billing; run checks locally as above).
 
 ## 29 October: PR #3 merged, local CI, Phase 4 started
