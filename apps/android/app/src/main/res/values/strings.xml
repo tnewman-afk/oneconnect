@@ -85,6 +85,7 @@
     <string name="banner_ringing">%1$s is ringing this PC</string>
     <string name="banner_awake">%1$s is keeping this PC awake</string>
     <string name="action_try_again" formatted="false">Try again</string>
+    <string name="download_starting" formatted="false">Starting…</string>
     <string name="action_pause" formatted="false">Pause</string>
     <string name="action_resume" formatted="false">Resume</string>
     <string name="action_share" formatted="false">Share</string>
@@ -412,6 +413,8 @@
     <string name="share_input_bottom" formatted="false">Below</string>
     <string name="bluetooth_title" formatted="false">Bluetooth when there’s no Wi‑Fi</string>
     <string name="bluetooth_section" formatted="false">Bluetooth</string>
+    <string name="bluetooth_dual" formatted="false">Keep Bluetooth connected alongside Wi‑Fi</string>
+    <string name="bluetooth_dual_help" formatted="false">Devices stay connected over both, so if Wi‑Fi drops, Bluetooth carries on at once with nothing to reconnect. Uses a little more battery on phones.</string>
     <string name="bluetooth_pc_help" formatted="false">Devices paired with this PC in Windows or Linux Bluetooth settings can connect, and be added, without a network. Large files wait for Wi‑Fi.</string>
     <string name="bluetooth_over" formatted="false">Over Bluetooth</string>
     <string name="bluetooth_off_here" formatted="false">Bluetooth is off in Settings on this PC.</string>

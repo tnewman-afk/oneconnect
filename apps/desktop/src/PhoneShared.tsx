@@ -1,7 +1,9 @@
 import { useState } from 'react';
-import { BellOff, Download, Image, MessagesSquare, Phone, PhoneOff, Send, Volume2, VolumeX, X } from 'lucide-react';
+import { BellOff, Check, Download, Image, MessagesSquare, Phone, PhoneOff, Send, Volume2, VolumeX, X } from 'lucide-react';
 import { EmptyState } from './components';
-import { channelState } from './model';
+import { channelState, progressOf } from './model';
+import { downloadOf } from './DownloadButton';
+import * as native from './service';
 import type { Action, Peer, Snapshot } from './model';
 import type { ServiceState } from './use-service';
 import { t } from './i18n';
@@ -115,14 +117,36 @@ export function VolumeSlider({ peer, data, available, service }: { peer: Peer; d
   </div>;
 }
 
+/** One recent photo: a click copies it here, and the thumbnail fills as it arrives. */
+function RecentPhoto({ photo, peer, data, available, service }: { photo: RecentPhoto; peer: Peer; data: Snapshot; available: boolean; service: Service }) {
+  const [since, setSince] = useState<number>();
+  const transfer = since === undefined ? undefined : downloadOf(data, peer.id, photo.name, since);
+  const done = transfer?.status === 'complete';
+  const percent = done ? 100 : transfer ? Math.round(progressOf(transfer)) : 0;
+  const active = since !== undefined && !done && !['failed', 'cancelled'].includes(transfer?.status ?? '');
+  async function click() {
+    if (done && transfer) { void native.openReceived(transfer.id, false).catch(() => undefined); return; }
+    if (active) return;
+    setSince(Math.floor(Date.now() / 1000) - 2);
+    if (!(await service.run(send(peer, 'photos', 'get', { id: photo.id }), `photo:${peer.id}`))?.ok) setSince(undefined);
+  }
+  return <button className={`recent-photo ${active ? 'receiving' : ''} ${done ? 'done' : ''}`} disabled={!available && !done} aria-busy={active || undefined}
+    aria-label={done ? t('activity.openNamed', { file: photo.name }) : active ? `${t('transfer.percent', { percent })}: ${photo.name}` : t('photos.copy', { name: photo.name })}
+    title={done ? t('activity.openNamed', { file: photo.name }) : t('photos.copy', { name: photo.name })} style={{ '--progress': `${percent}%` } as React.CSSProperties} onClick={() => void click()}>
+    <img src={`data:image/jpeg;base64,${photo.thumb}`} alt="" />
+    {active ? <span className="recent-photo-progress" aria-hidden="true">{percent}%</span>
+      : done ? <Check size={14} className="recent-photo-badge done" aria-hidden="true" />
+      : <Download size={14} className="recent-photo-badge" aria-hidden="true" />}
+  </button>;
+}
+
 /** The phone's newest photos; one click copies a photo to this PC. */
 export function RecentPhotos({ peer, data, available, service }: { peer: Peer; data: Snapshot; available: boolean; service: Service }) {
   const photos = (data.channels ?? []).filter((s) => s.peerId === peer.id && s.channel === 'photos' && s.key.startsWith('recent:'))
     .map((s) => s.body as RecentPhoto).sort((a, b) => b.taken - a.taken);
   if (!photos.length) return null;
   return <section className="recent-photos" aria-labelledby={`recent-${peer.id}`}><h2 id={`recent-${peer.id}`} className="eyebrow">{t('photos.recent')}</h2>
-    <ul>{photos.map((photo) => <li key={photo.id}><button className="recent-photo" disabled={!available} aria-label={t('photos.copy', { name: photo.name })} title={t('photos.copy', { name: photo.name })} onClick={() => void service.run(send(peer, 'photos', 'get', { id: photo.id }), `photo:${peer.id}`)}>
-      <img src={`data:image/jpeg;base64,${photo.thumb}`} alt="" /><Download size={14} className="recent-photo-badge" aria-hidden="true" /></button></li>)}</ul>
+    <ul>{photos.map((photo) => <li key={photo.id}><RecentPhoto photo={photo} peer={peer} data={data} available={available} service={service} /></li>)}</ul>
     {service.errorFor(`photo:${peer.id}`) && <p className="error-text inline" role="alert">{service.errorFor(`photo:${peer.id}`)}</p>}
   </section>;
 }

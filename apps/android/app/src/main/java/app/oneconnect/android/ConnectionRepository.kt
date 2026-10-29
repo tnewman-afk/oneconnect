@@ -253,6 +253,11 @@ object ConnectionRepository {
         runCatching { nativeGate.transaction { callLocked("channelSend", mapOf("peerId" to JsonPrimitive(peerId), "channel" to JsonPrimitive(channel), "key" to JsonPrimitive(key), "body" to body)) } }.isSuccess
     }
 
+    /** Whether Bluetooth stays connected beside Wi‑Fi to take over at once (BluetoothLink). */
+    suspend fun setDualLinks(on: Boolean) = withContext(Dispatchers.IO) {
+        if (mutable.value.running) runCatching { nativeGate.transaction { callLocked("setDualLinks", mapOf("on" to JsonPrimitive(on))) } }
+    }
+
     /** A loopback port and token for handing a Bluetooth connection to the engine (BluetoothLink). */
     suspend fun bluetoothBridge(dialed: Boolean): Pair<Int, String>? = withContext(Dispatchers.IO) {
         if (!mutable.value.running) return@withContext null

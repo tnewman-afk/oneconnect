@@ -148,3 +148,104 @@ fn wi_fi_is_kept_when_bluetooth_arrives_for_a_connected_device() {
     pc.stop();
     phone.stop();
 }
+
+#[test]
+fn bluetooth_stands_by_beside_wi_fi_and_takes_over_when_wi_fi_drops() {
+    let root = tempfile::tempdir().unwrap();
+    let (pc, phone) = (engine(root.path(), "PC"), engine(root.path(), "Phone"));
+    let (pc_id, phone_id) = (
+        pc.snapshot().local_device.id,
+        phone.snapshot().local_device.id,
+    );
+    pc.connect(&format!("127.0.0.1:{}", phone.snapshot().local_device.port))
+        .unwrap();
+    pair_over(&pc, &phone);
+    let (pc_end, phone_end) = tokio::io::duplex(64 * 1024);
+    phone.attach_bluetooth(phone_end, false);
+    pc.attach_bluetooth(pc_end, true);
+    until(|| {
+        lock(&pc.state).standby.contains_key(&phone_id)
+            && lock(&phone.state).standby.contains_key(&pc_id)
+    });
+    let via = |e: &Arc<Engine>, id: &str| {
+        e.snapshot()
+            .peers
+            .into_iter()
+            .find(|p| p.id == id)
+            .and_then(|p| p.via)
+    };
+    // Wi‑Fi still carries everything while Bluetooth waits.
+    assert_eq!(via(&pc, &phone_id).as_deref(), Some("lan"));
+    // Wi‑Fi drops: the PC's Wi‑Fi session ends, and the phone sees its side close.
+    let wifi = lock(&pc.state).sessions.get(&phone_id).cloned().unwrap();
+    for handle in lock(&wifi.abort).drain(..) {
+        handle.abort();
+    }
+    // Each side switches to Bluetooth without ever showing the device offline.
+    // (Wi‑Fi isn't really gone here, so the engine may redial it right after.)
+    let (mut pc_switched, mut phone_switched) = (false, false);
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while !(pc_switched && phone_switched) {
+        assert!(Instant::now() < deadline, "Bluetooth didn't take over");
+        let online =
+            |e: &Arc<Engine>, id: &str| e.snapshot().peers.iter().any(|p| p.id == id && p.online);
+        assert!(
+            online(&pc, &phone_id) && online(&phone, &pc_id),
+            "went offline during the switch"
+        );
+        pc_switched |= via(&pc, &phone_id).as_deref() == Some("bluetooth");
+        phone_switched |= via(&phone, &pc_id).as_deref() == Some("bluetooth");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    pc.send_text(&phone_id, "over Bluetooth now", "text")
+        .unwrap();
+    phone.send_text(&pc_id, "and back", "text").unwrap();
+    until(|| {
+        phone
+            .snapshot()
+            .received_messages()
+            .iter()
+            .any(|m| m.text == "over Bluetooth now")
+            && pc
+                .snapshot()
+                .received_messages()
+                .iter()
+                .any(|m| m.text == "and back")
+    });
+    pc.stop();
+    phone.stop();
+}
+
+#[test]
+fn turning_dual_links_off_drops_the_standby_and_keeps_wi_fi() {
+    let root = tempfile::tempdir().unwrap();
+    let (pc, phone) = (engine(root.path(), "PC"), engine(root.path(), "Phone"));
+    let (pc_id, phone_id) = (
+        pc.snapshot().local_device.id,
+        phone.snapshot().local_device.id,
+    );
+    pc.connect(&format!("127.0.0.1:{}", phone.snapshot().local_device.port))
+        .unwrap();
+    pair_over(&pc, &phone);
+    let (pc_end, phone_end) = tokio::io::duplex(64 * 1024);
+    phone.attach_bluetooth(phone_end, false);
+    pc.attach_bluetooth(pc_end, true);
+    until(|| {
+        lock(&pc.state).standby.contains_key(&phone_id)
+            && lock(&phone.state).standby.contains_key(&pc_id)
+    });
+    pc.set_dual_links(false);
+    assert!(!pc.dual_links());
+    // Its end closes, so the phone's standby goes too; Wi‑Fi is untouched.
+    until(|| lock(&pc.state).standby.is_empty() && lock(&phone.state).standby.is_empty());
+    pc.send_text(&phone_id, "still on Wi‑Fi", "text").unwrap();
+    until(|| {
+        phone
+            .snapshot()
+            .received_messages()
+            .iter()
+            .any(|m| m.text == "still on Wi‑Fi")
+    });
+    pc.stop();
+    phone.stop();
+}

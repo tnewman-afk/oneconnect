@@ -80,6 +80,23 @@ impl Engine {
         Ok((port, text))
     }
 
+    /// Whether Bluetooth stays connected beside Wi‑Fi, ready to take over the
+    /// moment Wi‑Fi drops (on by default). Off ends every standby link now.
+    pub fn set_dual_links(&self, on: bool) {
+        self.dual_links.store(on, Ordering::SeqCst);
+        if !on {
+            let standby: Vec<_> = lock(&self.state).standby.drain().map(|(_, s)| s).collect();
+            for session in standby {
+                for handle in lock(&session.abort).drain(..) {
+                    handle.abort();
+                }
+            }
+        }
+    }
+    pub fn dual_links(&self) -> bool {
+        self.dual_links.load(Ordering::SeqCst)
+    }
+
     /// Large files wait for Wi‑Fi instead of going over a Bluetooth session.
     pub(crate) fn check_bluetooth_size(&self, peer: &str, size: u64) -> Result<()> {
         let over_bluetooth = lock(&self.state)

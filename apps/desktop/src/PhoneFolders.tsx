@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { ArrowUp, Download, FileText, Folder, LoaderCircle } from 'lucide-react';
+import { ArrowUp, FileText, Folder, LoaderCircle } from 'lucide-react';
+import DownloadButton from './DownloadButton';
 import { EmptyState } from './components';
 import { channelState, readableBytes } from './model';
 import type { Peer, Snapshot } from './model';
@@ -42,8 +43,9 @@ export function PhoneFolders({ peer, data, available, service }: { peer: Peer; d
         const full = path ? `${path}/${entry.name}` : entry.name;
         return <li key={entry.name}>{entry.dir
           ? <button className="folder-row" disabled={!available} onClick={() => setPath(full)}><Folder size={18} aria-hidden="true" />{entry.name}</button>
-          : <button className="folder-row" disabled={!available} aria-label={t('folders.download', { name: entry.name })} onClick={() => void service.run({ action: 'channel_send', peerId: peer.id, channel: 'folders', key: 'get', body: { root: root.id, path: full } }, `folders:${peer.id}`)}>
-            <FileText size={18} aria-hidden="true" /><span className="grow">{entry.name}</span><span className="small-muted">{readableBytes(entry.size)}</span><Download size={15} aria-hidden="true" /></button>}</li>;
+          : <div className="folder-row file"><FileText size={18} aria-hidden="true" /><span className="grow">{entry.name}</span><span className="small-muted">{readableBytes(entry.size)}</span>
+            <DownloadButton peer={peer} data={data} fileName={entry.name} label={t('folders.download', { name: entry.name })} disabled={!available}
+              start={async () => Boolean((await service.run({ action: 'channel_send', peerId: peer.id, channel: 'folders', key: 'get', body: { root: root.id, path: full } }, `folders:${peer.id}`))?.ok)} /></div>}</li>;
       })}</ul>}
     {service.errorFor(`folders:${peer.id}`) && <p className="error-text inline" role="alert">{service.errorFor(`folders:${peer.id}`)}</p>}
   </section>;

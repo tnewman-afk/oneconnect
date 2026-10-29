@@ -963,6 +963,9 @@ struct PcSettings {
     /// Settings › Bluetooth; unset means on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     bluetooth: Option<bool>,
+    /// Settings › Keep Bluetooth connected alongside Wi‑Fi; unset means on.
+    #[serde(default, rename = "dualLinks", skip_serializing_if = "Option::is_none")]
+    dual_links: Option<bool>,
 }
 #[derive(Deserialize, serde::Serialize)]
 struct PcCommand {

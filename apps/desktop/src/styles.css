@@ -433,6 +433,23 @@ html[data-motion='reduced'] *, html[data-motion='reduced'] *::before, html[data-
 .message-image { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-style: italic; }
 .call-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; border: 1px solid var(--accent); border-radius: var(--radius-card, 12px); background: var(--surface); }
 .call-bar .grow { flex: 1; min-width: 12ch; }
+/* Download that becomes its own progress (DownloadButton.tsx). */
+.download-button { position: relative; overflow: hidden; display: inline-flex; align-items: center; justify-content: center; min-height: 32px; min-width: 104px; padding: 0 12px; border: 1px solid var(--control-border); border-radius: 999px; background: transparent; color: var(--accent); font: inherit; font-weight: 650; cursor: pointer; transition: min-width .28s cubic-bezier(.2,.8,.2,1), background-color .28s, color .28s, border-color .28s; }
+.download-button:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.download-button:disabled { opacity: .55; cursor: not-allowed; }
+.download-fill { position: absolute; inset: 0; width: 0; background: color-mix(in srgb, var(--accent) 22%, transparent); transition: width .35s ease-out; }
+.download-button.starting, .download-button.receiving { min-width: 120px; border-color: var(--accent); cursor: default; }
+.download-button.receiving .download-fill { width: var(--progress); }
+.download-button.done { border-color: var(--success, var(--accent)); color: var(--success, var(--accent)); }
+.download-button.done .download-fill { width: 100%; background: color-mix(in srgb, var(--success, var(--accent)) 14%, transparent); }
+.download-content { position: relative; display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; animation: download-swap .24s ease-out; }
+@keyframes download-swap { from { opacity: 0; transform: translateY(4px) scale(.96); } to { opacity: 1; transform: none; } }
+.folder-row.file { cursor: default; }
+.recent-photo.receiving img { filter: brightness(.55); }
+.recent-photo::after { content: ''; position: absolute; left: 0; bottom: 0; height: 3px; width: 0; background: var(--accent); transition: width .35s ease-out; }
+.recent-photo.receiving::after { width: var(--progress); }
+.recent-photo-progress { position: absolute; inset: 0; display: grid; place-items: center; color: var(--on-accent); font-weight: 700; font-variant-numeric: tabular-nums; animation: download-swap .24s ease-out; }
+.recent-photo-badge.done { color: var(--success, var(--accent)); }
 .folder-browser { display: grid; gap: 10px; }
 .folder-path { display: flex; align-items: center; gap: 10px; overflow-wrap: anywhere; }
 .folder-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }

@@ -4,7 +4,10 @@ import * as native from './service';
 import type { PcSettings } from './service';
 import { t } from './i18n';
 
-/** Settings › Bluetooth: this PC listens for and dials paired devices over Bluetooth (on unless turned off). */
+/**
+ * Settings › Bluetooth: this PC listens for and dials paired devices over Bluetooth, and keeps
+ * that link up beside Wi‑Fi so it takes over the moment Wi‑Fi drops (both on unless turned off).
+ */
 export default function BluetoothSetting() {
   const [settings, setSettings] = useState<PcSettings>();
   const [busy, setBusy] = useState(false);
@@ -16,12 +19,16 @@ export default function BluetoothSetting() {
   }, []);
   if (!settings) return null;
   const on = settings.bluetooth !== false;
-  async function toggle() {
+  const dual = settings.dualLinks !== false;
+  async function save(change: Partial<PcSettings>) {
     if (!settings) return;
     setBusy(true);
-    try { setSettings(await native.setPcSettings({ ...settings, bluetooth: !on })); setError(''); }
+    try { setSettings(await native.setPcSettings({ ...settings, ...change })); setError(''); }
     catch (reason) { setError(String(reason)); }
     finally { setBusy(false); }
   }
-  return <PermissionSwitch label={t('bluetooth.title')} description={t('bluetooth.pcHelp')} allowed={on} disabled={busy} pending={busy} error={error} onChange={() => void toggle()} />;
+  return <>
+    <PermissionSwitch label={t('bluetooth.title')} description={t('bluetooth.pcHelp')} allowed={on} disabled={busy} pending={busy} error={error} onChange={() => void save({ bluetooth: !on })} />
+    <PermissionSwitch label={t('bluetooth.dual')} description={t('bluetooth.dualHelp')} allowed={on && dual} disabled={busy || !on} onChange={() => void save({ dualLinks: !dual })} />
+  </>;
 }
