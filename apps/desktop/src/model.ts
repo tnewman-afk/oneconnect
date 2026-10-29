@@ -223,6 +223,7 @@ export function deviceStatus(available: boolean, peer: Peer, now?: number): stri
   if (!peer.paired) return t('nearby.title');
   if (available && peer.online) {
     if (!peer.rttMs) return t('status.connected');
+    if (peer.via === 'bluetooth') return t('status.connectedBluetooth', { ms: peer.rttMs });
     return peer.via === 'tailscale' ? t('status.connectedTailscale', { ms: peer.rttMs }) : t('status.connectedWifi', { ms: peer.rttMs });
   }
   const seen = seenAgo(peer.lastSeen, now);

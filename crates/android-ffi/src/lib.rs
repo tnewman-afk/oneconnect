@@ -340,6 +340,12 @@ fn dispatch(
             engine.network_changed();
             Ok(Value::Null)
         }
+        // A Bluetooth connection the app accepted: a one-time loopback port and token to hand it over.
+        "bluetoothBridge" => {
+            let (port, token) =
+                engine.bluetooth_bridge(request["dialed"].as_bool().unwrap_or(false))?;
+            Ok(json!({ "port": port, "token": token }))
+        }
         _ => bail!("Unknown action"),
     }
 }

@@ -342,6 +342,10 @@ private fun android.content.Context.toast(text: String) = android.widget.Toast.m
         }
     }
     var sharedFolders by remember { mutableStateOf(PhoneFolders.folders(context)) }
+    var bluetooth by remember { mutableStateOf(BluetoothLink.enabled(context)) }
+    val askBluetooth = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted) { BluetoothLink.setEnabled(context, false); bluetooth = false }
+    }
     val pickFolder = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { tree ->
         if (tree != null) { PhoneFolders.add(context, tree); sharedFolders = PhoneFolders.folders(context) }
     }
@@ -355,6 +359,22 @@ private fun android.content.Context.toast(text: String) = android.widget.Toast.m
             ActionTile(Icons.Outlined.Groups, stringResource(R.string.guest_title),
                 if (open) stringResource(R.string.guest_stop) + " · " + stringResource(R.string.guest_help) else stringResource(R.string.guest_open) + " · " + stringResource(R.string.guest_help),
                 enabled = running) { onCommand(if (open) "closeGuestWindow" else "openGuestWindow", emptyList()) }
+        }
+        // Bluetooth when there's no Wi-Fi (BluetoothLink); takes effect when connections next start.
+        item {
+            Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
+                Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Icon(Icons.Outlined.Bluetooth, null, tint = MaterialTheme.colorScheme.primary)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(stringResource(R.string.bluetooth_title), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.bluetooth_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = bluetooth, onCheckedChange = { on ->
+                        BluetoothLink.setEnabled(context, on); bluetooth = on
+                        if (on && !BluetoothLink.allowed(context)) askBluetooth.launch(BluetoothLink.permission)
+                    })
+                }
+            }
         }
         // Folders this phone shares with devices allowed to browse its files (PhoneFolders).
         item { Text(stringResource(R.string.phone_folders_title), style = MaterialTheme.typography.titleLarge) }

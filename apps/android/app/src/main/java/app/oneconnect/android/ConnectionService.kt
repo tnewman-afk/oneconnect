@@ -40,6 +40,7 @@ class ConnectionService : Service() {
     private var lastConnected: List<String>? = null
     private var ringer: Ringer? = null
     private var pcNotifications: PcNotifications? = null
+    private var bluetoothLink: BluetoothLink? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -108,6 +109,8 @@ class ConnectionService : Service() {
                         statusObserver = null
                         phoneShare?.close()
                         phoneShare = null
+                        bluetoothLink?.close()
+                        bluetoothLink = null
                         stopForeground(STOP_FOREGROUND_REMOVE)
                         stopSelf()
                     }
@@ -128,6 +131,7 @@ class ConnectionService : Service() {
                             batteryObserver = BatteryObserver(applicationContext, scope, owner).also { it.start() }
                             statusObserver = StatusObserver(applicationContext, scope, owner).also { it.start() }
                             phoneShare = PhoneShare(applicationContext, scope).also { it.start() }
+                            bluetoothLink = BluetoothLink(applicationContext, scope).also { it.start() }
                         }
                     }
                     lastMessageId = ConnectionRepository.state.value.snapshot.received.lastOrNull()?.id
@@ -294,6 +298,7 @@ class ConnectionService : Service() {
     override fun onDestroy() {
         destroyed = true
         pcNotifications?.close()
+        bluetoothLink?.close()
         networkCallback?.let { callback -> runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback) } }
         networkCallback = null
         activityNotifications?.close()

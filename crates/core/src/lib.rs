@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! OneConnect's local device engine. Unknown TLS identities can only pair.
 mod actions;
+mod bluetooth;
+pub use bluetooth::{BLUETOOTH_FILE_LIMIT, BLUETOOTH_UUID};
 #[cfg(test)]
 mod battery_tests;
 #[cfg(test)]
@@ -218,6 +220,8 @@ pub fn validate_device_name(name: &str) -> Result<String> {
 #[derive(Debug, Clone, Copy)]
 enum Link {
     Ip(SocketAddr),
+    /// An RFCOMM stream the platform opened (bluetooth.rs).
+    Bluetooth,
     /// An in-process byte stream, standing in for non-IP transports in tests.
     #[cfg(test)]
     Memory,
@@ -226,6 +230,7 @@ impl Link {
     fn address(self) -> Option<SocketAddr> {
         match self {
             Link::Ip(address) => Some(address),
+            Link::Bluetooth => None,
             #[cfg(test)]
             Link::Memory => None,
         }
@@ -233,13 +238,15 @@ impl Link {
     fn via(self) -> &'static str {
         match self {
             Link::Ip(address) => path_name(address.ip()),
+            Link::Bluetooth => "bluetooth",
             #[cfg(test)]
             Link::Memory => "memory",
         }
     }
 }
 /// The byte stream under a session's TLS: TCP today, any reliable stream later.
-trait SessionIo: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static {}
+/// Any reliable byte stream a session can run over (TCP, Bluetooth, a test pipe).
+pub trait SessionIo: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static {}
 impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static> SessionIo for T {}
 fn path_name(ip: std::net::IpAddr) -> &'static str {
     match ip {
@@ -360,6 +367,8 @@ struct Session {
     reader_done: AtomicBool,
     /// A device that isn't paired sending files here (guest.rs).
     guest: AtomicBool,
+    /// Over Bluetooth; a Wi‑Fi session for the same device is always kept instead.
+    bluetooth: AtomicBool,
 }
 impl Session {
     fn new(
@@ -387,6 +396,7 @@ impl Session {
             bye_written: AtomicBool::new(false),
             reader_done: AtomicBool::new(false),
             guest: AtomicBool::new(false),
+            bluetooth: AtomicBool::new(false),
         }
     }
 }
@@ -1579,6 +1589,7 @@ impl Engine {
             metadata.len() <= protocol::MAX_FILE_SIZE,
             "File exceeds the 10 GiB transfer limit"
         );
+        self.check_bluetooth_size(peer, metadata.len())?;
         let name = shared_name
             .or_else(|| path.file_name().and_then(|n| n.to_str()))
             .context("File name must be valid Unicode")?
@@ -2169,16 +2180,23 @@ impl Engine {
                 "Device is busy"
             );
             session.guest.store(guest, Ordering::SeqCst);
+            let bluetooth = matches!(link, Link::Bluetooth);
+            session.bluetooth.store(bluetooth, Ordering::SeqCst);
             if let Some(existing) = state.sessions.get(&peer_id).cloned() {
                 // Both devices may dial. Each side keeps the connection dialed by
                 // the lower identity; a newer dial from the same side replaces a
                 // stale one. Both sides decide alike, so exactly one survives.
                 let lower_dials = |dialed_locally: bool| dialed_locally == (local.id < peer_id);
                 // A pairing being checked is never replaced by a repeat dial.
-                let keep_existing = (lower_dials(existing.dialed_locally)
-                    && !lower_dials(session.dialed_locally))
-                    || (!existing.authorized.load(Ordering::SeqCst)
-                        && existing.dialed_locally == session.dialed_locally);
+                let existing_bluetooth = existing.bluetooth.load(Ordering::SeqCst);
+                // Wi‑Fi beats Bluetooth whichever came first.
+                let keep_existing = if bluetooth != existing_bluetooth {
+                    bluetooth
+                } else {
+                    (lower_dials(existing.dialed_locally) && !lower_dials(session.dialed_locally))
+                        || (!existing.authorized.load(Ordering::SeqCst)
+                            && existing.dialed_locally == session.dialed_locally)
+                };
                 if keep_existing {
                     duplicate = true;
                 } else {

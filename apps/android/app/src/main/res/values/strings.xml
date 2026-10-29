@@ -215,6 +215,7 @@
     <string name="status_connected" formatted="false">Connected</string>
     <string name="status_connected_wifi">Connected · Wi‑Fi · %1$s ms</string>
     <string name="status_connected_tailscale">Connected · Tailscale · %1$s ms</string>
+    <string name="status_connected_bluetooth">Connected · Bluetooth · %1$s ms</string>
     <string name="status_connecting" formatted="false">Connecting…</string>
     <string name="status_paused_on">Paused on %1$s</string>
     <string name="status_asleep" formatted="false">Asleep</string>
@@ -403,6 +404,8 @@
     <string name="share_input_right" formatted="false">To the right</string>
     <string name="share_input_top" formatted="false">Above</string>
     <string name="share_input_bottom" formatted="false">Below</string>
+    <string name="bluetooth_title" formatted="false">Bluetooth when there’s no Wi‑Fi</string>
+    <string name="bluetooth_help" formatted="false">PCs paired with this phone in Bluetooth settings can reach it without a network. Large files wait for Wi‑Fi. Starts with the next connection.</string>
     <string name="pen_title" formatted="false">Drawing tablet</string>
     <string name="pen_help">Draw here with a stylus to draw on %1$s, with pressure and tilt. The area matches its screen.</string>
     <string name="pen_area">Drawing area for %1$s</string>

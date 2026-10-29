@@ -138,7 +138,7 @@ fun seenAgo(lastSeen: Long, now: Long = System.currentTimeMillis() / 1000): UiTe
 
 fun Peer.status(running: Boolean, now: Long = System.currentTimeMillis() / 1000): UiText {
     if (!paired) return uiText(R.string.nearby_title)
-    if (running && online) return rttMs?.let { uiText(if (via == "tailscale") R.string.status_connected_tailscale else R.string.status_connected_wifi, it) }
+    if (running && online) return rttMs?.let { uiText(when (via) { "tailscale" -> R.string.status_connected_tailscale; "bluetooth" -> R.string.status_connected_bluetooth; else -> R.string.status_connected_wifi }, it) }
         ?: uiText(R.string.status_connected)
     // A goodbye says why; otherwise all we know is when it was last seen.
     val label = when {

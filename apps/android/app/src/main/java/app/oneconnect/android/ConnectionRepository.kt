@@ -252,6 +252,15 @@ object ConnectionRepository {
         runCatching { nativeGate.transaction { callLocked("channelSend", mapOf("peerId" to JsonPrimitive(peerId), "channel" to JsonPrimitive(channel), "key" to JsonPrimitive(key), "body" to body)) } }.isSuccess
     }
 
+    /** A loopback port and token for handing a Bluetooth connection to the engine (BluetoothLink). */
+    suspend fun bluetoothBridge(): Pair<Int, String>? = withContext(Dispatchers.IO) {
+        if (!mutable.value.running) return@withContext null
+        runCatching {
+            val reply = nativeGate.transaction { callLocked("bluetoothBridge") }.jsonObject
+            reply.getValue("port").jsonPrimitive.int to reply.getValue("token").jsonPrimitive.content
+        }.getOrNull()
+    }
+
     /** Tell the engine the network changed so it announces and dials at once. */
     suspend fun networkChanged() = withContext(Dispatchers.IO) {
         if (mutable.value.running) runCatching { nativeGate.transaction { callLocked("networkChanged") } }

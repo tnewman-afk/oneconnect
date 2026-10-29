@@ -2,6 +2,7 @@
 //! Same-user IPC for the desktop background process. No TCP control endpoint.
 pub mod actions;
 pub mod battery;
+pub mod bluetooth;
 pub mod channels;
 pub mod clipboard;
 pub mod device;

@@ -429,6 +429,7 @@ describe('model rules', () => {
     const now = 1_000_000;
     expect(deviceStatus(true, { ...peer, online: true })).toBe('Connected');
     expect(deviceStatus(true, { ...peer, online: false, lastSeen: now - 7200 }, now)).toBe('Offline · seen 2 h ago');
+    expect(deviceStatus(true, { ...peer, online: true, via: 'bluetooth', rttMs: 40 })).toBe('Connected · Bluetooth · 40 ms');
     expect(deviceStatus(false, { ...peer, online: true, lastSeen: now - 30 }, now)).toBe('Offline · seen just now');
     expect(deviceStatus(true, { ...peer, online: false, lastSeen: 0 }, now)).toBe('Offline');
   });

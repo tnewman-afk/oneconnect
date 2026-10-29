@@ -204,6 +204,7 @@ export interface StringParams {
   "status.connected": undefined;
   "status.connectedWifi": { "ms": string | number };
   "status.connectedTailscale": { "ms": string | number };
+  "status.connectedBluetooth": { "ms": string | number };
   "status.connecting": undefined;
   "status.pausedOn": { "device": string | number };
   "status.asleep": undefined;
@@ -383,6 +384,8 @@ export interface StringParams {
   "shareInput.right": undefined;
   "shareInput.top": undefined;
   "shareInput.bottom": undefined;
+  "bluetooth.title": undefined;
+  "bluetooth.help": undefined;
   "pen.title": undefined;
   "pen.help": { "device": string | number };
   "pen.area": { "device": string | number };
@@ -1847,6 +1850,14 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
     },
     " ms"
   ],
+  "status.connectedBluetooth": [
+    "Connected · Bluetooth · ",
+    {
+      "type": "arg",
+      "name": "ms"
+    },
+    " ms"
+  ],
   "status.connecting": [
     "Connecting…"
   ],
@@ -2679,6 +2690,12 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "shareInput.bottom": [
     "Below"
+  ],
+  "bluetooth.title": [
+    "Bluetooth when there’s no Wi‑Fi"
+  ],
+  "bluetooth.help": [
+    "PCs paired with this phone in Bluetooth settings can reach it without a network. Large files wait for Wi‑Fi. Starts with the next connection."
   ],
   "pen.title": [
     "Drawing tablet"
