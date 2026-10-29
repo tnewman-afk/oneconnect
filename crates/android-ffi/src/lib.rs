@@ -94,6 +94,8 @@ fn dispatch(
                 "notifications.share",
                 "photos.share",
                 "calls.share",
+                // Shared notifications describe calls and conversations, and a ringing call can be silenced.
+                "notifications.calls",
                 // PCs this phone allows may type here through the OneConnect keyboard.
                 "input.share",
             ]

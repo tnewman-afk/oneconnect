@@ -166,6 +166,17 @@ export interface StringParams {
   "notifications.mute": { "app": string | number };
   "notifications.unmute": { "app": string | number };
   "notifications.muted": undefined;
+  "contacts.access": undefined;
+  "contacts.accessHelp": undefined;
+  "messages.none": { "device": string | number };
+  "messages.you": undefined;
+  "messages.image": undefined;
+  "messages.conversation": { "name": string | number };
+  "calls.incoming": { "caller": string | number };
+  "calls.ongoing": { "caller": string | number };
+  "calls.missed": { "caller": string | number };
+  "calls.silence": undefined;
+  "calls.unknown": undefined;
   "photos.recent": undefined;
   "photos.copy": { "name": string | number };
   "photos.access": undefined;
@@ -218,6 +229,7 @@ export interface StringParams {
   "tab.photos": undefined;
   "tab.media": undefined;
   "tab.notifications": undefined;
+  "tab.messages": undefined;
   "tab.touchpad": undefined;
   "tab.presenter": undefined;
   "time.today": undefined;
@@ -693,6 +705,9 @@ export interface StringParams {
   "notify.ringingBody": { "device": string | number };
   "notify.stop": undefined;
   "notify.phoneNote": { "app": string | number; "device": string | number };
+  "notify.call": { "caller": string | number };
+  "notify.callBody": { "device": string | number };
+  "notify.unknownCaller": undefined;
   "notify.backgroundBody": undefined;
   "settings.shortcuts": undefined;
   "settings.globalShortcut": undefined;
@@ -1616,6 +1631,60 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   "notifications.muted": [
     "Not shared"
   ],
+  "contacts.access": [
+    "Show contact names"
+  ],
+  "contacts.accessHelp": [
+    "Calls and texts from saved numbers show the contact’s name on the devices you allow. Your contacts stay on this phone."
+  ],
+  "messages.none": [
+    "No conversations from ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " right now. New texts and chats show up here."
+  ],
+  "messages.you": [
+    "You"
+  ],
+  "messages.image": [
+    "Sent a picture"
+  ],
+  "messages.conversation": [
+    "Conversation with ",
+    {
+      "type": "arg",
+      "name": "name"
+    }
+  ],
+  "calls.incoming": [
+    {
+      "type": "arg",
+      "name": "caller"
+    },
+    " is calling"
+  ],
+  "calls.ongoing": [
+    "On a call with ",
+    {
+      "type": "arg",
+      "name": "caller"
+    }
+  ],
+  "calls.missed": [
+    "Missed call from ",
+    {
+      "type": "arg",
+      "name": "caller"
+    }
+  ],
+  "calls.silence": [
+    "Silence"
+  ],
+  "calls.unknown": [
+    "Unknown caller"
+  ],
   "photos.recent": [
     "Recent photos"
   ],
@@ -1879,6 +1948,9 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "tab.notifications": [
     "Notifications"
+  ],
+  "tab.messages": [
+    "Messages"
   ],
   "tab.touchpad": [
     "Touchpad"
@@ -4018,6 +4090,23 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
       "type": "arg",
       "name": "device"
     }
+  ],
+  "notify.call": [
+    {
+      "type": "arg",
+      "name": "caller"
+    },
+    " is calling"
+  ],
+  "notify.callBody": [
+    "On ",
+    {
+      "type": "arg",
+      "name": "device"
+    }
+  ],
+  "notify.unknownCaller": [
+    "Unknown caller"
   ],
   "notify.backgroundBody": [
     "Files and messages keep arriving. Open OneConnect from your app launcher to see them."

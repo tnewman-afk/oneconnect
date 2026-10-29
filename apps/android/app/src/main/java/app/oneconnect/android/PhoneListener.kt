@@ -69,7 +69,9 @@ class PhoneListener : NotificationListenerService() {
     private fun share(sbn: StatusBarNotification) {
         val key = sbn.key.takeIf { it.length <= 200 } ?: return
         val notification = sbn.notification
-        val shown = !sbn.isOngoing && sbn.isClearable && sbn.packageName != packageName &&
+        // A call's notification is ongoing but is the one a PC most needs.
+        val call = Telephony.shownWhileOngoing(notification.category)
+        val shown = (call || !sbn.isOngoing && sbn.isClearable) && sbn.packageName != packageName &&
             notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 && sbn.packageName !in mutedApps(this)
         if (!shown) return
         val extras = notification.extras
@@ -83,6 +85,7 @@ class PhoneListener : NotificationListenerService() {
             put("title", title.take(200))
             put("text", text.take(1000))
             put("time", sbn.postTime / 1000)
+            Telephony.describe(this@PhoneListener, notification, title, this)
             putJsonArray("actions") {
                 notification.actions.orEmpty().take(3).forEachIndexed { index, action ->
                     addJsonObject {

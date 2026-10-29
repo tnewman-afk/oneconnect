@@ -3,7 +3,7 @@
 //! lifecycle, OS file drops, deep links and opening received items. It holds
 //! one engine subscription, so all of this works with no window open.
 use crate::strings::text;
-use oneconnect_core::{events, EngineEvent, Peer, Snapshot};
+use oneconnect_core::{events, ChannelState, EngineEvent, Peer, Snapshot};
 use oneconnect_daemon::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -545,33 +545,9 @@ pub fn notifications(before: &Snapshot, list: &[EngineEvent]) -> Vec<Note> {
                     )],
                 });
             }
-            // A phone notification that is new here, not one updated in place.
-            EngineEvent::Channel { state }
-                if state.channel == "notifications"
-                    && !before.channels.iter().any(|s| s.id == state.id) =>
-            {
-                let field = |name: &str| state.body[name].as_str().unwrap_or_default().to_owned();
-                let device = peer_name(before, &state.peer_id);
-                let (title, app) = (field("title"), field("appName"));
-                let body = short(&field("text"), 200);
-                let source = text("notify.phoneNote", &[("app", &app), ("device", &device)]);
-                notes.push(Note {
-                    title: if title.is_empty() {
-                        app.clone()
-                    } else {
-                        short(&title, 120)
-                    },
-                    body: Some(if body.is_empty() {
-                        source
-                    } else {
-                        format!(
-                            "{body}
-{source}"
-                        )
-                    }),
-                    target: format!("device/{}", state.peer_id),
-                    buttons: vec![],
-                });
+            EngineEvent::Channel { state } if state.channel == "notifications" => {
+                let old = before.channels.iter().find(|s| s.id == state.id);
+                notes.extend(phone_note(state, old, &peer_name(before, &state.peer_id)));
             }
             EngineEvent::PairingRequest { request }
                 if !before.pairing_requests.iter().any(|r| r.id == request.id) =>
@@ -592,6 +568,93 @@ pub fn notifications(before: &Snapshot, list: &[EngineEvent]) -> Vec<Note> {
         }
     }
     notes
+}
+
+/// A phone notification worth telling someone about: a new one, a call
+/// that starts ringing (not each update while it rings or once answered), or
+/// a conversation with a new message since the last look.
+fn phone_note(state: &ChannelState, old: Option<&ChannelState>, device: &str) -> Option<Note> {
+    let body = &state.body;
+    let field = |name: &str| body[name].as_str().unwrap_or_default().to_owned();
+    let first = |names: &[&str]| {
+        names
+            .iter()
+            .map(|n| field(n))
+            .find(|v| !v.is_empty())
+            .unwrap_or_default()
+    };
+    let target = format!("device/{}", state.peer_id);
+    let source = text(
+        "notify.phoneNote",
+        &[("app", &field("appName")), ("device", device)],
+    );
+    match body["kind"].as_str() {
+        Some("call") => {
+            if old.is_some() || body["callType"] == "ongoing" {
+                return None;
+            }
+            let caller = match first(&["person", "title"]) {
+                c if c.is_empty() => text("notify.unknownCaller", &[]),
+                c => c,
+            };
+            Some(Note {
+                title: text("notify.call", &[("caller", &short(&caller, 120))]),
+                body: Some(text("notify.callBody", &[("device", device)])),
+                target,
+                buttons: vec![],
+            })
+        }
+        Some("message") => {
+            let last =
+                |b: &serde_json::Value| b["messages"].as_array().and_then(|m| m.last()).cloned();
+            let newest = last(body);
+            if old.is_some_and(|o| last(&o.body) == newest && o.body["text"] == body["text"]) {
+                return None;
+            }
+            let said = newest
+                .as_ref()
+                .map(|m| {
+                    let words = m["text"].as_str().unwrap_or_default();
+                    match m["from"].as_str() {
+                        Some(from) if body["group"] == true => format!("{from}: {words}"),
+                        _ => words.to_owned(),
+                    }
+                })
+                .unwrap_or_else(|| field("text"));
+            let said = short(&said, 200);
+            Some(Note {
+                title: short(&first(&["conversation", "person", "title", "appName"]), 120),
+                body: Some(if said.is_empty() {
+                    source
+                } else {
+                    format!("{said}\n{source}")
+                }),
+                target,
+                buttons: vec![],
+            })
+        }
+        _ => {
+            if old.is_some() {
+                return None;
+            }
+            let (title, app) = (field("title"), field("appName"));
+            let said = short(&field("text"), 200);
+            Some(Note {
+                title: if title.is_empty() {
+                    app
+                } else {
+                    short(&title, 120)
+                },
+                body: Some(if said.is_empty() {
+                    source
+                } else {
+                    format!("{said}\n{source}")
+                }),
+                target,
+                buttons: vec![],
+            })
+        }
+    }
 }
 
 /// "example.com" from a link: enough to recognise it, without the full path.
@@ -1062,6 +1125,30 @@ mod tests {
 Chat on Pixel 9"
             )
         );
+        // A call notifies once as it starts ringing; a conversation each time a message arrives in it.
+        let call = |key: &str, kind: &str| -> EngineEvent {
+            serde_json::from_value(json!({"type":"channel","state":{"id":format!("p/notifications/{key}"),"peerId":"p","channel":"notifications","key":key,"body":{"title":"+44 7700 900123","person":"Mum","appName":"Phone","text":"Incoming call","kind":"call","callType":kind},"updatedAt":1}})).unwrap()
+        };
+        let rings = notifications(&before, &[call("c1", "incoming")]);
+        assert_eq!(rings[0].title, "Mum is calling");
+        assert_eq!(rings[0].body.as_deref(), Some("On Pixel 9"));
+        assert!(notifications(&before, &[call("c2", "ongoing")]).is_empty());
+        let mut ringing = before.clone();
+        events::apply(&mut ringing, &[call("c1", "incoming")]);
+        assert!(notifications(&ringing, &[call("c1", "incoming")]).is_empty());
+        let chat = |said: &str| -> EngineEvent {
+            serde_json::from_value(json!({"type":"channel","state":{"id":"p/notifications/m1","peerId":"p","channel":"notifications","key":"m1","body":{"title":"Climbing","appName":"Messages","text":said,"kind":"message","conversation":"Climbing","group":true,"messages":[{"from":"Sam","text":said,"time":1}]},"updatedAt":1}})).unwrap()
+        };
+        let first = notifications(&before, &[chat("Saturday?")]);
+        assert_eq!(first[0].title, "Climbing");
+        assert_eq!(
+            first[0].body.as_deref(),
+            Some("Sam: Saturday?\nMessages on Pixel 9")
+        );
+        let mut seen = before.clone();
+        events::apply(&mut seen, &[chat("Saturday?")]);
+        assert!(notifications(&seen, &[chat("Saturday?")]).is_empty());
+        assert_eq!(notifications(&seen, &[chat("Or Sunday")]).len(), 1);
         // Volume and other channel state never notify.
         let volume: EngineEvent = serde_json::from_value(json!({"type":"channel","state":{"id":"p/volume/output","peerId":"p","channel":"volume","key":"output","body":{"level":3},"updatedAt":1}})).unwrap();
         assert!(notifications(&before, &[volume]).is_empty());

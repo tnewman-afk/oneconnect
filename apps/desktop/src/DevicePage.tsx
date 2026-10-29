@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Activity as ActivityIcon, ArrowLeft, Bell, BellRing, CirclePlay, ClipboardPaste, Coffee, FileUp, Folder, FolderUp, Images, LoaderCircle, Lock, Pause, Play, RefreshCw, Settings2, SkipBack, SkipForward, Wifi } from 'lucide-react';
+import { Activity as ActivityIcon, ArrowLeft, Bell, BellRing, CirclePlay, ClipboardPaste, Coffee, FileUp, Folder, FolderUp, Images, LoaderCircle, Lock, MessagesSquare, Pause, Play, RefreshCw, Settings2, SkipBack, SkipForward, Wifi } from 'lucide-react';
 import { DeviceIcon, EmptyState, QuickAction, StatusDot, deviceTypeLabel, presenceOf } from './components';
 import BatteryStatus from './BatteryStatus';
 import Composer from './Composer';
 import Library from './Library';
 import TypePad from './TypePad';
-import { NotificationsPanel, RecentPhotos, VolumeSlider } from './PhoneShared';
+import { CallBar, MessagesPanel, NotificationsPanel, RecentPhotos, VolumeSlider, sharesCalls } from './PhoneShared';
 import { ActivityList } from './Activity';
 import type { ActivityHandlers } from './Activity';
 import { activityOf, canQueue, canSend, deviceStatus, peerAllows, peerSupports, readableBytes, takesFolders } from './model';
@@ -14,7 +14,7 @@ import { actionKey } from './use-service';
 import type { ServiceState } from './use-service';
 import { t } from './i18n';
 
-type Tab = 'activity' | 'notifications' | 'files' | 'photos' | 'media';
+type Tab = 'activity' | 'messages' | 'notifications' | 'files' | 'photos' | 'media';
 type Service = Pick<ServiceState, 'run' | 'pending' | 'errorFor'>;
 interface Props {
   peer: Peer;
@@ -48,6 +48,7 @@ export default function DevicePage({ peer, data, available, service, handlers, f
   /** A tab appears once its feature is allowed; otherwise one short row offers Ask. */
   const allowedTabs: Array<{ id: Tab; feature?: Feature; label: string; icon: typeof Folder }> = [
     { id: 'activity', label: t('tab.activity'), icon: ActivityIcon },
+    ...(sharesCalls(peer) ? [{ id: 'messages' as const, feature: 'notifications' as const, label: t('tab.messages'), icon: MessagesSquare }] : []),
     { id: 'notifications', feature: 'notifications', label: t('tab.notifications'), icon: Bell },
     { id: 'files', feature: 'library', label: t('tab.browseFiles'), icon: Folder },
     { id: 'photos', feature: 'library', label: t('tab.photos'), icon: Images },
@@ -91,6 +92,7 @@ export default function DevicePage({ peer, data, available, service, handlers, f
       {can('lock') && <QuickAction icon={<Lock size={18} />} label={t('action.lock')} disabled={!sendAllowed} reason={offlineReason} pending={service.pending(actionKeyFor('lock'))} onClick={() => act('lock', true)} />}
       {can('awake') && <QuickAction icon={<Coffee size={18} />} label={awake && !awake.error ? t('action.letSleep') : t('action.keepAwake')} disabled={!sendAllowed} reason={offlineReason} pending={service.pending(actionKeyFor('awake'))} onClick={() => act('awake', !(awake && !awake.error))} />}
     </div>}
+    {peerSupports(peer, 'notifications') && peerAllows(peer, 'notifications') === true && <CallBar peer={peer} data={data} available={sendAllowed} service={service} />}
     {peerSupports(peer, 'input') && peerAllows(peer, 'input') === true && <TypePad peer={peer} data={data} enabled={sendAllowed} />}
     {(ringing && !ringing.error) && <p className="small-muted" role="status">{t('device.ringing', { device: peer.name })}</p>}
     {(awake && !awake.error) && <p className="small-muted" role="status">{t('device.keepingAwake', { device: peer.name })}</p>}
@@ -119,6 +121,7 @@ export default function DevicePage({ peer, data, available, service, handlers, f
         <Composer peer={peer} canSend={canQueue(available, peer)} online={sendAllowed} filesBusy={filesBusy} sending={service.pending(textKey('text')) || service.pending(textKey('link'))} error={service.errorFor(textKey('text')) || service.errorFor(textKey('link'))} onFiles={onSendFiles} onPaste={onPaste} onSend={async (text, kind) => Boolean(await service.run({ action: 'send_text', peerId: peer.id, text, kind }, textKey(kind)))} onOpen={can('open') ? async (url) => Boolean(await service.run({ action: 'open_on_device', peerId: peer.id, url }, textKey('link'))) : undefined} />
       </>}
       {(tab === 'files' || tab === 'photos') && <Library photos={tab === 'photos'} peer={peer} data={data} available={available} service={service} />}
+      {tab === 'messages' && <MessagesPanel peer={peer} data={data} available={sendAllowed} service={service} />}
       {tab === 'notifications' && <NotificationsPanel peer={peer} data={data} available={sendAllowed} service={service} />}
       {tab === 'media' && <><MediaPanel peer={peer} media={media} available={sendAllowed} service={service} /><VolumeSlider peer={peer} data={data} available={sendAllowed} service={service} /></>}
     </section>

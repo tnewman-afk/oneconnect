@@ -177,6 +177,17 @@
     <string name="notifications_mute">Don’t share %1$s</string>
     <string name="notifications_unmute">Share %1$s again</string>
     <string name="notifications_muted" formatted="false">Not shared</string>
+    <string name="contacts_access" formatted="false">Show contact names</string>
+    <string name="contacts_access_help" formatted="false">Calls and texts from saved numbers show the contact’s name on the devices you allow. Your contacts stay on this phone.</string>
+    <string name="messages_none">No conversations from %1$s right now. New texts and chats show up here.</string>
+    <string name="messages_you" formatted="false">You</string>
+    <string name="messages_image" formatted="false">Sent a picture</string>
+    <string name="messages_conversation">Conversation with %1$s</string>
+    <string name="calls_incoming">%1$s is calling</string>
+    <string name="calls_ongoing">On a call with %1$s</string>
+    <string name="calls_missed">Missed call from %1$s</string>
+    <string name="calls_silence" formatted="false">Silence</string>
+    <string name="calls_unknown" formatted="false">Unknown caller</string>
     <string name="photos_recent" formatted="false">Recent photos</string>
     <string name="photos_copy">Copy %1$s to this PC</string>
     <string name="photos_access" formatted="false">Allow photo access</string>
@@ -232,6 +243,7 @@
     <string name="tab_photos" formatted="false">Photos</string>
     <string name="tab_media" formatted="false">Media</string>
     <string name="tab_notifications" formatted="false">Notifications</string>
+    <string name="tab_messages" formatted="false">Messages</string>
     <string name="tab_touchpad" formatted="false">Touchpad</string>
     <string name="tab_presenter" formatted="false">Presenter</string>
     <string name="time_today" formatted="false">Today</string>
@@ -737,6 +749,9 @@
     <string name="notify_ringing_body">Stop it here or on %1$s.</string>
     <string name="notify_stop" formatted="false">Stop</string>
     <string name="notify_phone_note">%1$s on %2$s</string>
+    <string name="notify_call">%1$s is calling</string>
+    <string name="notify_call_body">On %1$s</string>
+    <string name="notify_unknown_caller" formatted="false">Unknown caller</string>
     <string name="notify_background_body" formatted="false">Files and messages keep arriving. Open OneConnect from your app launcher to see them.</string>
     <string name="settings_shortcuts" formatted="false">Shortcuts</string>
     <string name="settings_global_shortcut" formatted="false">Send clipboard with Ctrl+Alt+V from any app</string>

@@ -123,6 +123,41 @@ describe('device-first desktop shell', () => {
     await user.click(screen.getByRole('button', { name: 'Don’t share Chat' }));
     expect(service.perform).toHaveBeenCalledWith({ action: 'channel_send', peerId: 'phone', channel: 'notifications', key: 'mute', body: { app: 'com.chat' } });
   });
+  it('shows the phone’s conversations and calls, answers a text and silences a ringing call', async () => {
+    const user = userEvent.setup();
+    const sharing = { ...phone, capabilities: { 'notifications.share': 1, 'notifications.calls': 1, notifications: 1 }, grantsFromPeer: ['files', 'text', 'notifications'] };
+    const chat = { app: 'com.sms', appName: 'Messages', title: 'Climbing', text: 'Saturday?', time: now, kind: 'message', conversation: 'Climbing', group: true,
+      messages: [{ from: 'Sam', text: 'Saturday?', time: now - 60 }, { from: null, text: 'Maybe', time: now - 30, image: false }, { from: 'Ali', text: '', time: now, image: true }],
+      actions: [{ index: 0, title: 'Reply', reply: true }] };
+    const call = { app: 'com.dialer', appName: 'Phone', title: '+44 7700 900123', person: 'Mum', text: 'Incoming call', time: now, kind: 'call', callType: 'incoming',
+      actions: [{ index: 0, title: 'Decline', reply: false }, { index: 1, title: 'Answer', reply: false }] };
+    const missed = { app: 'com.dialer', appName: 'Phone', title: 'Dentist', text: 'Missed call', time: now - 600, kind: 'missedCall', actions: [] };
+    start({ ...data, peers: [sharing], channels: [
+      { id: 'phone/notifications/m1', peerId: 'phone', channel: 'notifications', key: 'm1', body: chat, updatedAt: now },
+      { id: 'phone/notifications/c1', peerId: 'phone', channel: 'notifications', key: 'c1', body: call, updatedAt: now },
+      { id: 'phone/notifications/x1', peerId: 'phone', channel: 'notifications', key: 'x1', body: missed, updatedAt: now },
+    ] });
+    vi.mocked(service.perform).mockResolvedValue({ ok: true, revision: 2 });
+    render(<App />);
+    expect(await screen.findByText('Mum is calling')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Answer' }));
+    expect(service.perform).toHaveBeenCalledWith({ action: 'channel_send', peerId: 'phone', channel: 'notifications', key: 'action', body: { key: 'c1', index: 1 } });
+    await user.click(screen.getByRole('button', { name: 'Silence' }));
+    expect(service.perform).toHaveBeenCalledWith({ action: 'channel_send', peerId: 'phone', channel: 'notifications', key: 'silence', body: {} });
+    await user.click(screen.getByRole('tab', { name: 'Messages' }));
+    const conversation = screen.getByRole('listitem', { name: 'Conversation with Climbing' });
+    expect(within(conversation).getByText('Sam')).toBeVisible();
+    expect(within(conversation).getByText('You')).toBeVisible();
+    expect(within(conversation).getByText('Sent a picture')).toBeVisible();
+    await user.type(within(conversation).getByRole('textbox', { name: 'Reply to Climbing' }), 'Saturday works');
+    await user.click(within(conversation).getByRole('button', { name: 'Send reply' }));
+    expect(service.perform).toHaveBeenCalledWith({ action: 'channel_send', peerId: 'phone', channel: 'notifications', key: 'reply', body: { key: 'm1', index: 0, text: 'Saturday works' } });
+    // Conversations and the live call stay out of the notification list; a missed call stays in it.
+    await user.click(screen.getByRole('tab', { name: 'Notifications' }));
+    expect(screen.getByText('Missed call from Dentist')).toBeVisible();
+    expect(screen.queryByRole('listitem', { name: 'Conversation with Climbing' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Incoming call')).not.toBeInTheDocument();
+  });
   it('keeps a clipboard history to copy from again', async () => {
     const user = userEvent.setup();
     start({ ...data, peers: [phone], messages: [{ id: 'c1', peerId: 'phone', text: 'Wi-Fi code 4417', kind: 'clipboardSync', receivedAt: now, direction: 'receive' }],

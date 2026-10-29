@@ -83,6 +83,8 @@ internal class PhoneShare(private val context: Context, private val scope: Corou
                 val key = (body["key"] as? JsonPrimitive)?.contentOrNull ?: return
                 withContext(Dispatchers.Main) { PhoneListener.instance?.act(key, message.key, body) }
             }
+            // A device seeing this phone's calls may quiet one that is ringing.
+            "notifications" to "silence" -> withContext(Dispatchers.Main) { Telephony.silence(context) }
             // A device seeing this phone's notifications may ask to stop seeing one app's.
             "notifications" to "mute" -> {
                 val app = (body["app"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.length <= 200 } ?: return
@@ -124,6 +126,7 @@ internal class PhoneShare(private val context: Context, private val scope: Corou
             }
             if (call != lastCall) {
                 lastCall = call
+                if (call == "idle") Telephony.restoreRinger(context) // not interface text
                 // Only PCs that let this phone control their media, and that listen for calls.
                 ConnectionRepository.state.value.snapshot.peers.filter { it.online && it.paired && it.capabilities?.containsKey("calls") == true && it.allows("media") == true }.forEach { peer ->
                     ConnectionRepository.channelSend(peer.id, "calls", "state", buildJsonObject { put("state", call) })

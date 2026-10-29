@@ -211,6 +211,9 @@ private val YOU_CAN = mapOf("files" to R.string.you_can_files, "text" to R.strin
     LifecycleResumeEffect(Unit) { listenerAccess = PhoneListener.hasAccess(context); muted = PhoneListener.mutedApps(context); keyboardEnabled = keyboardOn(); onPauseOrDispose {} }
     val photoPermission = if (android.os.Build.VERSION.SDK_INT >= 33) android.Manifest.permission.READ_MEDIA_IMAGES else android.Manifest.permission.READ_EXTERNAL_STORAGE
     val askPhotos = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
+    // Contact names for numbers in calls and texts are optional.
+    var contacts by remember { mutableStateOf(Telephony.canReadContacts(context)) }
+    val askContacts = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { contacts = it }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         requests.forEach { request ->
             item(key = "ask-${request.id}") {
@@ -257,6 +260,9 @@ private val YOU_CAN = mapOf("files" to R.string.you_can_files, "text" to R.strin
                 AccessRow(stringResource(R.string.notifications_access), stringResource(R.string.notifications_access_help)) {
                     context.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                 }
+            }
+            if (feature == "notifications" && peer.permissions.shareNotifications && listenerAccess && !contacts) item(key = "access-contacts") {
+                AccessRow(stringResource(R.string.contacts_access), stringResource(R.string.contacts_access_help)) { askContacts.launch(android.Manifest.permission.READ_CONTACTS) }
             }
             if (feature == "notifications" && peer.permissions.shareNotifications) muted.sorted().forEach { app ->
                 item(key = "muted-$app") {

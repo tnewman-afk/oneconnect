@@ -426,6 +426,13 @@ html[data-motion='reduced'] *, html[data-motion='reduced'] *::before, html[data-
 .notification-reply { display: flex; gap: 6px; align-items: center; }
 .notification-reply .grow { flex: 1; display: flex; }
 .notification-reply input { width: 100%; }
+.message-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.message-list li { display: grid; gap: 1px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.message-list li.mine { justify-items: end; text-align: end; }
+.message-from { font-size: var(--type-body-s-size); color: var(--muted); font-weight: 650; }
+.message-image { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-style: italic; }
+.call-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; border: 1px solid var(--accent); border-radius: var(--radius-card, 12px); background: var(--surface); }
+.call-bar .grow { flex: 1; min-width: 12ch; }
 .volume-row { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
 .volume-row input[type=range] { flex: 1; }
 .volume-value { min-width: 3.5ch; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
