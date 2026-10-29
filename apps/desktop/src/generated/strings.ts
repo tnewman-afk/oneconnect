@@ -41,6 +41,8 @@ export interface StringParams {
   "action.sendClipboardTo": { "device": string | number };
   "action.sendFiles": undefined;
   "action.sendFilesTo": { "device": string | number };
+  "action.sendFolder": undefined;
+  "action.sendFolderTo": { "device": string | number };
   "action.sendLink": undefined;
   "action.show": undefined;
   "action.showInFolder": undefined;
@@ -921,6 +923,16 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "action.sendFilesTo": [
     "Send files to ",
+    {
+      "type": "arg",
+      "name": "device"
+    }
+  ],
+  "action.sendFolder": [
+    "Send folder"
+  ],
+  "action.sendFolderTo": [
+    "Send a folder to ",
     {
       "type": "arg",
       "name": "device"

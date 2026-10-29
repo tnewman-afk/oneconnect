@@ -20,6 +20,7 @@ export function serviceMock() {
     snapshot: vi.fn(),
     perform: vi.fn(),
     selectFiles: vi.fn(),
+    selectFolder: vi.fn(),
     sendDropped: vi.fn(),
     batchSnapshot: vi.fn(),
     cancelBatch: vi.fn(),

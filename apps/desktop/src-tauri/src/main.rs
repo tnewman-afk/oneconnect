@@ -439,10 +439,12 @@ fn paired_peer_name(state: &ServiceState, peer_id: &str) -> Result<String, Strin
         .ok_or_else(|| "Choose a paired device to send a file.".into())
 }
 
-/// Native picker, then the queue. Used by the window and the tray.
+/// Native picker, then the queue. Used by the window and the tray. With
+/// `folder`, one folder is chosen and sent whole.
 pub(crate) fn pick_and_send(
     app: &tauri::AppHandle,
     peer_id: &str,
+    folder: bool,
 ) -> Result<batch::Envelope, String> {
     let state = app.state::<ServiceState>();
     let name = paired_peer_name(&state, peer_id)?;
@@ -458,14 +460,20 @@ pub(crate) fn pick_and_send(
         .filter(|directory| directory.is_dir())
         .or_else(|| app.path().download_dir().ok().filter(|path| path.is_dir()))
         .or_else(|| app.path().home_dir().ok().filter(|path| path.is_dir()));
-    let mut dialog = app
-        .dialog()
-        .file()
-        .set_title(format!("Send files to {name} · up to 32 files"));
+    let mut dialog = app.dialog().file().set_title(if folder {
+        format!("Send a folder to {name}")
+    } else {
+        format!("Send files to {name} · up to 32 files")
+    });
     if let Some(directory) = directory {
         dialog = dialog.set_directory(directory);
     }
-    let Some(files) = dialog.blocking_pick_files() else {
+    let picked = if folder {
+        dialog.blocking_pick_folder().map(|folder| vec![folder])
+    } else {
+        dialog.blocking_pick_files()
+    };
+    let Some(files) = picked else {
         drop(picker);
         return Ok(queue.snapshot());
     };
@@ -505,8 +513,15 @@ fn start_batch(
 }
 
 #[tauri::command]
+async fn select_folder(app: tauri::AppHandle, peer_id: String) -> Result<batch::Envelope, String> {
+    tauri::async_runtime::spawn_blocking(move || pick_and_send(&app, &peer_id, true))
+        .await
+        .map_err(|_| "Couldn’t open the folder picker.".to_owned())?
+}
+
+#[tauri::command]
 async fn select_files(app: tauri::AppHandle, peer_id: String) -> Result<batch::Envelope, String> {
-    tauri::async_runtime::spawn_blocking(move || pick_and_send(&app, &peer_id))
+    tauri::async_runtime::spawn_blocking(move || pick_and_send(&app, &peer_id, false))
         .await
         .map_err(|_| "Couldn’t open the file chooser.".to_owned())?
 }
@@ -1167,6 +1182,7 @@ fn main() {
             unsubscribe_service,
             service_action,
             select_files,
+            select_folder,
             send_dropped,
             batch_snapshot,
             publish_library_files,

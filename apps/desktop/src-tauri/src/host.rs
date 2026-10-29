@@ -696,7 +696,7 @@ fn menu_action(app: &AppHandle, id: &str) {
         Some(("files", peer)) => {
             let (app, peer) = (app.clone(), peer.to_owned());
             std::thread::spawn(move || {
-                let _ = crate::pick_and_send(&app, &peer);
+                let _ = crate::pick_and_send(&app, &peer, false);
             });
         }
         Some(("clipboard", peer)) => {

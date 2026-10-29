@@ -40,6 +40,8 @@
     <string name="action_send_clipboard_to">Send clipboard to %1$s</string>
     <string name="action_send_files" formatted="false">Send files</string>
     <string name="action_send_files_to">Send files to %1$s</string>
+    <string name="action_send_folder" formatted="false">Send folder</string>
+    <string name="action_send_folder_to">Send a folder to %1$s</string>
     <string name="action_send_link" formatted="false">Send link</string>
     <string name="action_show" formatted="false">Show</string>
     <string name="action_show_in_folder" formatted="false">Show in folder</string>

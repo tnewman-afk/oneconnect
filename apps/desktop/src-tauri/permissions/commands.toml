@@ -29,6 +29,11 @@ description = "Choose up to 32 files through the native picker for one verified 
 commands.allow = ["select_files"]
 
 [[permission]]
+identifier = "allow-select-folder"
+description = "Choose one folder through the native picker for one verified device that receives folders."
+commands.allow = ["select_folder"]
+
+[[permission]]
 identifier = "allow-shared-library"
 description = "Choose shared files through the native picker and preview library images by opaque item or transfer ID."
 commands.allow = ["publish_library_files", "library_preview"]

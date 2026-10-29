@@ -39,6 +39,8 @@
   "action.sendClipboardTo": "Send clipboard to {device}",
   "action.sendFiles": "Send files",
   "action.sendFilesTo": "Send files to {device}",
+  "action.sendFolder": "Send folder",
+  "action.sendFolderTo": "Send a folder to {device}",
   "action.sendLink": "Send link",
   "action.show": "Show",
   "action.showInFolder": "Show in folder",

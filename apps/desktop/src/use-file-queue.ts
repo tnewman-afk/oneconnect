@@ -49,12 +49,12 @@ export function useFileQueue() {
     document.addEventListener('visibilitychange', sync);
     return () => { if (timer !== undefined) window.clearInterval(timer); document.removeEventListener('visibilitychange', sync); };
   }, [watching, refresh]);
-  async function choose(peerId: string): Promise<boolean> {
+  async function choose(peerId: string, folder = false): Promise<boolean> {
     if (selectingRef.current || latest.current.picking || batchActive(latest.current.batch)) return false;
     const previousId = latest.current.batch?.id;
     selectingRef.current = true; setSelecting(true); setError('');
     try {
-      const next = await service.selectFiles(peerId);
+      const next = await (folder ? service.selectFolder(peerId) : service.selectFiles(peerId));
       accept(next);
       return next.batch !== null && next.batch.id !== previousId;
     } catch (failure) { if (mounted.current) setError(friendlyError(failure)); return false; }

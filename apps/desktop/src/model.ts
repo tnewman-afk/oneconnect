@@ -53,6 +53,8 @@ export interface Transfer {
   /** A sent folder's id: equal to `id` on the folder's own row, the folder's id on its files' rows. */
   folder?: string | null;
 }
+/** Devices that save a sent folder with its structure. */
+export const takesFolders = (peer: Peer) => Boolean(peer.capabilities?.['files.folders']);
 /** A folder's files show inside the folder's own entry, not one by one. */
 export const isShownTransfer = (transfer: Transfer) => !transfer.folder || transfer.folder === transfer.id;
 export interface Message {
