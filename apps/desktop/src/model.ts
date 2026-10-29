@@ -1,5 +1,5 @@
 import { t } from './i18n';
-export interface PeerPermissions { receiveFiles: boolean; receiveText: boolean; shareBattery?: boolean; syncClipboard?: boolean; shareLibrary?: boolean; shareMedia?: boolean; askFiles?: boolean; ringDevice?: boolean; lockDevice?: boolean; keepAwake?: boolean; openLinks?: boolean; lockWhenAway?: boolean; shareStatus?: boolean; shareNotifications?: boolean; remoteInput?: boolean; runCommands?: boolean; sharePhotos?: boolean; pauseForCalls?: boolean; sendScreenshots?: boolean }
+export interface PeerPermissions { receiveFiles: boolean; receiveText: boolean; shareBattery?: boolean; syncClipboard?: boolean; shareLibrary?: boolean; shareMedia?: boolean; askFiles?: boolean; ringDevice?: boolean; lockDevice?: boolean; keepAwake?: boolean; openLinks?: boolean; lockWhenAway?: boolean; shareStatus?: boolean; shareNotifications?: boolean; remoteInput?: boolean; runCommands?: boolean; sharePhotos?: boolean; pauseForCalls?: boolean; sendScreenshots?: boolean; alertLowBattery?: boolean }
 /** A ring or keep-awake in progress; `incoming` when another device is doing it here. */
 export interface DeviceAction { id: string; peerId: string; kind: 'ring' | 'awake'; incoming: boolean; since: number; error?: string | null }
 /** "Pixel 9 wants to send report.pdf", waiting for Accept or Decline. */
@@ -133,7 +133,7 @@ export type Action =
   | { action: 'connect'; address: string }
   | { action: 'approve_pairing' | 'reject_pairing'; requestId: string }
   | { action: 'unpair'; peerId: string }
-  | { action: 'set_permission'; peerId: string; permission: Feature | 'proximity' | 'calls' | 'screenshots'; value: 'allow' | 'block' | 'ask' }
+  | { action: 'set_permission'; peerId: string; permission: Feature | 'proximity' | 'calls' | 'screenshots' | 'batteryAlert'; value: 'allow' | 'block' | 'ask' }
   | { action: 'request_action'; peerId: string; kind: ActionKind; active: boolean }
   | { action: 'stop_action'; peerId: string; kind: ActionKind }
   | { action: 'open_on_device'; peerId: string; url: string }

@@ -14,7 +14,16 @@ internal val wireJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 @Serializable data class PeerPermissions(val receiveFiles: Boolean = true, val receiveText: Boolean = true, val shareBattery: Boolean = false, val syncClipboard: Boolean = false, val shareLibrary: Boolean = false, val shareMedia: Boolean = false,
     val askFiles: Boolean = false, val ringDevice: Boolean = false, val lockDevice: Boolean = false, val keepAwake: Boolean = false,
     val openLinks: Boolean = false, val shareStatus: Boolean = false, val shareNotifications: Boolean = false, val remoteInput: Boolean = false,
-    val runCommands: Boolean = false, val sharePhotos: Boolean = false, val pauseForCalls: Boolean = false, val sendScreenshots: Boolean = false)
+    val runCommands: Boolean = false, val sharePhotos: Boolean = false, val pauseForCalls: Boolean = false, val sendScreenshots: Boolean = false,
+    /** Local only: say when its battery runs low (an automation). */
+    val alertLowBattery: Boolean = false)
+/** Below this a device opted in to the low-battery automation is announced. */
+const val LOW_BATTERY = 15
+/** The level when [now] takes an opted-in, discharging device below [LOW_BATTERY]; once per drop. */
+fun lowBatteryNow(before: Peer?, now: Peer): Int? {
+    fun low(peer: Peer?) = peer?.battery?.let { !it.charging && it.level < LOW_BATTERY } == true
+    return now.battery?.level?.takeIf { now.permissions.alertLowBattery && low(now) && !low(before) }
+}
 /** A ring or keep-awake in progress; [incoming] when another device is doing it here. */
 @Serializable data class DeviceAction(val id: String, val peerId: String, val kind: String, val incoming: Boolean, val since: Long = 0, val error: String? = null)
 /** "Pixel 9 wants to send report.pdf", waiting for Accept or Decline. */

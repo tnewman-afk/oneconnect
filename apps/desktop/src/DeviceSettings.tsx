@@ -113,7 +113,8 @@ export default function DeviceSettings({ peer, data, localBattery, available, se
       })}</ul>}
     </section>
 
-    <section className="settings-section" aria-labelledby="when-away"><h2 id="when-away">{t('deviceSettings.whenAway', { device: peer.name })}</h2>
+    <section className="settings-section" aria-labelledby="when-away"><h2 id="when-away">{t('deviceSettings.automations')}</h2>
+      <p className="muted-text">{t('deviceSettings.whenAway', { device: peer.name })}</p>
       {(() => {
         const on = peer.permissions?.lockWhenAway === true;
         const action: Action = { action: 'set_permission', peerId: peer.id, permission: 'proximity', value: on ? 'block' : 'allow' };
@@ -125,6 +126,12 @@ export default function DeviceSettings({ peer, data, localBattery, available, se
         const action: Action = { action: 'set_permission', peerId: peer.id, permission: 'calls', value: on ? 'block' : 'allow' };
         return <PermissionSwitch label={t('deviceSettings.pauseForCalls')} description={t('deviceSettings.pauseForCallsHelp')} allowed={on} disabled={!editable || peer.permissions?.shareMedia !== true} pending={service.pending(actionKey(action))} error={service.errorFor(actionKey(action))} onChange={() => void service.run(action)} />;
       })() : null}
+      {peerAllows(peer, 'battery') === true && (() => {
+        // Needs its battery, which it shares with this PC.
+        const on = peer.permissions?.alertLowBattery === true;
+        const action: Action = { action: 'set_permission', peerId: peer.id, permission: 'batteryAlert', value: on ? 'block' : 'allow' };
+        return <PermissionSwitch label={t('deviceSettings.batteryAlert')} description={t('deviceSettings.batteryAlertHelp', { device: peer.name })} allowed={on} disabled={!editable} pending={service.pending(actionKey(action))} error={service.errorFor(actionKey(action))} onChange={() => void service.run(action)} />;
+      })()}
     </section>
 
     <section className="settings-section" aria-labelledby="connection"><h2 id="connection">{t('deviceSettings.connection')}</h2>

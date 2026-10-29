@@ -15,6 +15,7 @@ pub fn text(key: &str, args: &[(&str, &str)]) -> String {
         "device.fallbackName" => &[Part::Text("Device")],
         "status.connected" => &[Part::Text("Connected")],
         "status.offline" => &[Part::Text("Offline")],
+        "notify.lowBattery" => &[Part::Arg("device"), Part::Text(" battery is low: "), Part::Arg("level"), Part::Text("%")],
         "notify.file" => &[Part::Arg("file"), Part::Text(" from "), Part::Arg("device")],
         "notify.text" => &[Part::Arg("device"), Part::Text(": "), Part::Arg("text")],
         "notify.link" => &[Part::Arg("device"), Part::Text(" sent a link: "), Part::Arg("text")],

@@ -424,11 +424,43 @@ pub struct Note {
     pub buttons: Vec<(String, String)>,
 }
 
+/// Below this a device opted in to the low-battery automation is announced.
+const LOW_BATTERY: u8 = 15;
+/// The level when this update takes an opted-in, discharging device below
+/// [`LOW_BATTERY`]; announced once per drop, not on every reading.
+fn low_battery_now(before: &Snapshot, peer: &Peer) -> Option<u8> {
+    let now = peer
+        .battery
+        .as_ref()
+        .filter(|b| !b.charging && b.level < LOW_BATTERY)?;
+    let was_low = before
+        .peers
+        .iter()
+        .find(|p| p.id == peer.id)
+        .and_then(|p| p.battery.as_ref())
+        .is_some_and(|b| !b.charging && b.level < LOW_BATTERY);
+    (peer.permissions.alert_low_battery && !was_low).then_some(now.level)
+}
+
 /// What a batch of events means for someone away from the window.
 pub fn notifications(before: &Snapshot, list: &[EngineEvent]) -> Vec<Note> {
     let mut notes = vec![];
     for event in list {
         match event {
+            EngineEvent::Peer { peer } if low_battery_now(before, peer).is_some() => {
+                let level = low_battery_now(before, peer)
+                    .unwrap_or_default()
+                    .to_string();
+                notes.push(Note {
+                    title: text(
+                        "notify.lowBattery",
+                        &[("device", &peer.name), ("level", &level)],
+                    ),
+                    body: None,
+                    target: format!("device/{}", peer.id),
+                    buttons: vec![],
+                });
+            }
             EngineEvent::Message { message }
                 if message.direction == "receive"
                     && !message.kind.starts_with("clipboard")
@@ -894,6 +926,29 @@ mod tests {
         assert!(runs_code(Path::new("run.ps1")));
         assert!(!runs_code(Path::new("photo.jpg")));
         assert!(!runs_code(Path::new("README")));
+    }
+
+    #[test]
+    fn a_low_battery_is_announced_once_per_drop_for_devices_that_asked() {
+        let snapshot = |level: u8, charging: bool, alert: bool| -> Snapshot {
+            serde_json::from_value(json!({
+                "localDevice": {"id":"me","name":"PC","platform":"windows","deviceType":"desktop","port":45454},
+                "peers": [{"id":"p","name":"Pixel 9","platform":"android","address":"","paired":true,"online":true,"lastSeen":0,
+                    "permissions":{"alertLowBattery":alert},"battery":{"level":level,"charging":charging,"updatedAt":1}}],
+                "pairingRequests": [], "transfers": [], "messages": [], "discoveryRunning": true, "receiveDirectory": ""
+            }))
+            .unwrap()
+        };
+        let notes = |before: Snapshot, after: Snapshot| {
+            notifications(&before, &events::diff(&before, &after))
+        };
+        let dropped = notes(snapshot(20, false, true), snapshot(14, false, true));
+        assert_eq!(dropped.len(), 1);
+        assert_eq!(dropped[0].title, "Pixel 9 battery is low: 14%");
+        assert_eq!(dropped[0].target, "device/p");
+        assert!(notes(snapshot(14, false, true), snapshot(12, false, true)).is_empty());
+        assert!(notes(snapshot(20, false, true), snapshot(14, true, true)).is_empty());
+        assert!(notes(snapshot(20, false, false), snapshot(14, false, false)).is_empty());
     }
 
     #[test]

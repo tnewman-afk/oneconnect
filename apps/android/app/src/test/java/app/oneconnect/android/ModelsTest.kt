@@ -39,6 +39,16 @@ class ModelsTest {
         // A phone may let a PC type on it; quick actions stay a PC's.
         assertTrue("input" in PHONE_GRANTS && "commands" !in PHONE_GRANTS)
     }
+    @Test fun theLowBatteryAutomationSpeaksOncePerDrop() {
+        val on = PeerPermissions(alertLowBattery = true)
+        fun laptop(level: Int, charging: Boolean = false, permissions: PeerPermissions = on) =
+            Peer("pc", "Laptop", paired = true, permissions = permissions, battery = RemoteBattery(level, charging, 1))
+        assertEquals(14, lowBatteryNow(laptop(20), laptop(14)))
+        assertNull(lowBatteryNow(laptop(14), laptop(12)))
+        assertNull(lowBatteryNow(laptop(20), laptop(14, charging = true)))
+        assertNull(lowBatteryNow(laptop(20), laptop(14, permissions = PeerPermissions())))
+        assertEquals(10, lowBatteryNow(null, laptop(10)))
+    }
     @Test fun grantsAndTrustDefaultsFollowThePlan() {
         val peer = Peer("pc", "PC", grantsFromPeer = listOf("files", "media"))
         assertEquals(true, peer.allows("media"))

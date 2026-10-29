@@ -111,6 +111,9 @@ enum FeaturePermission {
     Proximity,
     Calls,
     Screenshots,
+    /// Local only: tell me when its battery is low.
+    #[serde(rename = "batteryAlert")]
+    BatteryAlert,
 }
 
 /// Channels the interface may send on; see crates/core/src/channel.rs.

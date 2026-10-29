@@ -29,6 +29,7 @@ class ConnectionService : Service() {
     private var lastPairingId: String? = null
     private var lastMessageId: String? = null
     private val completedFiles = mutableSetOf<String>()
+    private var lastPeers: Map<String, Peer> = emptyMap()
     private val offered = mutableSetOf<String>()
     private val owner = java.util.UUID.randomUUID().toString()
     private var batteryObserver: BatteryObserver? = null
@@ -142,6 +143,13 @@ class ConnectionService : Service() {
                             lastMessageId = message.id
                         }
                         DeviceShortcuts.publish(applicationContext, snapshot.peers)
+                        // The low-battery automation, once per drop.
+                        snapshot.peers.forEach { peer ->
+                            lowBatteryNow(lastPeers[peer.id], peer)?.let { level ->
+                                notifyAlert(("battery" + peer.id).hashCode(), getString(R.string.notify_low_battery, peer.name, level.toString()), "", open = openApp(peer.id))
+                            }
+                        }
+                        lastPeers = snapshot.peers.associateBy { it.id }
                         snapshot.fileOffers.filter { it.id !in offered }.forEach { offer ->
                             val sender = snapshot.peers.find { it.id == offer.peerId }?.name ?: getString(R.string.device_fallback_name)
                             notifyAlert(offer.id.hashCode(), getString(R.string.notify_offer, sender, offer.fileName), getString(R.string.offer_size, formatBytes(offer.size)), private = true,

@@ -178,6 +178,8 @@ pub struct PeerPermissions {
     /// call, and send it new screenshots taken here.
     pub pause_for_calls: bool,
     pub send_screenshots: bool,
+    /// Local only: say when its battery runs low (an automation).
+    pub alert_low_battery: bool,
 }
 impl PeerPermissions {
     /// A new pairing, or forgetting a device, needs fresh consent for
@@ -210,6 +212,7 @@ impl Default for PeerPermissions {
             share_photos: false,
             pause_for_calls: false,
             send_screenshots: false,
+            alert_low_battery: false,
         }
     }
 }

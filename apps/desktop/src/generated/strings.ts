@@ -348,6 +348,10 @@ export interface StringParams {
   "keyboard.switch": undefined;
   "keyboard.setup": undefined;
   "keyboard.setupHelp": undefined;
+  "deviceSettings.automations": undefined;
+  "deviceSettings.batteryAlert": undefined;
+  "deviceSettings.batteryAlertHelp": { "device": string | number };
+  "notify.lowBattery": { "device": string | number; "level": string | number };
   "type.title": { "device": string | number };
   "type.area": undefined;
   "type.help": { "device": string | number };
@@ -2456,6 +2460,32 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "keyboard.setupHelp": [
     "To type here from your PC, turn on the OneConnect keyboard, then choose it in a text field."
+  ],
+  "deviceSettings.automations": [
+    "Automations"
+  ],
+  "deviceSettings.batteryAlert": [
+    "Tell me when its battery is low"
+  ],
+  "deviceSettings.batteryAlertHelp": [
+    "A notification when ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " drops below 15% and isn’t charging."
+  ],
+  "notify.lowBattery": [
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " battery is low: ",
+    {
+      "type": "arg",
+      "name": "level"
+    },
+    "%"
   ],
   "type.title": [
     "Type on ",

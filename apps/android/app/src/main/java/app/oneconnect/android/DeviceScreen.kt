@@ -290,6 +290,14 @@ private val YOU_CAN = mapOf("files" to R.string.you_can_files, "text" to R.strin
                 }
             }
         }
+        if (peer.allows("battery") == true) {
+            item { SectionTitle(stringResource(R.string.device_settings_automations)) }
+            item(key = "automation-battery") {
+                DevicePermissionToggle(stringResource(R.string.device_settings_battery_alert), peer.permissions.alertLowBattery, editable, motion) { on ->
+                    onCommand("setPermission", listOf("peerId" to peer.id, "permission" to "batteryAlert", "value" to if (on) "allow" else "block"))
+                }
+            }
+        }
         item { SectionTitle(stringResource(R.string.device_settings_connection)) }
         item {
             Surface(shape = RoundedCornerShape(Tokens.Radius.card), color = MaterialTheme.colorScheme.surface) {
