@@ -46,6 +46,9 @@ fn main() -> Result<()> {
         "photos",
         "input.share",
         "commands.share",
+        // Linux shares other apps' notifications with devices allowed to see them.
+        #[cfg(target_os = "linux")]
+        "notifications.share",
         "clipboard",
     ]
     .map(String::from)
@@ -97,6 +100,9 @@ fn main() -> Result<()> {
         let actions = tokio::spawn(oneconnect_daemon::actions::monitor(
             std::sync::Arc::downgrade(&engine),
         ));
+        let notes = tokio::spawn(oneconnect_daemon::notes::monitor(
+            std::sync::Arc::downgrade(&engine),
+        ));
         let channels = tokio::spawn(oneconnect_daemon::channels::monitor(
             std::sync::Arc::downgrade(&engine),
             storage.clone(),
@@ -113,6 +119,8 @@ fn main() -> Result<()> {
         let _ = actions.await;
         channels.abort();
         let _ = channels.await;
+        notes.abort();
+        let _ = notes.await;
         result
     });
     engine.stop();

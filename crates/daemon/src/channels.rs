@@ -19,6 +19,8 @@ use std::{
 pub struct Settings {
     pub commands: Vec<CustomCommand>,
     pub folders: Vec<String>,
+    /// Apps whose notifications this PC no longer forwards (asked from a device).
+    pub muted_apps: Vec<String>,
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -71,10 +73,18 @@ fn validate(settings: &Settings) -> anyhow::Result<()> {
             && settings.folders.iter().all(|f| Path::new(f).is_absolute()),
         "Shared folders must be full paths"
     );
+    anyhow::ensure!(
+        settings.muted_apps.len() <= 100 && settings.muted_apps.iter().all(|a| a.len() <= 200),
+        "Too many muted apps"
+    );
     Ok(())
 }
 /// Save new settings and share the new lists at once.
-pub fn save(engine: &Engine, new: Settings) -> anyhow::Result<()> {
+pub fn save(engine: &Engine, mut new: Settings) -> anyhow::Result<()> {
+    // Muted apps are set from devices, not from the settings screen.
+    if new.muted_apps.is_empty() {
+        new.muted_apps = settings().muted_apps;
+    }
     validate(&new)?;
     let path = settings_path().ok_or_else(|| anyhow::anyhow!("Not ready yet"))?;
     std::fs::write(&path, serde_json::to_vec_pretty(&new)?)?;
@@ -206,6 +216,31 @@ async fn handle(
         ("input", _) => {
             if let Some(event) = input_event(&key, &body) {
                 let _ = sys::input(event).await;
+            }
+        }
+        // A device seeing this PC's notifications: dismiss one, or stop seeing an app's.
+        ("notifications", "dismiss") => {
+            let key = body["key"].as_str().unwrap_or_default();
+            if crate::notes::with_shared(|s| s.remove(key)) {
+                let _ = engine.channel_set("notifications", key, None);
+            }
+        }
+        ("notifications", "mute") => {
+            let Some(app) = body["app"]
+                .as_str()
+                .filter(|a| !a.is_empty() && a.len() <= 200)
+            else {
+                return;
+            };
+            let mut next = settings();
+            if !next.muted_apps.iter().any(|a| a == app) {
+                next.muted_apps.push(app.to_owned());
+                if save(engine, next).is_err() {
+                    return;
+                }
+            }
+            for key in crate::notes::with_shared(|s| s.remove_app(app)) {
+                let _ = engine.channel_set("notifications", &key, None);
             }
         }
         ("commands", "run") => {
@@ -437,6 +472,7 @@ mod tests {
         *SETTINGS.lock().unwrap() = Some(Settings {
             commands: vec![],
             folders: vec![shared.display().to_string()],
+            ..Default::default()
         });
         assert!(resolve("f0", "sub/a.txt").is_ok());
         assert!(resolve("f0", "").is_ok());
@@ -455,11 +491,13 @@ mod tests {
                 command: "x".into()
             }],
             folders: vec![],
+            ..Default::default()
         })
         .is_err());
         assert!(validate(&Settings {
             commands: vec![],
             folders: vec!["relative".into()],
+            ..Default::default()
         })
         .is_err());
     }

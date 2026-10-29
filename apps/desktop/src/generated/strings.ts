@@ -350,6 +350,15 @@ export interface StringParams {
   "grant.statusDescription": undefined;
   "grant.notifications": undefined;
   "grant.notificationsDescription": undefined;
+  "grant.pcNotificationsDescription": { "device": string | number };
+  "phoneFolders.title": undefined;
+  "phoneFolders.add": undefined;
+  "phoneFolders.help": undefined;
+  "phoneFolders.remove": { "name": string | number };
+  "phoneFolders.missing": undefined;
+  "pcNotes.channel": undefined;
+  "pcNotes.mute": { "app": string | number };
+  "pcNotes.from": { "app": string | number; "device": string | number };
   "grant.photos": undefined;
   "grant.photosDescription": undefined;
   "grant.input": undefined;
@@ -2512,6 +2521,54 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "grant.notificationsDescription": [
     "Reply, run their actions and dismiss them from the PC."
+  ],
+  "grant.pcNotificationsDescription": [
+    "Notifications from other apps on this PC also show on ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    ". It can stop one app’s from showing."
+  ],
+  "phoneFolders.title": [
+    "Shared folders"
+  ],
+  "phoneFolders.add": [
+    "Share a folder"
+  ],
+  "phoneFolders.help": [
+    "Devices you let browse this phone’s files can open these folders and download from them."
+  ],
+  "phoneFolders.remove": [
+    "Stop sharing ",
+    {
+      "type": "arg",
+      "name": "name"
+    }
+  ],
+  "phoneFolders.missing": [
+    "That folder isn’t shared any more."
+  ],
+  "pcNotes.channel": [
+    "Notifications from your PCs"
+  ],
+  "pcNotes.mute": [
+    "Don’t show ",
+    {
+      "type": "arg",
+      "name": "app"
+    }
+  ],
+  "pcNotes.from": [
+    {
+      "type": "arg",
+      "name": "app"
+    },
+    " on ",
+    {
+      "type": "arg",
+      "name": "device"
+    }
   ],
   "grant.photos": [
     "See your recent photos"

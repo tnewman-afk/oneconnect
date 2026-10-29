@@ -60,6 +60,7 @@ internal class PhoneShare(private val context: Context, private val scope: Corou
             }
         }
         PhoneListener.instance?.shareAll()
+        jobs += scope.launch { PhoneFolders.publish(context) }
     }
 
     fun close() {
@@ -103,6 +104,9 @@ internal class PhoneShare(private val context: Context, private val scope: Corou
                 val key = (body["key"] as? JsonPrimitive)?.contentOrNull ?: return
                 withContext(Dispatchers.Main) { RemoteKeyboard.instance?.key(key) }
             }
+            // Folders shared from this phone, for devices allowed to browse its files.
+            "folders" to "list" -> PhoneFolders.list(context, body)
+            "folders" to "get" -> PhoneFolders.get(context, message.peerId, body)
             "photos" to "get" -> {
                 val id = (body["id"] as? JsonPrimitive)?.longOrNull ?: return
                 ConnectionRepository.sendFile(context, message.peerId, ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id))

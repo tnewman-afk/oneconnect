@@ -370,6 +370,15 @@
     <string name="grant_status_description" formatted="false">Signal, network, free storage and ringer mode.</string>
     <string name="grant_notifications" formatted="false">See your notifications</string>
     <string name="grant_notifications_description" formatted="false">Reply, run their actions and dismiss them from the PC.</string>
+    <string name="grant_pc_notifications_description">Notifications from other apps on this PC also show on %1$s. It can stop one app’s from showing.</string>
+    <string name="phone_folders_title" formatted="false">Shared folders</string>
+    <string name="phone_folders_add" formatted="false">Share a folder</string>
+    <string name="phone_folders_help" formatted="false">Devices you let browse this phone’s files can open these folders and download from them.</string>
+    <string name="phone_folders_remove">Stop sharing %1$s</string>
+    <string name="phone_folders_missing" formatted="false">That folder isn’t shared any more.</string>
+    <string name="pc_notes_channel" formatted="false">Notifications from your PCs</string>
+    <string name="pc_notes_mute">Don’t show %1$s</string>
+    <string name="pc_notes_from">%1$s on %2$s</string>
     <string name="grant_photos" formatted="false">See your recent photos</string>
     <string name="grant_photos_description" formatted="false">Your newest photos and screenshots, to copy to the PC.</string>
     <string name="grant_input" formatted="false">Use the touchpad and keyboard</string>

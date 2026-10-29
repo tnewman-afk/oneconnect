@@ -433,6 +433,12 @@ html[data-motion='reduced'] *, html[data-motion='reduced'] *::before, html[data-
 .message-image { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-style: italic; }
 .call-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; border: 1px solid var(--accent); border-radius: var(--radius-card, 12px); background: var(--surface); }
 .call-bar .grow { flex: 1; min-width: 12ch; }
+.folder-browser { display: grid; gap: 10px; }
+.folder-path { display: flex; align-items: center; gap: 10px; overflow-wrap: anywhere; }
+.folder-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.folder-row { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 0; border-radius: var(--radius-control); background: transparent; color: inherit; text-align: start; cursor: pointer; }
+.folder-row:hover:not(:disabled) { background: var(--surface); }
+.folder-row .grow { flex: 1; overflow-wrap: anywhere; }
 .volume-row { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
 .volume-row input[type=range] { flex: 1; }
 .volume-value { min-width: 3.5ch; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }

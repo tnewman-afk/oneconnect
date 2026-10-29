@@ -341,6 +341,10 @@ private fun android.content.Context.toast(text: String) = android.widget.Toast.m
             }.getOrDefault(emptyList())
         }
     }
+    var sharedFolders by remember { mutableStateOf(PhoneFolders.folders(context)) }
+    val pickFolder = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree != null) { PhoneFolders.add(context, tree); sharedFolders = PhoneFolders.folders(context) }
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { PageHeading(stringResource(R.string.nav_settings), stringResource(R.string.phone_preferences)) }
         item { Text(stringResource(R.string.local_this_phone), style = MaterialTheme.typography.titleLarge) }
@@ -352,6 +356,17 @@ private fun android.content.Context.toast(text: String) = android.widget.Toast.m
                 if (open) stringResource(R.string.guest_stop) + " · " + stringResource(R.string.guest_help) else stringResource(R.string.guest_open) + " · " + stringResource(R.string.guest_help),
                 enabled = running) { onCommand(if (open) "closeGuestWindow" else "openGuestWindow", emptyList()) }
         }
+        // Folders this phone shares with devices allowed to browse its files (PhoneFolders).
+        item { Text(stringResource(R.string.phone_folders_title), style = MaterialTheme.typography.titleLarge) }
+        items(sharedFolders, key = { it.toString() }) { tree ->
+            val name = remember(tree) { PhoneFolders.name(context, tree) }
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Folder, null, tint = MaterialTheme.colorScheme.primary)
+                Text(name, Modifier.padding(start = 12.dp).weight(1f))
+                TextButton(onClick = { PhoneFolders.remove(context, tree); sharedFolders = PhoneFolders.folders(context) }) { Text(stringResource(R.string.phone_folders_remove, name)) }
+            }
+        }
+        item { ActionTile(Icons.Outlined.CreateNewFolder, stringResource(R.string.phone_folders_add), stringResource(R.string.phone_folders_help)) { pickFolder.launch(null) } }
         item {
             Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
                 Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {

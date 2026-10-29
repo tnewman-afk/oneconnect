@@ -62,6 +62,7 @@ export default function DeviceSettings({ peer, data, localBattery, available, se
       return theirs === undefined ? t('grant.clipboardDescription', { device: peer.name }) : theirs ? t('grant.clipboardOnThere', { device: peer.name }) : t('grant.clipboardOffThere', { device: peer.name });
     }
     if (feature === 'battery' && localBattery === null) return t('grant.batteryNone');
+    if (feature === 'notifications') return t('grant.pcNotificationsDescription', { device: peer.name });
     const key = CAN[feature].description;
     return key ? t(key) : undefined;
   };
@@ -86,7 +87,8 @@ export default function DeviceSettings({ peer, data, localBattery, available, se
     </section>
 
     <section className="settings-section" aria-labelledby="device-can"><h2 id="device-can">{t('deviceSettings.deviceCan', { device: peer.name })}</h2>
-      {ORDER.map((feature) => {
+      {/* On Linux this PC shares other apps' notifications too (Windows offers no listener). */}
+      {(data.localDevice.platform === 'linux' ? [...ORDER, 'notifications' as const] : ORDER).map((feature) => {
         if (feature === 'files') return <FilesGrant key={feature} peer={peer} editable={editable} service={service} />;
         const field = PERMISSION_FIELD[feature];
         const allowed = peer.permissions?.[field] === true;

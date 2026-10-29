@@ -282,6 +282,43 @@ describe('device-first desktop shell', () => {
     await user.click(screen.getByRole('button', { name: 'Back to Pixel 9' }));
     expect(screen.getByRole('toolbar', { name: 'Quick actions' })).toBeVisible();
   });
+  it('lets a phone see this PC’s notifications only on Linux', async () => {
+    const user = userEvent.setup();
+    start({ ...data, localDevice: { ...data.localDevice, platform: 'linux' }, peers: [phone] });
+    vi.mocked(service.perform).mockResolvedValue({ ok: true, revision: 2 });
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'Pixel 9 settings' }));
+    const can = screen.getByRole('region', { name: 'Pixel 9 can' });
+    expect(within(can).getByText('Notifications from other apps on this PC also show on Pixel 9. It can stop one app’s from showing.')).toBeVisible();
+    await user.click(within(can).getByRole('switch', { name: /See your notifications/ }));
+    expect(service.perform).toHaveBeenCalledWith({ action: 'set_permission', peerId: 'phone', permission: 'notifications', value: 'allow' });
+    cleanup();
+    start({ ...data, localDevice: { ...data.localDevice, platform: 'windows' }, peers: [phone] });
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'Pixel 9 settings' }));
+    expect(within(screen.getByRole('region', { name: 'Pixel 9 can' })).queryByRole('switch', { name: /See your notifications/ })).not.toBeInTheDocument();
+  });
+  it('browses the folders a phone shares and downloads a file', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(crypto, 'randomUUID').mockReturnValueOnce('00000000-0000-4000-8000-000000000001').mockReturnValueOnce('00000000-0000-4000-8000-000000000002');
+    const sharing = { ...phone, capabilities: { folders: 1 }, grantsFromPeer: ['files', 'text', 'library'] };
+    const roots = { id: 'phone/folders/roots', peerId: 'phone', channel: 'folders', key: 'roots', body: { items: [{ id: 'p0', name: 'Camera' }] }, updatedAt: now };
+    const snapshot = { ...data, peers: [sharing], channels: [roots] };
+    start(snapshot);
+    vi.mocked(service.perform).mockResolvedValue({ ok: true, revision: 2 });
+    render(<App />);
+    await user.click(await screen.findByRole('tab', { name: 'Shared folders' }));
+    await user.click(screen.getByRole('button', { name: 'Camera' }));
+    expect(service.perform).toHaveBeenCalledWith({ action: 'channel_send', peerId: 'phone', channel: 'folders', key: 'list', body: { request: '00000000-0000-4000-8000-000000000001', root: 'p0', path: '' } });
+    const listing = (request: string, path: string, entries: unknown[]) => ({ id: `phone/folders/listing:${request}`, peerId: 'phone', channel: 'folders', key: `listing:${request}`, body: { request, root: 'p0', path, entries }, updatedAt: now });
+    act(() => push({ type: 'snapshot', revision: 2, snapshot: { ...snapshot, channels: [roots, listing('00000000-0000-4000-8000-000000000001', '', [{ name: '2026', dir: true, size: 0 }, { name: 'IMG_1.jpg', dir: false, size: 2048 }])] } }));
+    await user.click(await screen.findByRole('button', { name: '2026' }));
+    expect(service.perform).toHaveBeenCalledWith({ action: 'channel_send', peerId: 'phone', channel: 'folders', key: 'list', body: { request: '00000000-0000-4000-8000-000000000002', root: 'p0', path: '2026' } });
+    await user.click(screen.getByRole('button', { name: 'Up one folder' }));
+    act(() => push({ type: 'snapshot', revision: 3, snapshot: { ...snapshot, channels: [roots, listing(String(vi.mocked(crypto.randomUUID).mock.results.at(-1)?.value), '', [{ name: 'IMG_1.jpg', dir: false, size: 2048 }])] } }));
+    await user.click(await screen.findByRole('button', { name: 'Download IMG_1.jpg' }));
+    expect(service.perform).toHaveBeenCalledWith({ action: 'channel_send', peerId: 'phone', channel: 'folders', key: 'get', body: { root: 'p0', path: 'IMG_1.jpg' } });
+  });
   it('keeps a nickname on this PC only', async () => {
     const user = userEvent.setup();
     start({ ...data, peers: [phone] });
