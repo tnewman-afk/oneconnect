@@ -1320,6 +1320,8 @@ Messages, Calls and Contacts (Play policy review), Drawing tablet, Shared mouse 
 - Guest sharing and any Android accessibility-service path have a security review before release.
 - Physical-device checks per `docs/VALIDATION.md` for input, pen, Bluetooth and telephony.
 
+**Status, 29 Oct 2026:** every item below is built (branch `phase-4b`). Still open for the gate: the security reviews of guest sharing and the remote-control service, and the physical-device checks; items marked **Not built** in the table are documented limits or decisions.
+
 #### Phase 4 plan
 
 Planned 29 Oct 2026. Foundations come first because several features depend on them; policy-heavy telephony comes last because it waits on a distribution decision.

@@ -2,6 +2,15 @@
 
 For the next agent picking up this work. Read the latest follow-up first, then `plan.md` → phase progress (§14). Earlier sections retain the history of their own verification.
 
+## 29 October, night: Phase 4 built (branch `phase-4b`)
+
+Every Phase 4 item is built; `plan.md` → Phase 4 table has each one's scope, tests and what is left. What still stands between Phase 4 and its gate:
+
+- **Security reviews before release:** guest sharing (4.10) and the remote-control accessibility service (4.5), as the gate asks.
+- **Physical-device checks** (`docs/VALIDATION.md`): telephony with real dialer and messaging apps (4.12), pen with a real stylus (4.6), shared mouse and keyboard across two PCs (4.7), Bluetooth between real devices (4.11), Linux notifications on a GNOME/KDE session (4.13), remote control on a phone or Android TV (4.5).
+- **Not built, by limit or decision:** a Linux PC as the controlling side of shared mouse and keyboard (needs the InputCapture portal + libei) and Wayland receivers; message search/history and MMS pictures on the PC (notification-based telephony, decision A); Windows PC → phone notifications (no listener for unpackaged apps); text from guests (declined so everything from a stranger is asked about); Android sends across an app restart.
+- **Checks run locally on `8fc7d9e`** (GitHub Actions still blocked by billing): Windows fmt, strict workspace Clippy, workspace tests (117 core, 25 daemon, 3 IPC, FFI), shared strings, desktop build and 167 tests, fixture IPC test, desktop native release tests (32), Android native libs, assemble/androidTest/bundleRelease, unit tests and lint; Linux (WSL) fmt, Clippy, workspace tests, desktop native tests (33); emulator API 36: UI suite 26/26 (it caught a phone-width group bug, fixed), peer rounds 1–3 pass, report verifier passes.
+
 ## 29 October, late: Phase 4 build-out (branch `phase-4b`, pushed, no PR yet)
 
 The owner asked to build all of Phase 4. Stopped here because the laptop battery was running out.
