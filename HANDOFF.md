@@ -13,6 +13,7 @@ The owner asked to build all of Phase 4. Stopped here because the laptop battery
   - 4.9 Automations (low-battery alert, grouped presets);
   - 4.10 Guest sharing (`guest.rs`; **needs a security review before release**);
   - 4.8 Focus sync, phone → PC (`status.dnd`, `followFocus`, `crates/daemon/src/focus.rs`).
+  - 4.7 shared mouse and keyboard, Windows controlling (`share.rs`, `keymap.rs`; receivers Windows, X11, Android tablets);
   - 4.6 drawing tablet (`pen` channel, Android `PenTablet.kt`, daemon `pen.rs`, udev rule in deb/rpm);
   - 4.5 remote control (`RemoteControl.kt` accessibility service, desktop `RemotePad.tsx`; **needs a security review before release**);
   - 4.13 Linux PC → phone notifications (`notes.rs`, `PcNotifications.kt`) and folders shared from the phone (`PhoneFolders.kt`, desktop `PhoneFolders.tsx`);
@@ -21,8 +22,7 @@ The owner asked to build all of Phase 4. Stopped here because the laptop battery
 - **Not yet run on Linux/WSL or the emulator** since PR #4: the Android UI test `aGroupChoosesItsDevicesAndSendsToAllOfThem` is new, so raise the suite count from 25 to 26 in `scripts/test-android-ui.mjs` (its `OK (25 tests)` assert) and `docs/benchmarks/verify-android-qr-integration.mjs` (`ui.tests` 25) before the next emulator run. Rebuild native libs and APKs first (the FFI changed). Stop the dev app before peer rounds (port 45454).
 - **Remaining Phase 4:**
   - 4.12 leftovers: message search/history, MMS pictures on the PC (see plan row);
-  - 4.7 tablet receiver (reuses `RemoteControl.kt`'s pointer);
-  - 4.7 shared mouse and keyboard;
+  - 4.7 leftovers: a Linux PC as the controlling side (InputCapture portal + libei) and Wayland receivers;
   - 4.11 Bluetooth (`Link` variant plus RFCOMM listeners).
 - **Gaps noted:** sending a folder or a group's files from Android; text from guests; sending as a guest from Android.
 - **Then:** open a PR from `phase-4b` and merge (GitHub Actions is still blocked by billing; run checks locally as above).

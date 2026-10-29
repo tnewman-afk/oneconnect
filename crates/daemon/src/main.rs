@@ -105,6 +105,9 @@ fn main() -> Result<()> {
         let notes = tokio::spawn(oneconnect_daemon::notes::monitor(
             std::sync::Arc::downgrade(&engine),
         ));
+        let share = tokio::spawn(oneconnect_daemon::share::monitor(
+            std::sync::Arc::downgrade(&engine),
+        ));
         let channels = tokio::spawn(oneconnect_daemon::channels::monitor(
             std::sync::Arc::downgrade(&engine),
             storage.clone(),
@@ -123,6 +126,8 @@ fn main() -> Result<()> {
         let _ = channels.await;
         notes.abort();
         let _ = notes.await;
+        share.abort();
+        let _ = share.await;
         result
     });
     engine.stop();

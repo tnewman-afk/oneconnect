@@ -4,6 +4,7 @@ import { DeviceIcon, PermissionSwitch, deviceTypeLabel } from './components';
 import { FEATURES, PERMISSION_FIELD, canSend, deviceStatus, peerAllows, peerSupports } from './model';
 import type { Action, Feature, LocalBattery, Peer, Snapshot } from './model';
 import * as native from './service';
+import ShareInputSetting from './ShareInputSetting';
 import { actionKey } from './use-service';
 import type { ServiceState } from './use-service';
 import { t } from './i18n';
@@ -117,6 +118,7 @@ export default function DeviceSettings({ peer, data, localBattery, available, se
 
     <section className="settings-section" aria-labelledby="when-away"><h2 id="when-away">{t('deviceSettings.automations')}</h2>
       <p className="muted-text">{t('deviceSettings.whenAway', { device: peer.name })}</p>
+      {data.localDevice.platform === 'windows' && peerAllows(peer, 'input') === true && <ShareInputSetting peer={peer} editable={editable} />}
       {(() => {
         const on = peer.permissions?.lockWhenAway === true;
         const action: Action = { action: 'set_permission', peerId: peer.id, permission: 'proximity', value: on ? 'block' : 'allow' };

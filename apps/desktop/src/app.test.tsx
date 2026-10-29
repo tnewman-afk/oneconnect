@@ -339,6 +339,22 @@ describe('device-first desktop shell', () => {
     await user.pointer({ keys: '[MouseLeft]', target: surface, coords: { clientX: 25, clientY: 150 } });
     await waitFor(() => expect(service.perform).toHaveBeenCalledWith({ action: 'channel_send', peerId: 'phone', channel: 'input', key: 'tap', body: { x: 0.25, y: 0.75 } }));
   });
+  it('places a device beside this PC to share its mouse and keyboard', async () => {
+    const user = userEvent.setup();
+    const laptop: Peer = { ...phone, id: 'laptop', name: 'Laptop', platform: 'linux', deviceType: 'laptop', capabilities: { input: 1, 'input.share': 1 }, grantsFromPeer: ['files', 'text', 'input'] };
+    start({ ...data, peers: [laptop] });
+    const saved = { commands: [], folders: [] };
+    vi.mocked(service.pcSettings).mockResolvedValue(saved);
+    vi.mocked(service.setPcSettings).mockImplementation(async (settings) => settings);
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'Laptop settings' }));
+    const where = await screen.findByRole('combobox', { name: 'Share this PC’s mouse and keyboard' });
+    expect(where).toHaveValue('off');
+    await user.selectOptions(where, 'To the right');
+    expect(service.setPcSettings).toHaveBeenCalledWith({ commands: [], folders: [], share: { peerId: 'laptop', side: 'right' } });
+    await user.selectOptions(where, 'Off');
+    expect(service.setPcSettings).toHaveBeenLastCalledWith({ commands: [], folders: [], share: null });
+  });
   it('keeps a nickname on this PC only', async () => {
     const user = userEvent.setup();
     start({ ...data, peers: [phone] });

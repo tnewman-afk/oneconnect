@@ -949,6 +949,9 @@ async fn publish_library_files(app: tauri::AppHandle, photos: bool) -> Result<Va
 struct PcSettings {
     commands: Vec<PcCommand>,
     folders: Vec<String>,
+    /// The device beside this PC for shared mouse and keyboard; checked by the daemon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    share: Option<Value>,
 }
 #[derive(Deserialize, serde::Serialize)]
 struct PcCommand {

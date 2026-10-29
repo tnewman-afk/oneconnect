@@ -375,6 +375,14 @@ export interface StringParams {
   "remote.next": undefined;
   "remote.volumeDown": undefined;
   "remote.volumeUp": undefined;
+  "shareInput.title": undefined;
+  "shareInput.help": { "device": string | number };
+  "shareInput.replaces": undefined;
+  "shareInput.off": undefined;
+  "shareInput.left": undefined;
+  "shareInput.right": undefined;
+  "shareInput.top": undefined;
+  "shareInput.bottom": undefined;
   "pen.title": undefined;
   "pen.help": { "device": string | number };
   "pen.area": { "device": string | number };
@@ -2642,6 +2650,35 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "remote.volumeUp": [
     "Volume up"
+  ],
+  "shareInput.title": [
+    "Share this PC’s mouse and keyboard"
+  ],
+  "shareInput.help": [
+    "Move the pointer off that edge of this screen to use ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " with this PC’s mouse and keyboard. Move back, or press Ctrl+Alt+Esc, to return."
+  ],
+  "shareInput.replaces": [
+    "This replaces the device you share with now."
+  ],
+  "shareInput.off": [
+    "Off"
+  ],
+  "shareInput.left": [
+    "To the left"
+  ],
+  "shareInput.right": [
+    "To the right"
+  ],
+  "shareInput.top": [
+    "Above"
+  ],
+  "shareInput.bottom": [
+    "Below"
   ],
   "pen.title": [
     "Drawing tablet"

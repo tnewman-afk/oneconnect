@@ -61,6 +61,11 @@ internal class PhoneShare(private val context: Context, private val scope: Corou
         }
         PhoneListener.instance?.shareAll()
         jobs += scope.launch { PhoneFolders.publish(context) }
+        // A PC sharing its mouse here keeps its cursor on this screen's shape.
+        jobs += scope.launch {
+            val size = context.resources.displayMetrics
+            ConnectionRepository.channelSet("pen", "screen", buildJsonObject { put("w", size.widthPixels); put("h", size.heightPixels) })
+        }
     }
 
     fun close() {
@@ -105,7 +110,7 @@ internal class PhoneShare(private val context: Context, private val scope: Corou
                 val key = (body["key"] as? JsonPrimitive)?.contentOrNull ?: return
                 withContext(Dispatchers.Main) { if (RemoteKeyboard.instance?.key(key) != true) RemoteControl.instance?.key(key) }
             }
-            "input" to "move", "input" to "click", "input" to "scroll", "input" to "tap" ->
+            "input" to "move", "input" to "click", "input" to "scroll", "input" to "tap", "input" to "moveTo", "input" to "button" ->
                 withContext(Dispatchers.Main) { RemoteControl.instance?.pointer(message.key, body) }
             // Folders shared from this phone, for devices allowed to browse its files.
             "folders" to "list" -> PhoneFolders.list(context, body)

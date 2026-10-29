@@ -54,6 +54,8 @@ class RemoteControl : AccessibilityService() {
     private var x = 0f
     private var y = 0f
     private var lastMove = 0L
+    /** Where and when a shared mouse's button went down, to tap or drag on release. */
+    private var pressed: Triple<Float, Float, Long>? = null
 
     override fun onServiceConnected() {
         instance = this
@@ -149,6 +151,27 @@ class RemoteControl : AccessibilityService() {
                 y = (y + step(number("dy"))).coerceIn(0f, size.heightPixels - 1f)
                 lastMove = SystemClock.uptimeMillis()
                 showCursor()
+            }
+            // A PC sharing its mouse (4.7) places the pointer and holds buttons.
+            "moveTo" -> {
+                x = ((number("x") ?: return).coerceIn(0.0, 1.0) * (size.widthPixels - 1)).toFloat()
+                y = ((number("y") ?: return).coerceIn(0.0, 1.0) * (size.heightPixels - 1)).toFloat()
+                lastMove = SystemClock.uptimeMillis()
+                showCursor()
+            }
+            "button" -> {
+                val down = (body["down"] as? JsonPrimitive)?.booleanOrNull ?: return
+                val right = (body["button"] as? JsonPrimitive)?.contentOrNull == "right"
+                if (down) { pressed = Triple(x, y, SystemClock.uptimeMillis()); return }
+                val (fromX, fromY, at) = pressed ?: return
+                pressed = null
+                val held = (SystemClock.uptimeMillis() - at).coerceIn(1, 1500)
+                val moved = kotlin.math.hypot(x - fromX, y - fromY) > 12 * size.density
+                when {
+                    moved -> gesture(fromX, fromY, x, y, held.coerceAtLeast(100))
+                    right -> gesture(x, y, x, y, 700)
+                    else -> gesture(x, y, x, y, held.coerceAtMost(400))
+                }
             }
             "tap" -> {
                 x = ((number("x") ?: return).coerceIn(0.0, 1.0) * (size.widthPixels - 1)).toFloat()

@@ -140,7 +140,8 @@ export async function publishLibraryFiles(photos: boolean): Promise<ServiceRespo
   return invoke<ServiceResponse>('publish_library_files', { photos });
 }
 /** Quick actions of the person's own and shared folders, kept by the background service. */
-export interface PcSettings { commands: { name: string; command: string }[]; folders: string[] }
+export type ShareSide = 'left' | 'right' | 'top' | 'bottom';
+export interface PcSettings { commands: { name: string; command: string }[]; folders: string[]; share?: { peerId: string; side: ShareSide } | null }
 export async function pcSettings(): Promise<PcSettings> {
   if (!nativeAvailable) throw desktopOnly();
   return invoke<PcSettings>('pc_settings');
