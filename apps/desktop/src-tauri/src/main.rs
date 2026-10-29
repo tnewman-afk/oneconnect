@@ -118,6 +118,7 @@ enum FeaturePermission {
 #[serde(rename_all = "snake_case")]
 enum ChannelName {
     Volume,
+    Input,
     Notifications,
     Commands,
     Folders,
@@ -284,6 +285,13 @@ enum ServiceAction {
         body: serde_json::Value,
     },
 }
+impl ServiceAction {
+    /// The window may type on another device (text and named keys) but never
+    /// move its pointer or click: those stay with the device's own touchpad.
+    fn allowed(&self) -> bool {
+        !matches!(self, ServiceAction::ChannelSend { channel: ChannelName::Input, key, .. } if key != "text" && key != "key")
+    }
+}
 
 fn launch_service(state: &ServiceState) -> Result<(), String> {
     let mut last = state
@@ -437,6 +445,9 @@ async fn service_action(
     state: State<'_, ServiceState>,
     request: ServiceAction,
 ) -> Result<Value, String> {
+    if !request.allowed() {
+        return Err("That request isn’t available here.".into());
+    }
     let pool = state.pool.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let value =
@@ -1388,8 +1399,16 @@ mod tests {
             .is_ok());
         }
         assert!(serde_json::from_value::<ServiceAction>(json!({"action":"channel_send","peerId":"peer","channel":"volume","key":"set","body":{"level":40}})).is_ok());
-        // The PC never sends input or call events from its interface.
-        assert!(serde_json::from_value::<ServiceAction>(json!({"action":"channel_send","peerId":"peer","channel":"input","key":"move","body":{}})).is_err());
+        // The window types on another device, but never moves its pointer or clicks.
+        let input = |key: &str| {
+            serde_json::from_value::<ServiceAction>(json!({"action":"channel_send","peerId":"peer","channel":"input","key":key,"body":{}})).unwrap()
+        };
+        assert!(input("text").allowed() && input("key").allowed());
+        assert!(
+            !input("move").allowed() && !input("click").allowed() && !input("scroll").allowed()
+        );
+        // Nor does it send call events.
+        assert!(serde_json::from_value::<ServiceAction>(json!({"action":"channel_send","peerId":"peer","channel":"calls","key":"state","body":{}})).is_err());
         for kind in ["ring", "lock", "awake"] {
             assert!(serde_json::from_value::<ServiceAction>(
                 json!({"action":"set_permission","peerId":"peer","permission":kind,"value":"allow"})

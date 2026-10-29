@@ -39,8 +39,8 @@ class EngineEventsTest {
         assertTrue(pc.permissions.ringDevice && pc.supports("ring") && pc.supports("lock") && !pc.supports("awake"))
         assertTrue(pc.supports("files"))
         assertTrue(ringing.applyEvents(events("""[{"type":"actionRemoved","id":"in:pc:ring"}]""")).actions.isEmpty())
-        // A phone can be rung, but never locked or kept awake.
-        assertEquals(listOf("files", "text", "battery", "clipboard", "media", "library", "status", "notifications", "photos", "ring"), PHONE_GRANTS)
+        // A phone can be rung and typed on, but never locked or kept awake.
+        assertEquals(listOf("files", "text", "battery", "clipboard", "media", "library", "status", "notifications", "photos", "input", "ring"), PHONE_GRANTS)
         assertTrue(trustDefaults(mine = true).getValue("ring") && !trustDefaults(mine = false).getValue("ring"))
     }
 

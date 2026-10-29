@@ -137,7 +137,7 @@ export type Action =
   | { action: 'request_action'; peerId: string; kind: ActionKind; active: boolean }
   | { action: 'stop_action'; peerId: string; kind: ActionKind }
   | { action: 'open_on_device'; peerId: string; url: string }
-  | { action: 'channel_send'; peerId: string; channel: 'volume' | 'notifications' | 'commands' | 'folders' | 'photos'; key: string; body: unknown }
+  | { action: 'channel_send'; peerId: string; channel: 'volume' | 'notifications' | 'commands' | 'folders' | 'photos' | 'input'; key: string; body: unknown }
   | { action: 'send_text'; peerId: string; text: string; kind: 'text' | 'clipboard' | 'clipboardSync' | 'link' }
   | { action: 'create_group'; name: string; members: string[] }
   | { action: 'rename_group'; groupId: string; name: string }

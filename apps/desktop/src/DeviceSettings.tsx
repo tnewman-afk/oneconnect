@@ -105,8 +105,10 @@ export default function DeviceSettings({ peer, data, localBattery, available, se
       {peer.grantsFromPeer == null ? <p className="small-muted">{t('deviceSettings.youCanUnknown', { device: peer.name })}</p> : <ul className="you-can-list">{[...ORDER, ...PHONE_ONLY].filter((feature) => peerSupports(peer, feature)).map((feature) => {
         const allowed = peerAllows(peer, feature) === true;
         const key = actionKey({ action: 'request_grant', peerId: peer.id, feature });
-        return <li key={feature}><span className={`grant-mark ${allowed ? 'on' : ''}`} aria-hidden="true">{allowed ? <Check size={14} /> : <Minus size={14} />}</span><span className="grant-label">{t(YOU_CAN[feature])}<span className="visually-hidden">{allowed ? t('grant.allowedSuffix') : t('grant.notAllowedSuffix')}</span></span>
-          {!allowed && <button className="text-button" disabled={!online} aria-label={t('ask.namedFeature', { device: peer.name, feature: t(YOU_CAN[feature]).toLowerCase() })} aria-busy={service.pending(key) || undefined} onClick={() => void service.run({ action: 'request_grant', peerId: peer.id, feature })}>{service.pending(key) ? <LoaderCircle size={14} className="spin" /> : null}{t('action.askDevice', { device: peer.name })}</button>}
+        // On a phone, input means typing through its OneConnect keyboard.
+        const label = feature === 'input' && peer.platform === 'android' ? 'youCan.typeOn' : YOU_CAN[feature];
+        return <li key={feature}><span className={`grant-mark ${allowed ? 'on' : ''}`} aria-hidden="true">{allowed ? <Check size={14} /> : <Minus size={14} />}</span><span className="grant-label">{t(label)}<span className="visually-hidden">{allowed ? t('grant.allowedSuffix') : t('grant.notAllowedSuffix')}</span></span>
+          {!allowed && <button className="text-button" disabled={!online} aria-label={t('ask.namedFeature', { device: peer.name, feature: t(label).toLowerCase() })} aria-busy={service.pending(key) || undefined} onClick={() => void service.run({ action: 'request_grant', peerId: peer.id, feature })}>{service.pending(key) ? <LoaderCircle size={14} className="spin" /> : null}{t('action.askDevice', { device: peer.name })}</button>}
           {service.errorFor(key) && <span className="error-text inline" role="alert">{service.errorFor(key)}</span>}</li>;
       })}</ul>}
     </section>

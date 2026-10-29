@@ -94,6 +94,8 @@ fn dispatch(
                 "notifications.share",
                 "photos.share",
                 "calls.share",
+                // PCs this phone allows may type here through the OneConnect keyboard.
+                "input.share",
             ]
             .map(String::from)
             .to_vec(),
@@ -190,10 +192,9 @@ fn dispatch(
             engine.rename_local(string(request, "name")?)?;
             Ok(Value::Null)
         }
-        "createGroup" => Ok(json!(engine.create_group(
-            string(request, "name")?,
-            &group_members(request)?
-        )?)),
+        "createGroup" => Ok(json!(
+            engine.create_group(string(request, "name")?, &group_members(request)?)?
+        )),
         "renameGroup" => {
             engine.rename_group(string(request, "groupId")?, string(request, "name")?)?;
             Ok(Value::Null)

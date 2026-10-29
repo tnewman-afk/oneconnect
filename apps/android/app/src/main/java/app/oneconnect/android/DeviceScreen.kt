@@ -190,7 +190,7 @@ private data class QuickAction(val icon: ImageVector, val label: String, val ena
 
 private val GRANT_LABELS = mapOf("files" to R.string.grant_files, "text" to R.string.grant_text, "battery" to R.string.grant_battery, "clipboard" to R.string.grant_clipboard, "media" to R.string.grant_media, "library" to R.string.grant_library,
     "ring" to R.string.grant_ring, "lock" to R.string.grant_lock, "awake" to R.string.grant_awake, "open" to R.string.grant_open, "status" to R.string.grant_status,
-    "notifications" to R.string.grant_notifications, "photos" to R.string.grant_photos, "input" to R.string.grant_input, "commands" to R.string.grant_commands)
+    "notifications" to R.string.grant_notifications, "photos" to R.string.grant_photos, "input" to R.string.grant_type_here, "commands" to R.string.grant_commands)
 private val YOU_CAN = mapOf("files" to R.string.you_can_files, "text" to R.string.you_can_text, "battery" to R.string.you_can_battery, "clipboard" to R.string.you_can_clipboard, "media" to R.string.you_can_media, "library" to R.string.you_can_library,
     "ring" to R.string.you_can_ring, "lock" to R.string.you_can_lock, "awake" to R.string.you_can_awake, "open" to R.string.you_can_open, "status" to R.string.you_can_status,
     "notifications" to R.string.you_can_notifications, "photos" to R.string.you_can_photos, "input" to R.string.you_can_input, "commands" to R.string.you_can_commands)
@@ -205,7 +205,10 @@ private val YOU_CAN = mapOf("files" to R.string.you_can_files, "text" to R.strin
     // Notification and photo sharing need Android's own permission as well as this device's.
     var listenerAccess by remember { mutableStateOf(PhoneListener.hasAccess(context)) }
     var muted by remember { mutableStateOf(PhoneListener.mutedApps(context)) }
-    LifecycleResumeEffect(Unit) { listenerAccess = PhoneListener.hasAccess(context); muted = PhoneListener.mutedApps(context); onPauseOrDispose {} }
+    // Typing from a PC needs the OneConnect keyboard turned on in Android's settings.
+    fun keyboardOn() = context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.enabledInputMethodList?.any { it.packageName == context.packageName } == true
+    var keyboardEnabled by remember { mutableStateOf(keyboardOn()) }
+    LifecycleResumeEffect(Unit) { listenerAccess = PhoneListener.hasAccess(context); muted = PhoneListener.mutedApps(context); keyboardEnabled = keyboardOn(); onPauseOrDispose {} }
     val photoPermission = if (android.os.Build.VERSION.SDK_INT >= 33) android.Manifest.permission.READ_MEDIA_IMAGES else android.Manifest.permission.READ_EXTERNAL_STORAGE
     val askPhotos = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -243,6 +246,11 @@ private val YOU_CAN = mapOf("files" to R.string.you_can_files, "text" to R.strin
                     onCommand("setPermission", listOf("peerId" to peer.id, "permission" to feature, "value" to if (allow) "allow" else "block"))
                     if (allow && feature == "notifications" && !listenerAccess) context.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                     if (allow && feature == "photos" && context.checkSelfPermission(photoPermission) != android.content.pm.PackageManager.PERMISSION_GRANTED) askPhotos.launch(photoPermission)
+                }
+            }
+            if (feature == "input" && peer.permissions.remoteInput && !keyboardEnabled) item(key = "access-keyboard") {
+                AccessRow(stringResource(R.string.keyboard_setup), stringResource(R.string.keyboard_setup_help)) {
+                    context.startActivity(android.content.Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS))
                 }
             }
             if (feature == "notifications" && peer.permissions.shareNotifications && !listenerAccess) item(key = "access-notifications") {

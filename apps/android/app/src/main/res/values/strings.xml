@@ -361,6 +361,18 @@
     <string name="grant_photos" formatted="false">See your recent photos</string>
     <string name="grant_photos_description" formatted="false">Your newest photos and screenshots, to copy to the PC.</string>
     <string name="grant_input" formatted="false">Use the touchpad and keyboard</string>
+    <string name="grant_type_here" formatted="false">Type on this phone</string>
+    <string name="you_can_type_on" formatted="false">Type on it</string>
+    <string name="keyboard_name" formatted="false">OneConnect keyboard</string>
+    <string name="keyboard_ready" formatted="false">Ready for typing from your PC</string>
+    <string name="keyboard_switch" formatted="false">Switch keyboard</string>
+    <string name="keyboard_setup" formatted="false">OneConnect keyboard</string>
+    <string name="keyboard_setup_help" formatted="false">To type here from your PC, turn on the OneConnect keyboard, then choose it in a text field.</string>
+    <string name="type_title">Type on %1$s</string>
+    <string name="type_area" formatted="false">Select here and type. Keys go to the field selected on the other device.</string>
+    <string name="type_help">Typing goes to the field selected on %1$s.</string>
+    <string name="type_not_ready">Choose the OneConnect keyboard on %1$s to type there.</string>
+    <string name="type_failed">Couldn’t type on %1$s.</string>
     <string name="grant_input_description" formatted="false">Move the pointer, click, scroll, type and present slides.</string>
     <string name="grant_commands" formatted="false">Run quick actions</string>
     <string name="grant_commands_description" formatted="false">Lock, sleep, shut down, mute and the actions you add in Settings.</string>

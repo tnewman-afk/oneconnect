@@ -325,6 +325,32 @@ describe('device-first desktop shell', () => {
     expect(service.selectFilesForGroup).toHaveBeenCalledWith('g1');
     expect(await screen.findByText('Sent to 1 device. 1 device couldn’t take it: Device is offline')).toBeVisible();
   });
+  it('types on a phone that allows it, once its OneConnect keyboard is chosen', async () => {
+    const user = userEvent.setup();
+    start({ ...data, peers: [{ ...phone, capabilities: { 'input.share': 1 }, grantsFromPeer: ['files', 'text'] }] });
+    const { unmount } = render(<App />);
+    await screen.findByRole('button', { name: 'Send files' });
+    expect(screen.queryByRole('textbox', { name: 'Type on Pixel 9' })).toBeNull();
+    unmount();
+    const typing = { ...phone, capabilities: { 'input.share': 1 }, grantsFromPeer: ['files', 'text', 'input'] };
+    start({ ...data, peers: [typing] });
+    const second = render(<App />);
+    expect(await screen.findByText('Choose the OneConnect keyboard on Pixel 9 to type there.')).toBeVisible();
+    second.unmount();
+    start({ ...data, peers: [typing], channels: [{ id: 'phone/input/keyboard', peerId: 'phone', channel: 'input', key: 'keyboard', body: { active: true }, updatedAt: now }] });
+    vi.mocked(service.perform).mockResolvedValue({ ok: true, revision: 2 });
+    render(<App />);
+    const pad = await screen.findByRole('textbox', { name: 'Type on Pixel 9' });
+    expect(screen.getByText('Typing goes to the field selected on Pixel 9.')).toBeVisible();
+    pad.focus();
+    await user.keyboard('hi{Enter}');
+    await waitFor(() => expect(service.perform).toHaveBeenCalledTimes(3));
+    expect(vi.mocked(service.perform).mock.calls.map(([action]) => action)).toEqual([
+      { action: 'channel_send', peerId: 'phone', channel: 'input', key: 'text', body: { text: 'h' } },
+      { action: 'channel_send', peerId: 'phone', channel: 'input', key: 'text', body: { text: 'i' } },
+      { action: 'channel_send', peerId: 'phone', channel: 'input', key: 'key', body: { key: 'enter' } },
+    ]);
+  });
   it('runs actions from the command palette', async () => {
     const user = userEvent.setup();
     start({ ...data, peers: [phone] });

@@ -4,6 +4,7 @@ import { DeviceIcon, EmptyState, QuickAction, StatusDot, deviceTypeLabel, presen
 import BatteryStatus from './BatteryStatus';
 import Composer from './Composer';
 import Library from './Library';
+import TypePad from './TypePad';
 import { NotificationsPanel, RecentPhotos, VolumeSlider } from './PhoneShared';
 import { ActivityList } from './Activity';
 import type { ActivityHandlers } from './Activity';
@@ -90,6 +91,7 @@ export default function DevicePage({ peer, data, available, service, handlers, f
       {can('lock') && <QuickAction icon={<Lock size={18} />} label={t('action.lock')} disabled={!sendAllowed} reason={offlineReason} pending={service.pending(actionKeyFor('lock'))} onClick={() => act('lock', true)} />}
       {can('awake') && <QuickAction icon={<Coffee size={18} />} label={awake && !awake.error ? t('action.letSleep') : t('action.keepAwake')} disabled={!sendAllowed} reason={offlineReason} pending={service.pending(actionKeyFor('awake'))} onClick={() => act('awake', !(awake && !awake.error))} />}
     </div>}
+    {peerSupports(peer, 'input') && peerAllows(peer, 'input') === true && <TypePad peer={peer} data={data} enabled={sendAllowed} />}
     {(ringing && !ringing.error) && <p className="small-muted" role="status">{t('device.ringing', { device: peer.name })}</p>}
     {(awake && !awake.error) && <p className="small-muted" role="status">{t('device.keepingAwake', { device: peer.name })}</p>}
     {refused?.error && <p className="error-text inline" role="alert">{t('device.actionRefused', { device: peer.name, reason: refused.error })}</p>}

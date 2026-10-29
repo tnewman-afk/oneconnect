@@ -341,6 +341,18 @@ export interface StringParams {
   "grant.photos": undefined;
   "grant.photosDescription": undefined;
   "grant.input": undefined;
+  "grant.typeHere": undefined;
+  "youCan.typeOn": undefined;
+  "keyboard.name": undefined;
+  "keyboard.ready": undefined;
+  "keyboard.switch": undefined;
+  "keyboard.setup": undefined;
+  "keyboard.setupHelp": undefined;
+  "type.title": { "device": string | number };
+  "type.area": undefined;
+  "type.help": { "device": string | number };
+  "type.notReady": { "device": string | number };
+  "type.failed": { "device": string | number };
   "grant.inputDescription": undefined;
   "grant.commands": undefined;
   "grant.commandsDescription": undefined;
@@ -2423,6 +2435,61 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "grant.input": [
     "Use the touchpad and keyboard"
+  ],
+  "grant.typeHere": [
+    "Type on this phone"
+  ],
+  "youCan.typeOn": [
+    "Type on it"
+  ],
+  "keyboard.name": [
+    "OneConnect keyboard"
+  ],
+  "keyboard.ready": [
+    "Ready for typing from your PC"
+  ],
+  "keyboard.switch": [
+    "Switch keyboard"
+  ],
+  "keyboard.setup": [
+    "OneConnect keyboard"
+  ],
+  "keyboard.setupHelp": [
+    "To type here from your PC, turn on the OneConnect keyboard, then choose it in a text field."
+  ],
+  "type.title": [
+    "Type on ",
+    {
+      "type": "arg",
+      "name": "device"
+    }
+  ],
+  "type.area": [
+    "Select here and type. Keys go to the field selected on the other device."
+  ],
+  "type.help": [
+    "Typing goes to the field selected on ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    "."
+  ],
+  "type.notReady": [
+    "Choose the OneConnect keyboard on ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " to type there."
+  ],
+  "type.failed": [
+    "Couldn’t type on ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    "."
   ],
   "grant.inputDescription": [
     "Move the pointer, click, scroll, type and present slides."

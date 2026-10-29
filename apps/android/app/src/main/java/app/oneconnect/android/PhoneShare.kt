@@ -92,6 +92,15 @@ internal class PhoneShare(private val context: Context, private val scope: Corou
                 val name = (body["name"] as? JsonPrimitive)?.contentOrNull ?: return
                 withContext(Dispatchers.Main) { ClipboardSync.expectImage(message.peerId, name) }
             }
+            // A PC allowed to type here: the OneConnect keyboard puts it in the focused field.
+            "input" to "text" -> {
+                val text = (body["text"] as? JsonPrimitive)?.contentOrNull ?: return
+                withContext(Dispatchers.Main) { RemoteKeyboard.instance?.type(text) }
+            }
+            "input" to "key" -> {
+                val key = (body["key"] as? JsonPrimitive)?.contentOrNull ?: return
+                withContext(Dispatchers.Main) { RemoteKeyboard.instance?.key(key) }
+            }
             "photos" to "get" -> {
                 val id = (body["id"] as? JsonPrimitive)?.longOrNull ?: return
                 ConnectionRepository.sendFile(context, message.peerId, ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id))
