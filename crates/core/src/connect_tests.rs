@@ -347,6 +347,12 @@ fn cancelled_caller_before_hello_cannot_register_a_late_session() {
             .unwrap()
             .unwrap();
     });
+    // Cleanup runs on the engine's runtime and may trail the peer by a moment;
+    // a late session that registered for good still fails here.
+    let started = Instant::now();
+    while !lock(&local.state).sessions.is_empty() && started.elapsed() < Duration::from_secs(2) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
     assert!(lock(&local.state).sessions.is_empty());
     assert!(local.snapshot().pairing_requests.is_empty());
     assert!(local.snapshot().peers.iter().all(|p| !p.online));

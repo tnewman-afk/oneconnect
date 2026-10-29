@@ -248,6 +248,37 @@ fn test_connection_measures_round_trip_time() {
 }
 
 #[test]
+fn stopping_reader_waits_for_the_goodbye_writer_and_ignores_pending_frames() {
+    let root = tempfile::tempdir().unwrap();
+    let local = engine(root.path(), "Stopping");
+    local.stop();
+    let (tx, mut received) = mpsc::channel(8);
+    let session = Arc::new(Session::new(
+        "stopping".into(),
+        Instant::now() + Duration::from_secs(5),
+        tx,
+        false,
+        Duration::from_secs(5),
+    ));
+    session.authorized.store(true, Ordering::SeqCst);
+    local.runtime.block_on(async {
+        let (read, mut write) = tokio::io::duplex(1024);
+        protocol::write_frame(&mut write, Frame::Control(Control::Ping { nonce: 1 })).await.unwrap();
+        let reader = local.read_session(read, "peer", session.clone());
+        tokio::pin!(reader);
+        tokio::select! {
+            result = &mut reader => panic!("Reader must not abort the pending goodbye writer: {result:?}"),
+            _ = tokio::time::sleep(Duration::from_millis(25)) => {}
+        }
+        assert!(!session.bye_written.load(Ordering::SeqCst));
+        assert!(received.try_recv().is_err(), "Stopped engine must ignore the ping");
+        session.bye_written.store(true, Ordering::SeqCst);
+        drop(write);
+        assert!(tokio::time::timeout(Duration::from_secs(1), reader).await.unwrap().is_err());
+    });
+}
+
+#[test]
 fn a_goodbye_shows_why_a_device_left_within_a_second() {
     let root = tempfile::tempdir().unwrap();
     let a = engine(root.path(), "A");

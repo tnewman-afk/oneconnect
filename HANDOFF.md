@@ -1,11 +1,25 @@
-# Handoff: redesign Phase 2
+# Handoff: redesign Phases 2 and 3
 
-For the next agent picking up this work. Read this first, then `plan.md` → "Phase 2 progress" (§14).
+For the next agent picking up this work. Read the latest follow-up first, then `plan.md` → phase progress (§14). Earlier sections retain the history of their own verification.
+
+## 28 October decision: Phase 2 manual checks waived
+
+The owner explicitly requested writing off the remaining Phase 2 manual accessibility and usability checks because participants are unavailable. Mark these **waived by owner**, not passed: participant task completion/timings/observed step counts, the 6–8-person round and SUS ≥ 80 target, and manual screen-reader/keyboard/scaling/high-contrast/reduced-motion passes. They no longer block Phase 2 progression. Automated accessibility and step-count checks retain their recorded results. Do not invent a SUS score, participant feedback or manual accessibility evidence. Other platform checks, Phase 3 physical-device validation and unrelated security/release gates remain open.
+
+## 28 October follow-up: desktop service and permission switches
+
+- The running development desktop and its `target/debug/binaries` daemon were older than the checkout and staged service. The desktop rejected Phase 3 grants with `unknown variant ring/lock/input/commands`, listing only the original six grant names. Rebuild the native host as well as the frontend, and refresh the daemon actually loaded from the executable's resources; updating `dist` or `src-tauri/binaries` alone does not update an already running process.
+- Fixed leaked webview subscriptions exhausting the daemon's 16 same-user IPC slots. One cancellable async subscription belongs to the main window; replacement, effect cleanup and window destruction release it even with no engine events. The tray retains its own independent subscription. A 40-cycle quiet-stream test checks slot reuse; lifecycle tests cover delayed cleanup from an older subscription.
+- Added missing Tauri permissions for stream cleanup, shared-library picking/previews and PC quick-action/folder settings. A frontend/native boundary check requires every frontend invocation to appear in a permission enabled for the main window.
+- All 18 grant names now have a native-to-daemon regression that blocks, enables and checks each field, then restarts the disposable engine and verifies persistence. These tests use generated identities and do not change the real phone's grants.
+- The full suite exposed a remaining goodbye race: `read_session` could see `stopped` before `bye_written`, exit and abort the writer before it sent the reason. It now drains during that interval; the existing shutdown deadline still bounds cleanup. A deterministic pending-writer test covers this ordering and verifies that stopped engines ignore incoming pings.
+- Windows checks: **94 core + 15 daemon + 3 IPC + 29 native desktop tests pass**, along with **155 frontend tests**, TypeScript/production assets, formatting and strict Clippy for the affected packages. The first unrestricted core run reproduced the goodbye failure; the final unrestricted run passes after the fix. Android, Linux and physical feature actions were not revalidated in this follow-up; retain the Phase 3 device gate.
+- Rebuilt and relaunched the development host and service from the current working tree. The target, staged and loaded daemon copies have the same SHA-256. Identity/key/trust files were retained at rebuild. A direct LAN reconnect reached the phone while the stored Tailscale endpoint was unreachable; the unlocked visual pass then observed a pairing request complete during user interaction. The final snapshot has two paired entries (the older one offline), one online paired phone and no pending requests. Identity/key hashes remain unchanged; the trust file now reflects the later pairing/settings changes. After unlock, the current phone shows Connected, battery and live latency; Ring, Lock, Keep awake, Open links, Input and Commands are enabled with no parser errors. The assistant only inspected these controls and did not trigger physical feature actions. Receipt: `docs/benchmarks/windows-desktop-recovery.json`.
 
 ## Where things stand
 
 - Branch `codex/redesign-plan`, not pushed. Phase 2 commits: `7dcba54` (shared tokens/strings, desktop shell, host), `be1e091` (Android navigation and integrations), `eb2cc7e` (ask before receiving, send later for text, lasting Activity), `870e7ef` (Send to, Android 17 local network, Android checks/unread/privacy), `dd129a8` (Show my code), `5c80f62` (global shortcut), `a25157a` (docs), `762fac6` and `4aa2957` (scanner and Media strings), `0f66241` (send later for files), `ed3a137` (Android text outside composition onto shared strings), then the commit that finished Phase 2's implementation items (see below).
-- Every Phase 2 implementation item is done. The **gate** is not: step counts by observation, a usability round, manual screen-reader/keyboard passes, and runs on physical devices and an emulator. Nothing has been verified on a device, an emulator or with users.
+- Every Phase 2 implementation item is done. Automated desktop/Android accessibility and step-count checks, emulator tests and Linux evidence are recorded below. The owner waived participant usability and manual accessibility requirements on 28 October; other outstanding platform checks remain in `plan.md`. Phase 3 is in device validation.
 
 ## What the last Phase 2 commit added
 
@@ -28,7 +42,7 @@ For the next agent picking up this work. Read this first, then `plan.md` → "Ph
 
 ## Not done, on purpose or for lack of a device
 
-- People: the usability round (6–8 participants, SUS ≥ 80), observed step counts and timings, and manual TalkBack, NVDA, Narrator and Orca passes. None of this can be automated.
+- **Waived by owner, 28 October:** the usability round (6–8 participants, SUS ≥ 80), observed participant step counts/timings and manual accessibility passes, including TalkBack, NVDA, Narrator and Orca. Participants are unavailable; no human-test results are claimed and these items are no longer blockers.
 - The API 37 emulator image crash-loops on this machine (surfaceflinger aborts in every GPU mode), so the Android 17 local-network prompt, Tailscale ranges under it and the Pause tile still need an Android 17 device or a working image. Windows toast clicks and Linux notification buttons were built and tested in code, not clicked by hand; a desktop GNOME/KDE session is still needed for them and the no-tray notice.
 
 ## Phase 3
@@ -42,6 +56,13 @@ Left for a device pass (see `docs/VALIDATION.md`): notification access, media se
 
 CI follow-up (PR #2 was merged before its last CI run finished): the "Android UI and encrypted desktop integration" job had failed on this branch since Phase 1. Fixed in the merge: the emulator setup (phone-sized device, unlocked user, hidden ANR dialogs), the native integration test's stale expectations (scan consent, sent messages in Activity) and the report checker's test count (25). Locally the UI suite passes 25/25 and the desktop round trip 3/3, but confirm the job is green on `main`'s next run and fix anything left.
 
+## Next session (2026-10-28, picked up from here)
+
+- `main` = PR #2 merge (ad8c5ce). `codex/redesign-plan` is ahead of `main` by ChatGPT's `ade2fd8` (desktop service lifecycle, Tauri permissions for `pc_settings`/`set_pc_settings`/`add_shared_folder` and library commands, IPC tests) plus a test-timing fix for `cancelled_caller_before_hello_cannot_register_a_late_session` (it asserted before session cleanup could run).
+- To do, in order: confirm CI on `codex/redesign-plan` is green (fix anything red); open a PR into `main` and merge; confirm the Android emulator job on `main` (a re-run of run 40775601689 was in progress: one UI test, `opensALinkOnAPcThatAllowsIt`, failed with "No compose hierarchies found", which looks like emulator timing; if it repeats, make that test wait for the screen); rebuild the Windows installer (`cd apps/desktop && CARGO_TARGET_DIR=../../target/phase2 npx tauri build`; output lands in `apps/target/phase2/release/bundle/`) and the Android APK (`./gradlew.bat :app:assembleDebug`; release builds need signing).
+- The Windows installer built before `ade2fd8` lacks the Settings > Quick actions / Shared folders permissions: don't hand that build out.
+- Then Phase 4 (plan.md §14).
+
 ## How to work in this repo (learned the hard way)
 
 - Shared text and colours: edit `packages/strings/en.json` / `packages/design-tokens/tokens.json`, then run `node scripts/generate-shared.mjs`. No `=0` plural branches (Android can't express them). Desktop TSX must use `t()`. On Android every Kotlin file is checked: composables use `stringResource`, other code returns `UiText` (`UiText.kt`) or resolves resources; mark a deliberate literal `// not interface text`. Host Rust strings come from keys under `notify.`, `tray.` and a few others (`HOST_PREFIXES`).
@@ -50,4 +71,4 @@ CI follow-up (PR #2 was merged before its last CI run finished): the "Android UI
 - The desktop host (`apps/desktop/src-tauri`) is excluded from CI clippy but included in `cargo fmt --check`; `src/strings.rs` is generated and marked `#[rustfmt::skip]`. If a dev build of the app is running, its daemon locks `target/debug`; build with `CARGO_TARGET_DIR=target/phase2`.
 - To view the desktop UI without Tauri, a fixture page that fakes `window.__TAURI_INTERNALS__` works (see git history; not committed).
 - Android emulator here: create a Pixel 6 API 36 AVD with a 6 GB data partition, turn animations off, and set `settings put global hide_error_dialogs 1`: a slow System UI otherwise shows an ANR dialog that swallows test taps. Build the engine with `powershell -File scripts/build-android-native.ps1` (run it from Git Bash, not the PowerShell tool, which turns rustup's stderr into an error). WSL Ubuntu has Rust 1.99 and the Tauri Linux packages for Linux checks; run scripts there with `MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu -- bash <path>`.
-- `sync_tests::a_goodbye_shows_why_a_device_left_within_a_second` and `permissions_tests::late_acceptance_and_success_after_cancellation_do_not_break_other_jobs` can fail under heavy CPU load; they pass on their own.
+- The goodbye failure formerly attributed to CPU load has a concrete reader/writer race fixed in the 28 October follow-up above. `permissions_tests::late_acceptance_and_success_after_cancellation_do_not_break_other_jobs` has historically been load-sensitive; it passed this follow-up's full run.

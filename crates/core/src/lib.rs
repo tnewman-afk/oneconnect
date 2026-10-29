@@ -2333,13 +2333,11 @@ impl Engine {
         let mut profile_times = std::collections::VecDeque::<Instant>::new();
         let mut deferred_profile: Option<(String, String)> = None;
         loop {
-            // After our goodbye, keep reading (and ignoring) until the device
-            // closes its side, so closing ours never resets the connection.
+            // Keep draining while the writer queues and sends our goodbye,
+            // then until the device closes. Exiting before bye_written would
+            // abort that writer and lose the reason. stop_with_reason bounds
+            // this drain before aborting the session.
             let draining = self.stopped.load(Ordering::SeqCst);
-            ensure!(
-                !draining || session.bye_written.load(Ordering::SeqCst),
-                "OneConnect stopped"
-            );
             ensure!(
                 session.authorized.load(Ordering::SeqCst)
                     || Instant::now() < session.pairing_deadline,

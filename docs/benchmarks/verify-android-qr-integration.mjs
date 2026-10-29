@@ -27,9 +27,9 @@ const readJson = async suffix => JSON.parse(await readFile(await findFile(suffix
 const ui = await readJson('android-ui/result.json');
 assert.equal(ui.passed, true); assert.equal(ui.tests, 25); assert.equal(ui.screenshots.length, 2);
 const instrumentation = await readFile(await findFile('android-ui/instrumentation.txt'), 'utf8');
-assert.match(instrumentation, /\bOK \(12 tests\)/);
+assert.match(instrumentation, new RegExp(`\\bOK \\(${ui.tests} tests\\)`));
 assert.doesNotMatch(instrumentation, /FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed/i);
-assert.equal((instrumentation.match(/^INSTRUMENTATION_STATUS_CODE: 0$/gm) ?? []).length, 12);
+assert.equal((instrumentation.match(/^INSTRUMENTATION_STATUS_CODE: 0$/gm) ?? []).length, ui.tests);
 for (const shot of ui.screenshots) {
   const bytes = await readFile(await findFile(`android-screens/${shot.name}`));
   assert(bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')));

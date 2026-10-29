@@ -32,8 +32,10 @@ await Promise.all([
 ].map(file => rm(file, { force: true })));
 let instrumentation = '';
 try {
-  await runAdb('install', '-r', apk);
-  await runAdb('install', '-r', testApk);
+  // A freshly booted CI emulator can take well over 30 seconds to install the debug APK.
+  for (const file of [apk, testApk]) {
+    await exec(adb, [...adbArgs, 'install', '-r', file], { timeout: 180_000, maxBuffer: 8 * 1024 * 1024, windowsHide: true });
+  }
   const cleared = await runAdb('shell', 'pm', 'clear', 'app.oneconnect.android');
   assert.equal(cleared.stdout.trim(), 'Success', 'The disposable app data must be cleared before screenshots and identity tests.');
   const result = await exec(adb, [...adbArgs, 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', classes,

@@ -15,8 +15,8 @@ commands.allow = ["service_snapshot"]
 
 [[permission]]
 identifier = "allow-subscribe-service"
-description = "Receive pushed state changes from the same-user background service over one ordered channel."
-commands.allow = ["subscribe_service"]
+description = "Receive pushed state changes from the same-user background service over one ordered channel and release it on cleanup."
+commands.allow = ["subscribe_service", "unsubscribe_service"]
 
 [[permission]]
 identifier = "allow-service-action"
@@ -27,6 +27,16 @@ commands.allow = ["service_action"]
 identifier = "allow-select-files"
 description = "Choose up to 32 files through the native picker for one verified device."
 commands.allow = ["select_files"]
+
+[[permission]]
+identifier = "allow-shared-library"
+description = "Choose shared files through the native picker and preview library images by opaque item or transfer ID."
+commands.allow = ["publish_library_files", "library_preview"]
+
+[[permission]]
+identifier = "allow-pc-settings"
+description = "Read and edit this PC's quick actions and choose shared folders through the native picker."
+commands.allow = ["pc_settings", "set_pc_settings", "add_shared_folder"]
 
 [[permission]]
 identifier = "allow-batch-snapshot"

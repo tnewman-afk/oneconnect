@@ -5,6 +5,72 @@ use serde_json::json;
 use std::time::{Duration, Instant};
 
 #[test]
+fn cancelled_quiet_subscriptions_release_connection_slots() {
+    let dir = tempfile::tempdir().unwrap();
+    let storage = dir.path().join("state");
+    let engine = Engine::start(EngineConfig {
+        storage_dir: storage.clone(),
+        receive_dir: dir.path().join("received"),
+        name: "Cancellation check".into(),
+        bind_address: "127.0.0.1".into(),
+        ..Default::default()
+    })
+    .unwrap();
+    let server_engine = engine.clone();
+    let server_storage = storage.clone();
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let server = std::thread::spawn(move || {
+        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+            tokio::select! {
+                result = oneconnect_daemon::serve(server_engine, &server_storage) => result.unwrap(),
+                _ = stopped => {}
+            }
+        });
+    });
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Client::request(&storage, json!({"action":"revision"})).is_err() {
+        assert!(Instant::now() < deadline, "IPC startup timed out");
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    // Exceed the service's 16 connection slots without changing engine state.
+    for _ in 0..40 {
+        let subscriber = storage.clone();
+        let (ready, received) = tokio::sync::oneshot::channel();
+        let task = runtime.spawn(async move {
+            let mut ready = Some(ready);
+            Client::subscribe_async(&subscriber, |frame| {
+                if let Some(ready) = ready.take() {
+                    assert_eq!(frame["type"], "snapshot");
+                    let _ = ready.send(());
+                }
+                true
+            })
+            .await
+            .unwrap();
+        });
+        runtime.block_on(async {
+            tokio::time::timeout(Duration::from_secs(2), received)
+                .await
+                .unwrap()
+                .unwrap()
+        });
+        task.abort();
+        assert!(runtime.block_on(task).unwrap_err().is_cancelled());
+        assert_eq!(
+            Client::request(&storage, json!({"action":"revision"})).unwrap()["ok"],
+            true
+        );
+    }
+    stop.send(()).unwrap();
+    server.join().unwrap();
+    engine.stop();
+}
+
+#[test]
 fn same_user_ipc_round_trip_and_single_instance_lock() {
     let dir = tempfile::tempdir().unwrap();
     let storage = dir.path().join("state");
