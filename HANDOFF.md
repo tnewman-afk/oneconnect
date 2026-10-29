@@ -13,6 +13,7 @@ The owner asked to build all of Phase 4. Stopped here because the laptop battery
   - 4.9 Automations (low-battery alert, grouped presets);
   - 4.10 Guest sharing (`guest.rs`; **needs a security review before release**);
   - 4.8 Focus sync, phone → PC (`status.dnd`, `followFocus`, `crates/daemon/src/focus.rs`).
+  - 4.6 drawing tablet (`pen` channel, Android `PenTablet.kt`, daemon `pen.rs`, udev rule in deb/rpm);
   - 4.5 remote control (`RemoteControl.kt` accessibility service, desktop `RemotePad.tsx`; **needs a security review before release**);
   - 4.13 Linux PC → phone notifications (`notes.rs`, `PcNotifications.kt`) and folders shared from the phone (`PhoneFolders.kt`, desktop `PhoneFolders.tsx`);
   - 4.12 calls, messages and contact names, the Play-safe part (`Telephony.kt`; desktop `CallBar`/`MessagesPanel` in `PhoneShared.tsx`; host `phone_note`). No SMS or call-log permission; contacts optional.
@@ -21,7 +22,6 @@ The owner asked to build all of Phase 4. Stopped here because the laptop battery
 - **Remaining Phase 4:**
   - 4.12 leftovers: message search/history, MMS pictures on the PC (see plan row);
   - 4.7 tablet receiver (reuses `RemoteControl.kt`'s pointer);
-  - 4.6 drawing tablet (uinput pen);
   - 4.7 shared mouse and keyboard;
   - 4.11 Bluetooth (`Link` variant plus RFCOMM listeners).
 - **Gaps noted:** sending a folder or a group's files from Android; text from guests; sending as a guest from Android.

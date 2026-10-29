@@ -375,6 +375,9 @@ export interface StringParams {
   "remote.next": undefined;
   "remote.volumeDown": undefined;
   "remote.volumeUp": undefined;
+  "pen.title": undefined;
+  "pen.help": { "device": string | number };
+  "pen.area": { "device": string | number };
   "phoneFolders.title": undefined;
   "phoneFolders.add": undefined;
   "phoneFolders.help": undefined;
@@ -2639,6 +2642,24 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "remote.volumeUp": [
     "Volume up"
+  ],
+  "pen.title": [
+    "Drawing tablet"
+  ],
+  "pen.help": [
+    "Draw here with a stylus to draw on ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    ", with pressure and tilt. The area matches its screen."
+  ],
+  "pen.area": [
+    "Drawing area for ",
+    {
+      "type": "arg",
+      "name": "device"
+    }
   ],
   "phoneFolders.title": [
     "Shared folders"

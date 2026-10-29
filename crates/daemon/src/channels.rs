@@ -126,6 +126,10 @@ fn publish(engine: &Engine) {
         })
         .collect();
     let _ = engine.channel_set("folders", "roots", Some(json!({ "items": roots })));
+    // A tablet shapes its drawing area to this screen.
+    if let Some((w, h)) = crate::pen::screen() {
+        let _ = engine.channel_set("pen", "screen", Some(json!({ "w": w, "h": h })));
+    }
 }
 
 pub async fn monitor(engine: Weak<Engine>, storage: PathBuf) {
@@ -150,6 +154,7 @@ pub async fn monitor(engine: Weak<Engine>, storage: PathBuf) {
         for message in engine.take_channel_messages() {
             handle(&engine, message, &mut paused).await;
         }
+        crate::pen::tidy();
         // Volume is read only while a device may see it.
         let volume = if engine.channel_audience("volume").is_empty() {
             None
@@ -241,6 +246,12 @@ async fn handle(
             }
             for key in crate::notes::with_shared(|s| s.remove_app(app)) {
                 let _ = engine.channel_set("notifications", &key, None);
+            }
+        }
+        // A tablet's pen (4.6): samples become pen input here; the tablet hears why if they can't.
+        ("pen", "events") => {
+            if let Err(error) = crate::pen::apply(&crate::pen::samples(&body)) {
+                reply("error", json!({ "error": error }));
             }
         }
         ("commands", "run") => {

@@ -50,6 +50,8 @@ fn main() -> Result<()> {
         #[cfg(target_os = "linux")]
         "notifications.share",
         "clipboard",
+        // A tablet's pen (4.6), allowed with the input grant.
+        "pen",
     ]
     .map(String::from)
     .to_vec();

@@ -8,6 +8,7 @@ pub mod device;
 pub mod focus;
 pub mod media;
 pub mod notes;
+pub mod pen;
 pub mod system;
 use anyhow::{ensure, Context, Result};
 use oneconnect_core::Engine;

@@ -42,7 +42,7 @@ class DeviceCallbacks(
     val savedToDownloads: (Transfer) -> Boolean,
 )
 
-private enum class Section { ACTIVITY, FILES, PHOTOS, MEDIA, FOLDERS, TOUCHPAD, PRESENTER, SETTINGS }
+private enum class Section { ACTIVITY, FILES, PHOTOS, MEDIA, FOLDERS, TOUCHPAD, PRESENTER, PEN, SETTINGS }
 
 /**
  * The device screen pushed over the device list: header, quick actions,
@@ -84,6 +84,7 @@ private enum class Section { ACTIVITY, FILES, PHOTOS, MEDIA, FOLDERS, TOUCHPAD, 
                 Section.FOLDERS -> FoldersPage(peer, state)
                 Section.TOUCHPAD -> TouchpadPage(peer, state)
                 Section.PRESENTER -> PresenterPage(peer, state)
+                Section.PEN -> PenPage(peer, state)
                 Section.SETTINGS -> DeviceSettingsScreen(peer, state, motion, callbacks.command, onForgotten = { onBack?.invoke() })
             }
         }
@@ -119,6 +120,8 @@ private data class QuickAction(val icon: ImageVector, val label: String, val ena
         if (peer.supports("input") && peer.allows("input") == true) {
             add(QuickAction(Icons.Outlined.TouchApp, stringResource(R.string.tab_touchpad), online) { onSection(Section.TOUCHPAD) })
             add(QuickAction(Icons.Outlined.Slideshow, stringResource(R.string.tab_presenter), online) { onSection(Section.PRESENTER) })
+            // A PC that takes pen input (4.6): this tablet becomes its drawing tablet.
+            if (peer.capabilities?.containsKey("pen") == true && peer.platform != "android") add(QuickAction(Icons.Outlined.Draw, stringResource(R.string.pen_title), online) { onSection(Section.PEN) })
         }
         if (state.snapshot.channel(peer.id, "folders", "roots") != null && peer.allows("library") == true)
             add(QuickAction(Icons.Outlined.FolderShared, stringResource(R.string.folders_title), online) { onSection(Section.FOLDERS) })

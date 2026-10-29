@@ -395,6 +395,9 @@
     <string name="remote_next" formatted="false">Next track</string>
     <string name="remote_volume_down" formatted="false">Volume down</string>
     <string name="remote_volume_up" formatted="false">Volume up</string>
+    <string name="pen_title" formatted="false">Drawing tablet</string>
+    <string name="pen_help">Draw here with a stylus to draw on %1$s, with pressure and tilt. The area matches its screen.</string>
+    <string name="pen_area">Drawing area for %1$s</string>
     <string name="phone_folders_title" formatted="false">Shared folders</string>
     <string name="phone_folders_add" formatted="false">Share a folder</string>
     <string name="phone_folders_help" formatted="false">Devices you let browse this phone’s files can open these folders and download from them.</string>

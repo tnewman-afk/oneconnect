@@ -91,6 +91,8 @@ fn dispatch(
                 "folders",
                 "photos",
                 "clipboard",
+                // This phone or tablet can be a PC's drawing tablet.
+                "pen",
                 "notifications.share",
                 "photos.share",
                 "calls.share",
