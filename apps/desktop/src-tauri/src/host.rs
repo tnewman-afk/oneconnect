@@ -497,7 +497,9 @@ fn idle() -> Option<Duration> {
     None
 }
 
-/// What a batch of events means for someone away from the window.
+/// What a batch of events means for someone away from the window (tests; the
+/// host calls [notifications_in_use]).
+#[cfg(test)]
 pub fn notifications(before: &Snapshot, list: &[EngineEvent]) -> Vec<Note> {
     notifications_in_use(before, list, true)
 }

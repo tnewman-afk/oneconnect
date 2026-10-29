@@ -24,6 +24,9 @@ pub struct Settings {
     /// The device beside this PC for shared mouse and keyboard (4.7).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub share: Option<crate::share::ShareInput>,
+    /// Settings › Bluetooth; unset means on (crate::bluetooth::enabled).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bluetooth: Option<bool>,
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

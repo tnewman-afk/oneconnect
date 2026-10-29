@@ -143,6 +143,8 @@ export type Action =
   | { action: 'send_text'; peerId: string; text: string; kind: 'text' | 'clipboard' | 'clipboardSync' | 'link' }
   | { action: 'create_group'; name: string; members: string[] }
   | { action: 'open_guest_window' | 'close_guest_window' }
+  | { action: 'bluetooth_devices' }
+  | { action: 'bluetooth_connect'; address: string }
   | { action: 'rename_group'; groupId: string; name: string }
   | { action: 'set_group_members'; groupId: string; members: string[] }
   | { action: 'delete_group'; groupId: string }

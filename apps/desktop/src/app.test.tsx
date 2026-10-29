@@ -355,6 +355,29 @@ describe('device-first desktop shell', () => {
     await user.selectOptions(where, 'Off');
     expect(service.setPcSettings).toHaveBeenLastCalledWith({ commands: [], folders: [], share: null });
   });
+  it('adds a device over Bluetooth and opens its pairing check when it answers', async () => {
+    const user = userEvent.setup();
+    const list = { available: true, enabled: true, devices: [{ address: 'AA:BB:CC:DD:EE:FF', name: 'Xiaomi 17 Pro Max', state: 'idle' }] };
+    vi.mocked(service.perform).mockImplementation(async (action) => action.action === 'bluetooth_devices'
+      ? { ok: true, result: JSON.stringify(list) } : { ok: true, revision: 2 });
+    render(<App />);
+    await user.click((await screen.findAllByRole('button', { name: 'Add device' }))[0]);
+    await user.click(await screen.findByRole('button', { name: 'Connect to Xiaomi 17 Pro Max over Bluetooth' }));
+    expect(service.perform).toHaveBeenCalledWith({ action: 'bluetooth_connect', address: 'AA:BB:CC:DD:EE:FF' });
+    // The phone answers over Bluetooth: its pairing request opens the code check.
+    act(() => push({ type: 'snapshot', revision: 2, snapshot: { ...data, pairingRequests: [{ id: 'r9', peerId: 'phone', peerName: 'Xiaomi 17 Pro Max', verificationCode: '482 913', approvedLocally: false }] } }));
+    expect(await screen.findByText('482 913')).toBeVisible();
+  });
+  it('turns Bluetooth off for this PC from Settings', async () => {
+    const user = userEvent.setup();
+    vi.mocked(service.pcSettings).mockResolvedValue({ commands: [], folders: [] });
+    vi.mocked(service.setPcSettings).mockImplementation(async (settings) => settings);
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'Settings' }));
+    const toggle = await screen.findByRole('switch', { name: /Bluetooth when there’s no Wi‑Fi/ });
+    await user.click(toggle);
+    expect(service.setPcSettings).toHaveBeenCalledWith({ commands: [], folders: [], bluetooth: false });
+  });
   it('keeps a nickname on this PC only', async () => {
     const user = userEvent.setup();
     start({ ...data, peers: [phone] });

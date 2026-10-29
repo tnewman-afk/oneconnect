@@ -292,6 +292,17 @@ pub fn dispatch(engine: &Arc<Engine>, request: Value) -> Value {
                 engine.stop_action(field(&request, "peerId")?, field(&request, "kind")?)
             }
             "pc_settings" => return Ok(Some(serde_json::to_string(&channels::settings())?)),
+            // Add device › Over Bluetooth: system-paired devices, and connecting to one.
+            "bluetooth_devices" => {
+                return Ok(Some(serde_json::to_string(&bluetooth::devices(
+                    &tokio::runtime::Handle::current(),
+                ))?))
+            }
+            "bluetooth_connect" => bluetooth::connect_now(
+                engine,
+                &tokio::runtime::Handle::current(),
+                field(&request, "address")?,
+            )?,
             "set_pc_settings" => channels::save(
                 engine,
                 serde_json::from_value(

@@ -37,6 +37,10 @@ export interface StringParams {
   "action.close": undefined;
   "action.codesMatch": undefined;
   "action.copy": undefined;
+  "menu.cut": undefined;
+  "menu.copy": undefined;
+  "menu.paste": undefined;
+  "menu.selectAll": undefined;
   "action.copyNamed": { "text": string | number };
   "action.dismiss": undefined;
   "action.done": undefined;
@@ -387,7 +391,21 @@ export interface StringParams {
   "shareInput.top": undefined;
   "shareInput.bottom": undefined;
   "bluetooth.title": undefined;
+  "bluetooth.section": undefined;
+  "bluetooth.pcHelp": undefined;
+  "bluetooth.over": undefined;
+  "bluetooth.offHere": undefined;
+  "bluetooth.none": undefined;
   "bluetooth.help": undefined;
+  "bluetooth.paired": undefined;
+  "bluetooth.connecting": undefined;
+  "bluetooth.connected": undefined;
+  "bluetooth.connect": undefined;
+  "bluetooth.connectNamed": { "device": string | number };
+  "bluetooth.failed": { "device": string | number };
+  "bluetooth.pairNew": undefined;
+  "bluetooth.needPermission": undefined;
+  "bluetooth.allow": undefined;
   "pen.title": undefined;
   "pen.help": { "device": string | number };
   "pen.area": { "device": string | number };
@@ -1090,6 +1108,18 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "action.copy": [
     "Copy"
+  ],
+  "menu.cut": [
+    "Cut"
+  ],
+  "menu.copy": [
+    "Copy"
+  ],
+  "menu.paste": [
+    "Paste"
+  ],
+  "menu.selectAll": [
+    "Select all"
   ],
   "action.copyNamed": [
     "Copy ",
@@ -2708,8 +2738,60 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   "bluetooth.title": [
     "Bluetooth when there’s no Wi‑Fi"
   ],
+  "bluetooth.section": [
+    "Bluetooth"
+  ],
+  "bluetooth.pcHelp": [
+    "Devices paired with this PC in Windows or Linux Bluetooth settings can connect, and be added, without a network. Large files wait for Wi‑Fi."
+  ],
+  "bluetooth.over": [
+    "Over Bluetooth"
+  ],
+  "bluetooth.offHere": [
+    "Bluetooth is off in Settings on this PC."
+  ],
+  "bluetooth.none": [
+    "No paired Bluetooth devices yet. Pair the other device in this device’s Bluetooth settings first, then it shows here."
+  ],
   "bluetooth.help": [
     "PCs paired with this phone in Bluetooth settings can reach it without a network. Large files wait for Wi‑Fi. Starts with the next connection."
+  ],
+  "bluetooth.paired": [
+    "Paired in Bluetooth settings"
+  ],
+  "bluetooth.connecting": [
+    "Connecting…"
+  ],
+  "bluetooth.connected": [
+    "Connected"
+  ],
+  "bluetooth.connect": [
+    "Connect"
+  ],
+  "bluetooth.connectNamed": [
+    "Connect to ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " over Bluetooth"
+  ],
+  "bluetooth.failed": [
+    "Couldn’t reach ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " over Bluetooth."
+  ],
+  "bluetooth.pairNew": [
+    "Pair a new Bluetooth device"
+  ],
+  "bluetooth.needPermission": [
+    "Allow Nearby devices to see paired Bluetooth devices."
+  ],
+  "bluetooth.allow": [
+    "Allow"
   ],
   "pen.title": [
     "Drawing tablet"

@@ -189,6 +189,11 @@ enum ServiceAction {
         members: Vec<String>,
     },
     OpenGuestWindow,
+    /// Add device › Over Bluetooth: system-paired devices, and connecting to one.
+    BluetoothDevices,
+    BluetoothConnect {
+        address: String,
+    },
     CloseGuestWindow,
     RenameGroup {
         #[serde(rename = "groupId")]
@@ -955,6 +960,9 @@ struct PcSettings {
     /// The device beside this PC for shared mouse and keyboard; checked by the daemon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     share: Option<Value>,
+    /// Settings › Bluetooth; unset means on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bluetooth: Option<bool>,
 }
 #[derive(Deserialize, serde::Serialize)]
 struct PcCommand {
@@ -1290,6 +1298,13 @@ fn main() {
                 .unwrap_or(false);
             if shortcut {
                 let _ = host::apply_global_shortcut(&handle, true);
+            }
+            // Release builds behave like an app, not a web page (see memory::lock_down).
+            #[cfg(windows)]
+            if !cfg!(debug_assertions) {
+                if let Some(view) = handle.get_webview_window("main") {
+                    memory::lock_down(&view);
+                }
             }
             let tray = match host::create_tray(&handle) {
                 Ok(()) => host::tray_host_available(),

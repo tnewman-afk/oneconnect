@@ -254,10 +254,10 @@ object ConnectionRepository {
     }
 
     /** A loopback port and token for handing a Bluetooth connection to the engine (BluetoothLink). */
-    suspend fun bluetoothBridge(): Pair<Int, String>? = withContext(Dispatchers.IO) {
+    suspend fun bluetoothBridge(dialed: Boolean): Pair<Int, String>? = withContext(Dispatchers.IO) {
         if (!mutable.value.running) return@withContext null
         runCatching {
-            val reply = nativeGate.transaction { callLocked("bluetoothBridge") }.jsonObject
+            val reply = nativeGate.transaction { callLocked("bluetoothBridge", mapOf("dialed" to JsonPrimitive(dialed))) }.jsonObject
             reply.getValue("port").jsonPrimitive.int to reply.getValue("token").jsonPrimitive.content
         }.getOrNull()
     }
