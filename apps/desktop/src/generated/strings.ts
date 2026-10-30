@@ -77,6 +77,7 @@ export interface StringParams {
   "banner.ringing": { "device": string | number };
   "banner.awake": { "device": string | number };
   "action.tryAgain": undefined;
+  "download.starting": undefined;
   "action.pause": undefined;
   "action.resume": undefined;
   "action.share": undefined;
@@ -392,6 +393,8 @@ export interface StringParams {
   "shareInput.bottom": undefined;
   "bluetooth.title": undefined;
   "bluetooth.section": undefined;
+  "bluetooth.dual": undefined;
+  "bluetooth.dualHelp": undefined;
   "bluetooth.pcHelp": undefined;
   "bluetooth.over": undefined;
   "bluetooth.offHere": undefined;
@@ -1256,6 +1259,9 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "action.tryAgain": [
     "Try again"
+  ],
+  "download.starting": [
+    "Starting…"
   ],
   "action.pause": [
     "Pause"
@@ -2740,6 +2746,12 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "bluetooth.section": [
     "Bluetooth"
+  ],
+  "bluetooth.dual": [
+    "Keep Bluetooth connected alongside Wi‑Fi"
+  ],
+  "bluetooth.dualHelp": [
+    "Devices stay connected over both, so if Wi‑Fi drops, Bluetooth carries on at once with nothing to reconnect. Uses a little more battery on phones."
   ],
   "bluetooth.pcHelp": [
     "Devices paired with this PC in Windows or Linux Bluetooth settings can connect, and be added, without a network. Large files wait for Wi‑Fi."

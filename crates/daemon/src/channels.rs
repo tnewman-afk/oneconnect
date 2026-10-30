@@ -27,6 +27,9 @@ pub struct Settings {
     /// Settings › Bluetooth; unset means on (crate::bluetooth::enabled).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bluetooth: Option<bool>,
+    /// Settings › Keep Bluetooth connected alongside Wi‑Fi; unset means on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dual_links: Option<bool>,
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -49,6 +52,10 @@ const MAX_ENTRIES: usize = 300;
 static STORAGE: OnceLock<PathBuf> = OnceLock::new();
 static SETTINGS: Mutex<Option<Settings>> = Mutex::new(None);
 
+/// This PC's state folder, for small files of other modules.
+pub fn storage() -> Option<&'static Path> {
+    STORAGE.get().map(PathBuf::as_path)
+}
 fn settings_path() -> Option<PathBuf> {
     STORAGE.get().map(|dir| dir.join("pc-settings.json"))
 }
@@ -101,6 +108,7 @@ pub fn save(engine: &Engine, mut new: Settings) -> anyhow::Result<()> {
     validate(&new)?;
     let path = settings_path().ok_or_else(|| anyhow::anyhow!("Not ready yet"))?;
     std::fs::write(&path, serde_json::to_vec_pretty(&new)?)?;
+    engine.set_dual_links(crate::bluetooth::dual_links(&new));
     *SETTINGS.lock().unwrap_or_else(|p| p.into_inner()) = Some(new);
     publish(engine);
     Ok(())

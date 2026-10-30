@@ -348,6 +348,10 @@ fn dispatch(
             engine.network_changed();
             Ok(Value::Null)
         }
+        "setDualLinks" => {
+            engine.set_dual_links(request["on"].as_bool().unwrap_or(true));
+            Ok(Value::Null)
+        }
         // A Bluetooth connection the app accepted: a one-time loopback port and token to hand it over.
         "bluetoothBridge" => {
             let (port, token) =

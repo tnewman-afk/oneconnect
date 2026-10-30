@@ -368,6 +368,7 @@ private fun android.content.Context.toast(text: String) = android.widget.Toast.m
     }
     var sharedFolders by remember { mutableStateOf(PhoneFolders.folders(context)) }
     var bluetooth by remember { mutableStateOf(BluetoothLink.enabled(context)) }
+    var dualLinks by remember { mutableStateOf(BluetoothLink.dualLinks(context)) }
     val askBluetooth = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) BluetoothLink.permissionGranted() else { BluetoothLink.setEnabled(context, false); bluetooth = false }
     }
@@ -398,6 +399,22 @@ private fun android.content.Context.toast(text: String) = android.widget.Toast.m
                         Haptics.toggle(on)
                         BluetoothLink.setEnabled(context, on); bluetooth = on
                         if (on && !BluetoothLink.allowed(context)) askBluetooth.launch(BluetoothLink.permission)
+                    })
+                }
+            }
+        }
+        // Both links at once, so Bluetooth takes over the moment Wi-Fi drops.
+        item {
+            Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
+                Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Icon(Icons.Outlined.SyncAlt, null, tint = MaterialTheme.colorScheme.primary)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(stringResource(R.string.bluetooth_dual), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.bluetooth_dual_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = bluetooth && dualLinks, enabled = bluetooth, onCheckedChange = { on ->
+                        Haptics.toggle(on)
+                        BluetoothLink.setDualLinks(context, on); dualLinks = on
                     })
                 }
             }

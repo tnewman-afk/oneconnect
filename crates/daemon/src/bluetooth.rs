@@ -73,6 +73,48 @@ pub fn enabled() -> bool {
     crate::channels::settings().bluetooth != Some(false)
 }
 
+/// Settings › Keep Bluetooth connected alongside Wi‑Fi; on unless turned off,
+/// and only while Bluetooth itself is on.
+pub fn dual_links(settings: &crate::channels::Settings) -> bool {
+    settings.bluetooth != Some(false) && settings.dual_links != Some(false)
+}
+
+/// Bluetooth devices that answered as OneConnect, kept connected beside Wi‑Fi.
+/// Only these are dialed while every device is reachable, so earbuds and
+/// speakers are never poked. Kept in `bluetooth-known.json`.
+static KNOWN: Mutex<Option<HashSet<u64>>> = Mutex::new(None);
+
+fn known_path() -> Option<std::path::PathBuf> {
+    crate::channels::storage().map(|dir| dir.join("bluetooth-known.json"))
+}
+
+fn known() -> HashSet<u64> {
+    let mut guard = KNOWN.lock().unwrap_or_else(|p| p.into_inner());
+    guard
+        .get_or_insert_with(|| {
+            known_path()
+                .and_then(|path| std::fs::read(path).ok())
+                .and_then(|bytes| serde_json::from_slice::<Vec<u64>>(&bytes).ok())
+                .map(|list| list.into_iter().take(16).collect())
+                .unwrap_or_default()
+        })
+        .clone()
+}
+
+fn remember(address: u64) {
+    let mut set = known();
+    if address == 0 || !set.insert(address) || set.len() > 16 {
+        return;
+    }
+    if let Some(path) = known_path() {
+        let list: Vec<u64> = set.iter().copied().collect();
+        if let Ok(bytes) = serde_json::to_vec(&list) {
+            let _ = std::fs::write(path, bytes);
+        }
+    }
+    *KNOWN.lock().unwrap_or_else(|p| p.into_inner()) = Some(set);
+}
+
 /// `AA:BB:CC:DD:EE:FF`, as the system shows it.
 pub fn address_text(address: u64) -> String {
     (0..6)
@@ -102,6 +144,8 @@ fn attach(
 ) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     busy(address, true);
+    // Only OneConnect answers on its service UUID.
+    remember(address);
     let (ours, theirs) = tokio::io::duplex(64 * 1024);
     engine.attach_bluetooth(ours, dialed);
     let (mut from_engine, mut to_engine) = tokio::io::split(theirs);
@@ -201,6 +245,9 @@ pub async fn monitor(engine: Weak<Engine>) {
     if !platform::AVAILABLE {
         return;
     }
+    if let Some(strong) = engine.upgrade() {
+        strong.set_dual_links(dual_links(&crate::channels::settings()));
+    }
     platform::listen(engine.clone(), tokio::runtime::Handle::current());
     loop {
         tokio::time::sleep(Duration::from_secs(30)).await;
@@ -212,11 +259,17 @@ pub async fn monitor(engine: Weak<Engine>) {
             .peers
             .iter()
             .any(|p| p.paired && !p.online);
+        let standby = strong.dual_links();
         drop(strong);
-        if !missing || !enabled() {
+        if !enabled() || (!missing && !standby) {
             continue;
         }
+        let known = known();
         for device in platform::paired_devices().await {
+            // With everyone reachable, only keep the known OneConnect devices linked.
+            if !missing && !known.contains(&device.address) {
+                continue;
+            }
             if !busy(device.address, true) {
                 continue;
             }

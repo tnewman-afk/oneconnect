@@ -22,6 +22,21 @@ describe('shared library', () => {
     await user.click(screen.getByRole('button', { name: 'Download photo.png' }));
     expect(run).toHaveBeenCalledWith({ action: 'download_shared_file', peerId: 'phone', itemId: 'photo-id' });
   });
+  it('turns Download into its progress, then into Open', async () => {
+    const state = fakeService(); const user = userEvent.setup();
+    vi.mocked(state.run).mockResolvedValue({ ok: true });
+    const view = render(<Library photos peer={data.peers[0]} data={data} available service={state} />);
+    await user.click(screen.getByRole('button', { name: 'Download photo.png' }));
+    expect(await screen.findByRole('button', { name: 'Starting…: photo.png' })).toHaveAttribute('aria-busy', 'true');
+    const at = Math.floor(Date.now() / 1000);
+    const arriving = (transferredBytes: number, status: string) => ({ ...data, transfers: [{ id: 't1', peerId: 'phone', fileName: 'photo.png', totalBytes: 32, transferredBytes, direction: 'receive' as const, status, startedAt: at }] });
+    view.rerender(<Library photos peer={data.peers[0]} data={arriving(8, 'receiving')} available service={state} />);
+    const button = screen.getByRole('button', { name: '25%: photo.png' });
+    expect(button).toHaveAttribute('aria-busy', 'true');
+    expect(button.style.getPropertyValue('--progress')).toBe('25%');
+    view.rerender(<Library photos peer={data.peers[0]} data={arriving(32, 'complete')} available service={state} />);
+    expect(screen.getByRole('button', { name: 'Open photo.png' })).toBeEnabled();
+  });
   it('blocks downloads when file receipt is disabled', async () => {
     const peers = [{ ...data.peers[0], permissions: { receiveFiles: false, receiveText: true } }];
     render(<Library photos peer={peers[0]} data={{ ...data, peers }} available service={fakeService()} />);

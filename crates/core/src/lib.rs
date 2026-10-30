@@ -523,6 +523,9 @@ struct State {
     snapshot: Snapshot,
     trusted: BTreeMap<String, Peer>,
     sessions: HashMap<String, Arc<Session>>,
+    /// A Bluetooth session kept beside a device's Wi‑Fi session (bluetooth.rs);
+    /// it takes over at once if the Wi‑Fi one ends.
+    standby: HashMap<String, Arc<Session>>,
     battery_received: HashMap<String, Instant>,
     local_battery_received: Option<Instant>,
     local_media: Option<MediaStatus>,
@@ -563,6 +566,8 @@ pub struct Engine {
     runtime: Arc<EngineRuntime>,
     tasks: Mutex<Vec<AbortHandle>>,
     stopped: AtomicBool,
+    /// Keep Bluetooth connected beside Wi‑Fi so it can take over at once (on by default).
+    dual_links: AtomicBool,
     mdns: Mutex<Option<mdns_sd::ServiceDaemon>>,
     // Shared with background tasks, which hold only a weak engine reference.
     reconnect_now: Arc<tokio::sync::Notify>,
@@ -691,6 +696,7 @@ impl Engine {
                 snapshot,
                 trusted,
                 sessions: HashMap::new(),
+                standby: HashMap::new(),
                 battery_received: HashMap::new(),
                 local_battery_received: None,
                 local_media: None,
@@ -716,6 +722,7 @@ impl Engine {
             runtime,
             tasks: Mutex::new(vec![]),
             stopped: AtomicBool::new(false),
+            dual_links: AtomicBool::new(true),
             mdns: Mutex::new(None),
             reconnect_now: Arc::new(tokio::sync::Notify::new()),
             beacon_now: Arc::new(tokio::sync::Notify::new()),
@@ -1284,6 +1291,11 @@ impl Engine {
     pub fn unpair(&self, peer: &str) -> Result<()> {
         let (session, persisted) = {
             let mut s = lock(&self.state);
+            if let Some(standby) = s.standby.remove(peer) {
+                for h in lock(&standby.abort).drain(..) {
+                    h.abort();
+                }
+            }
             let session = s.sessions.get(peer).cloned();
             if let Some(session) = &session {
                 Self::invalidate_pairing(&mut s, peer, session);
@@ -1662,9 +1674,12 @@ impl Engine {
         if let Some(m) = lock(&self.mdns).take() {
             let _ = m.shutdown();
         }
-        for session in lock(&self.state).sessions.values() {
-            for h in lock(&session.abort).drain(..) {
-                h.abort();
+        {
+            let state = lock(&self.state);
+            for session in state.sessions.values().chain(state.standby.values()) {
+                for h in lock(&session.abort).drain(..) {
+                    h.abort();
+                }
             }
         }
         for h in lock(&self.tasks).drain(..) {
@@ -1672,6 +1687,7 @@ impl Engine {
         }
         let mut state = lock(&self.state);
         state.sessions.clear();
+        state.standby.clear();
         state.invitation = None;
         state.snapshot.invitation_match = None;
         state.snapshot.media.clear();
@@ -1897,8 +1913,16 @@ impl Engine {
             .map(|t| t.status.clone())
             .unwrap_or_else(|| "cancelled".into())
     }
+    /// Ends a session. When a device's primary session ends while a standby
+    /// link is up, that link takes over and this device's state is sent on it.
     fn disconnect_session(&self, id: &str) {
+        if let Some((peer, standby)) = self.end_session(id) {
+            self.announce_to(&peer, &standby);
+        }
+    }
+    fn end_session(&self, id: &str) -> Option<(String, Arc<Session>)> {
         let mut s = lock(&self.state);
+        s.standby.retain(|_, standby| standby.id != id);
         let peer = s
             .sessions
             .iter()
@@ -1919,6 +1943,22 @@ impl Engine {
                 .get(&peer)
                 .and_then(|session| lock(&session.bye_reason).clone());
             s.sessions.remove(&peer);
+            if let Some(standby) = s.standby.remove(&peer) {
+                s.sessions.insert(peer.clone(), standby.clone());
+                if let Some(p) = s.snapshot.peers.iter_mut().find(|p| p.id == peer) {
+                    p.via = Some(if standby.bluetooth.load(Ordering::SeqCst) {
+                        "bluetooth".into()
+                    } else {
+                        "lan".into()
+                    });
+                    p.rtt_ms = None;
+                    p.presence = Presence::Connected;
+                    p.last_seen = now();
+                }
+                // Only what was moving on the old link is affected; shared state stays.
+                Self::requeue_transfers(&mut s, &peer);
+                return Some((peer, standby));
+            }
             s.snapshot.pairing_requests.retain(|r| r.peer_id != peer);
             let mut last_seen = None;
             if let Some(p) = s.snapshot.peers.iter_mut().find(|p| p.id == peer) {
@@ -1940,6 +1980,7 @@ impl Engine {
             }
             Self::close_replaced(&mut s, &peer);
         }
+        None
     }
     /// Per-session state that does not survive the session.
     fn close_replaced(s: &mut State, peer: &str) {
@@ -1953,6 +1994,10 @@ impl Engine {
         s.channel_inbox.retain(|m| m.peer_id != peer);
         s.snapshot.libraries.retain(|m| m.peer_id != peer);
         s.battery_received.remove(peer);
+        Self::requeue_transfers(s, peer);
+    }
+    /// Transfers on a link that ended: resumable sends wait, the rest fail.
+    fn requeue_transfers(s: &mut State, peer: &str) {
         // Sends to a device that can resume wait for it instead of failing.
         let resumes = s.snapshot.peers.iter().any(|p| {
             p.id == peer
@@ -2162,6 +2207,8 @@ impl Engine {
         let mut accepted_invitation = None;
         let mut replaced: Option<Arc<Session>> = None;
         let mut duplicate = false;
+        // Kept beside the other link instead of replacing or being refused by it.
+        let mut standby = false;
         {
             let mut state = lock(&self.state);
             ensure!(
@@ -2199,14 +2246,33 @@ impl Engine {
                         || (!existing.authorized.load(Ordering::SeqCst)
                             && existing.dialed_locally == session.dialed_locally)
                 };
-                if keep_existing {
+                // Both links to a paired device: the Wi‑Fi one carries everything and
+                // the Bluetooth one waits, alive, to take over (both sides decide alike).
+                let both = bluetooth != existing_bluetooth
+                    && self.dual_links.load(Ordering::SeqCst)
+                    && paired
+                    && existing.authorized.load(Ordering::SeqCst)
+                    && state.trusted.get(&peer_id).is_some_and(|p| p.paired);
+                if both && bluetooth {
+                    standby = true;
+                } else if both {
+                    // Wi‑Fi arrived while Bluetooth carried the device: Bluetooth stands by.
+                    state.standby.insert(peer_id.clone(), existing);
+                } else if keep_existing {
                     duplicate = true;
                 } else {
                     replaced = Some(existing);
                     Self::close_replaced(&mut state, &peer_id);
                 }
             }
-            if !duplicate {
+            if standby {
+                session.authorized.store(true, Ordering::SeqCst);
+                if let Some(old) = state.standby.insert(peer_id.clone(), session.clone()) {
+                    for handle in lock(&old.abort).drain(..) {
+                        handle.abort();
+                    }
+                }
+            } else if !duplicate {
                 ensure!(
                     state.snapshot.peers.iter().any(|p| p.id == peer_id)
                         || state.snapshot.peers.len() < 256,
@@ -2321,7 +2387,7 @@ impl Engine {
                 handle.abort();
             }
         }
-        if session.authorized.load(Ordering::SeqCst) {
+        if session.authorized.load(Ordering::SeqCst) && !standby {
             self.announce_to(&peer_id, &session);
         }
         // A rename after our identity message, but before this session was

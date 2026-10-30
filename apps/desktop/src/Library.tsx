@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Download, File, Image, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { File, Image, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import type { Peer, SharedItem, Snapshot } from './model';
 import { readableBytes } from './model';
 import * as service from './service';
 import type { ServiceState } from './use-service';
 import { t } from './i18n';
+import DownloadButton from './DownloadButton';
 
 type Service = Pick<ServiceState, 'run' | 'pending' | 'errorFor'>;
 const LOCAL = 'shared-files';
@@ -25,7 +26,8 @@ function LibraryItem({ item, peer, data, available, service: state }: { item: Sh
     <strong>{item.name}</strong><span>{readableBytes(item.size)}</span>
     <div className="library-item-actions">
       {local ? <button className="text-button" disabled={!connected} aria-label={t('library.stopSharingNamed', { file: item.name })} onClick={() => void state.run({ action: 'remove_shared_file', itemId: item.id })}><Trash2 size={15} />{t('library.stopSharing')}</button>
-        : <button className="text-button" disabled={!connected || Boolean(downloadBlocked)} aria-label={t('library.downloadNamed', { file: item.name })} aria-describedby={downloadBlocked ? `blocked-${item.id}` : undefined} onClick={() => { if (peer) void state.run({ action: 'download_shared_file', peerId: peer.id, itemId: item.id }); }}><Download size={15} />{t('library.download')}</button>}
+        : peer && <DownloadButton peer={peer} data={data} fileName={item.name} label={t('library.downloadNamed', { file: item.name })} disabled={!connected || Boolean(downloadBlocked)} describedBy={downloadBlocked ? `blocked-${item.id}` : undefined}
+          start={async () => Boolean((await state.run({ action: 'download_shared_file', peerId: peer.id, itemId: item.id }))?.ok)} />}
       {item.photo && (local || received) && !preview && <button className="text-button" disabled={!connected} onClick={() => void loadPreview()}>{t('library.preview')}</button>}
     </div>
     {downloadBlocked && <span id={`blocked-${item.id}`}>{t('library.downloadBlocked', { device: peer.name })}</span>}

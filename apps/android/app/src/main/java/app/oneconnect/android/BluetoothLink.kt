@@ -38,6 +38,7 @@ internal class BluetoothLink(private val context: Context, private val scope: Co
     @SuppressLint("MissingPermission") // allowed() checks it first
     fun start() {
         running = this
+        scope.launch { ConnectionRepository.setDualLinks(dualLinks(context)) }
         if (job != null || !enabled(context) || !allowed(context)) return
         val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return
         job = scope.launch(Dispatchers.IO) {
@@ -67,6 +68,7 @@ internal class BluetoothLink(private val context: Context, private val scope: Co
         const val SERVICE_UUID = "4f6e6543-6f6e-6e65-6374-000000000b7e" // not interface text
         private const val SERVICE_NAME = "OneConnect" // not interface text: SDP record name
         private const val PREF = "bluetooth_link" // not interface text
+        private const val DUAL = "bluetooth_dual_links" // not interface text
         private val pumps = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         /** The engine's bridge listens on IPv4 loopback; Android's default loopback is ::1. */
         private val LOOPBACK: InetAddress = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
@@ -80,6 +82,12 @@ internal class BluetoothLink(private val context: Context, private val scope: Co
         fun setEnabled(context: Context, on: Boolean) {
             context.getSharedPreferences("oneconnect", Context.MODE_PRIVATE).edit().putBoolean(PREF, on).apply()
             running?.let { if (on) it.start() else { it.close(); running = it } }
+        }
+        /** Keep Bluetooth connected alongside Wi‑Fi (on by default). */
+        fun dualLinks(context: Context) = context.getSharedPreferences("oneconnect", Context.MODE_PRIVATE).getBoolean(DUAL, true)
+        fun setDualLinks(context: Context, on: Boolean) {
+            context.getSharedPreferences("oneconnect", Context.MODE_PRIVATE).edit().putBoolean(DUAL, on).apply()
+            ConnectionRepository.launch { ConnectionRepository.setDualLinks(on) }
         }
         val permission: String get() = if (Build.VERSION.SDK_INT >= 31) Manifest.permission.BLUETOOTH_CONNECT else Manifest.permission.BLUETOOTH
         fun allowed(context: Context) = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
