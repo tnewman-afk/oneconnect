@@ -187,7 +187,7 @@ private fun screenChange(motion: Boolean, from: Boolean, to: Boolean): ContentTr
                 }
             })
         }
-        if (yours.isEmpty()) item(key = "empty") { NoDevices(nearby, state) }
+        if (yours.isEmpty() && state.running) item(key = "empty") { NoDevices(nearby, state) }
         items(yours, key = { it.id }) { peer ->
             DeviceCard(peer, state, motion, peer.id == selectedId, navigation.unread(peer.id), { onSelect(peer.id) }, device, if (motion) Modifier.animateItem() else Modifier)
         }
@@ -224,7 +224,7 @@ private fun screenChange(motion: Boolean, from: Boolean, to: Boolean): ContentTr
             else -> pluralStringResource(R.plurals.phone_connected_count, connected, connected)
         }, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp, bottom = 14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (!state.running) Button(onClick = { navigation.onRunningChange(true) }, shape = ControlShape, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.action_resume)) }
+            if (!state.running) Button(onClick = { navigation.onRunningChange(true) }, shape = ControlShape, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.phone_turn_on)) }
             else Button(onClick = navigation.onAdd, shape = ControlShape, contentPadding = PaddingValues(start = 16.dp, end = 20.dp), modifier = Modifier.heightIn(min = 48.dp)) {
                 Icon(Icons.Outlined.Add, null, Modifier.size(20.dp)); Spacer(Modifier.width(9.dp)); Text(stringResource(R.string.action_add_device))
             }

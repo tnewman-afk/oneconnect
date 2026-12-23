@@ -21,4 +21,13 @@ interface IPhoneHelper {
     String borrowKeyboard() = 5;
     /** Puts the person's own keyboard back. */
     boolean returnKeyboard(String previous) = 6;
+    /**
+     * Tells the helper which app process it serves. With keep, it starts the
+     * connection service again when that process dies; without, it ends too.
+     */
+    void serve(IBinder app, boolean keep) = 7;
+    /** OneConnect was turned off: ends its process once nothing uses it, then this one. */
+    void end() = 8;
+    /** Adds the on/off tile to Quick Settings. */
+    boolean addTile() = 9;
 }

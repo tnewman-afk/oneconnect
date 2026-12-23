@@ -196,7 +196,13 @@ class MainActivity : ComponentActivity() {
         localNetworkAllowed = LocalNetworkAccess.granted(this)
         // A first start asks from the setup screen instead, with the reason next to it.
         if (!localNetworkAllowed) { if (PhoneSetup.welcomed(this)) localNetworkPermission.launch(LocalNetworkAccess.PERMISSION) }
-        else if (!ConnectionRepository.state.value.running) startConnections()
+        // Off stays off until the person turns it on, here or with the tile.
+        else if (!ConnectionRepository.state.value.running && !StartOnBoot.paused(this)) startConnections()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) PowerOff.leaveWhenUnused(applicationContext)
     }
 
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener { if (hasWindowFocus()) shareClipboard() }
@@ -249,7 +255,7 @@ class MainActivity : ComponentActivity() {
     private fun readNavigation(intent: Intent?) {
         intent?.getStringExtra(EXTRA_DEVICE)?.let { openDevice = it }
         if (intent?.action == ADD_DEVICE) openAddDevice = true
-        // The Pause tile resumes through here; a first launch starts connections anyway.
+        // The tile turns OneConnect on through here where Android won't let it do so itself.
         if (intent?.action == RESUME && !ConnectionRepository.state.value.running && LocalNetworkAccess.granted(this)) startConnections()
     }
 

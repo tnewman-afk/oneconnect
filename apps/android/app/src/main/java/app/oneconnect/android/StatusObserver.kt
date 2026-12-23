@@ -43,6 +43,8 @@ internal class StatusObserver(private val context: Context, private val scope: C
         registered = runCatching { context.registerReceiver(receiver, filter) }.isSuccess
         runCatching { context.getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(network) }
         worker = scope.launch {
+            var watched = false
+            launch { ConnectionRepository.watched { it.shareStatus }.collect { watched = it; changed.trySend(Unit) } }
             var previous: PhoneStatus? = null
             while (isActive) {
                 val status = read()
@@ -51,7 +53,7 @@ internal class StatusObserver(private val context: Context, private val scope: C
                     catch (cancelled: CancellationException) { throw cancelled }
                     if (sent) previous = status
                 }
-                withTimeoutOrNull(POLL_MS) { changed.receive() }
+                if (watched) withTimeoutOrNull(POLL_MS) { changed.receive() } else changed.receive()
             }
         }
     }

@@ -693,7 +693,7 @@
   "phone.renamePreview": "Your other devices see this phone as “{name}”.",
   "phone.openDevice": "Open {device}",
   "phone.yourDevices": "Your devices",
-  "phone.paused": "Connections are paused",
+  "phone.paused": "OneConnect is off",
   "phone.connectedCount": "{count, plural, one {# device connected} other {# devices connected}}",
   "phone.pairingRequests": "Pairing requests",
   "phone.reviewRequest": "Review {device}",
@@ -766,7 +766,7 @@
   "phone.batteryOptimised": "Battery optimisation",
   "phone.batteryOptimisedOn": "Android may pause OneConnect while the phone is idle, so devices go offline. Allow it to run in the background.",
   "phone.batteryOptimisedOff": "OneConnect may keep connections while the phone is idle.",
-  "phone.servicePaused": "Connections are paused. Resume them to reach your devices.",
+  "phone.servicePaused": "OneConnect is off. Turn it on to reach your devices.",
   "pick.title": "{count, plural, one {Send # file to…} other {Send # files to…}}",
   "pick.none": "Start connections and add a device to send files.",
   "phone.showCodeHelp": "On your other device, choose Add device › Scan code and point it here. Works once. Refreshes automatically.",
@@ -834,8 +834,8 @@
   "phone.battery": "Battery",
   "phone.batteryHelp": "Each device's page shows whether it can see your battery.",
   "phone.unavailable": "Unavailable",
-  "phone.pauseConnections": "Pause connections",
-  "phone.pauseHelp": "Stop finding and connecting to your devices until you resume",
+  "phone.pauseConnections": "Turn off OneConnect",
+  "phone.pauseHelp": "Nothing runs and no battery is used until you turn it on again, even after a restart.",
   "phone.animations": "Animations",
   "phone.animationsHelp": "Animate page and device changes",
   "phone.mediaControls": "Show in media controls",
@@ -918,7 +918,7 @@
   "phone.identityDamaged": "This phone’s device identity is damaged.",
   "phone.identityUnsupported": "This phone’s device identity is in a format OneConnect doesn’t support.",
   "phone.identityFailed": "Couldn’t create a device identity for this phone.",
-  "phone.tileOn": "Connections on",
+  "phone.tileOn": "On",
   "phone.tilePaused": "Paused",
   "media.position": "{position} / {duration}",
   "battery.full": "Full",
@@ -1001,5 +1001,17 @@
   "stat.ringer": "Ringer",
 
   "tab.control": "Control",
-  "device.overview": "{device} overview"
+  "device.overview": "{device} overview",
+
+  "shizuku.extraKeep": "Stays connected when you close the app",
+  "shizuku.keepTitle": "Stay connected when closed",
+  "shizuku.keepHelp": "Reconnects if you swipe OneConnect away or force stop it. Turn off OneConnect to stop.",
+
+  "phone.turnOn": "Turn on",
+  "phone.turnOff": "Turn off",
+  "phone.tileOff": "Off",
+  "phone.tileAdd": "Add to Quick Settings",
+  "phone.tileAddXiaomi": "Add to Control Center",
+  "phone.tileHelp": "Turn OneConnect on and off without opening it.",
+  "phone.tileManual": "Your phone won’t add it for you. Edit the panel and drag OneConnect in."
 }

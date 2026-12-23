@@ -8,12 +8,6 @@ import android.service.quicksettings.TileService
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
 
 /**
  * One Direct Share target per added device, so the share sheet offers
@@ -57,41 +51,40 @@ class ClipboardTileService : TileService() {
 }
 
 /**
- * Quick Settings tile: Pause connections, on while paused. Pausing stops the running service
- * directly; resuming opens OneConnect, which may start a foreground service where a tile may not.
+ * Quick Settings (Control Center on Xiaomi) tile: OneConnect on or off. Off
+ * leaves nothing running; see [PowerOff]. The tile keeps its look without this
+ * process, which starts only for a tap or when the state changes.
  */
 class PauseTileService : TileService() {
-    private var watching: Job? = null
+    override fun onCreate() { super.onCreate(); PowerOff.tileHeld = true }
+    override fun onDestroy() { PowerOff.tileHeld = false; PowerOff.leaveWhenUnused(applicationContext); super.onDestroy() }
+    override fun onTileAdded() { PowerOff.setTileAdded(this, true); show(!StartOnBoot.paused(this)) }
+    override fun onTileRemoved() { PowerOff.setTileAdded(this, false) }
 
     override fun onStartListening() {
         super.onStartListening()
-        watching?.cancel()
-        watching = CoroutineScope(Dispatchers.Main.immediate).launch {
-            ConnectionRepository.state.map { it.running }.distinctUntilChanged().collect(::show)
-        }
-    }
-
-    override fun onStopListening() {
-        watching?.cancel()
-        watching = null
-        super.onStopListening()
+        show(!StartOnBoot.paused(this))
     }
 
     override fun onClick() {
         super.onClick()
-        if (ConnectionRepository.state.value.running) {
+        val turnOn = StartOnBoot.paused(this)
+        // Shown at once; the service confirms it.
+        show(turnOn)
+        if (!turnOn) {
             ConnectionRepository.dismissConnectionFlow()
             startService(Intent(this, ConnectionService::class.java).setAction(ConnectionService.STOP))
-        } else {
+        } else if (!LocalNetworkAccess.granted(this) || runCatching { startForegroundService(Intent(this, ConnectionService::class.java)) }.isFailure) {
+            // Android refused a start from here, or needs an answer first: open the app, which may.
             openAndCollapse(Intent(this, MainActivity::class.java).setAction(MainActivity.RESUME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }
 
-    private fun show(running: Boolean) {
+    private fun show(on: Boolean) {
         val tile = qsTile ?: return
-        tile.state = if (running) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE
-        tile.label = getString(R.string.phone_pause_connections)
-        if (Build.VERSION.SDK_INT >= 29) tile.subtitle = getString(if (running) R.string.phone_tile_on else R.string.phone_tile_paused)
+        tile.state = if (on) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        tile.label = getString(R.string.app_name)
+        if (Build.VERSION.SDK_INT >= 29) tile.subtitle = getString(if (on) R.string.phone_tile_on else R.string.phone_tile_off)
         tile.updateTile()
     }
 }

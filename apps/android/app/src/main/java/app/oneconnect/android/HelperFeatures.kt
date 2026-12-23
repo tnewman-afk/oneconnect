@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -36,7 +37,7 @@ internal class HelperFeatures(private val context: Context, private val scope: C
                 // Connected devices see Lock and Open links come and go with the helper.
                 ConnectionRepository.setFeatures(if (on) listOf("lock", "open") else emptyList())
                 ConnectionRepository.channelSet("input", "autoKeyboard", kotlinx.serialization.json.buildJsonObject { put("ready", kotlinx.serialization.json.JsonPrimitive(on)) })
-                if (on) PhoneSetup.repair(context)
+                if (on) { PowerOff.restore(context); PhoneSetup.repair(context) }
             }
         }
         jobs += scope.launch {
@@ -48,6 +49,11 @@ internal class HelperFeatures(private val context: Context, private val scope: C
                     if (!watching) watching = ShizukuLink.ask(false) { it.watchClipboard(watcher) }
                 }
             }
+        }
+        jobs += scope.launch {
+            val paired = ConnectionRepository.state.map { state -> state.snapshot.peers.any { it.paired } }.distinctUntilChanged()
+            combine(ready, paired, keepRunning(context)) { on, any, wanted -> on to (any && wanted) }.distinctUntilChanged()
+                .collectLatest { (on, keep) -> if (on) ShizukuLink.keepRunning(keep) }
         }
         jobs += scope.launch { ConnectionRepository.phoneRequests.collect(::handle) }
     }
@@ -71,6 +77,14 @@ internal class HelperFeatures(private val context: Context, private val scope: C
 
     companion object {
         private const val PREF = "background_clipboard"
+        private const val KEEP = "keep_running"
+        private val keep = MutableStateFlow<Boolean?>(null)
+        fun keepRunning(context: Context) = keep.map { it ?: keepsRunning(context) }
+        fun keepsRunning(context: Context) = context.getSharedPreferences("oneconnect", Context.MODE_PRIVATE).getBoolean(KEEP, true)
+        fun setKeepRunning(context: Context, on: Boolean) {
+            context.getSharedPreferences("oneconnect", Context.MODE_PRIVATE).edit().putBoolean(KEEP, on).apply()
+            keep.value = on
+        }
         fun enabled(context: Context) = context.getSharedPreferences("oneconnect", Context.MODE_PRIVATE).getBoolean(PREF, true)
         fun setEnabled(context: Context, on: Boolean) = context.getSharedPreferences("oneconnect", Context.MODE_PRIVATE).edit().putBoolean(PREF, on).apply()
     }

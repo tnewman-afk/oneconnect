@@ -721,7 +721,7 @@
     <string name="phone_rename_preview">Your other devices see this phone as “%1$s”.</string>
     <string name="phone_open_device">Open %1$s</string>
     <string name="phone_your_devices" formatted="false">Your devices</string>
-    <string name="phone_paused" formatted="false">Connections are paused</string>
+    <string name="phone_paused" formatted="false">OneConnect is off</string>
     <plurals name="phone_connected_count">
         <item quantity="one">%1$d device connected</item>
         <item quantity="other">%1$d devices connected</item>
@@ -812,7 +812,7 @@
     <string name="phone_battery_optimised" formatted="false">Battery optimisation</string>
     <string name="phone_battery_optimised_on" formatted="false">Android may pause OneConnect while the phone is idle, so devices go offline. Allow it to run in the background.</string>
     <string name="phone_battery_optimised_off" formatted="false">OneConnect may keep connections while the phone is idle.</string>
-    <string name="phone_service_paused" formatted="false">Connections are paused. Resume them to reach your devices.</string>
+    <string name="phone_service_paused" formatted="false">OneConnect is off. Turn it on to reach your devices.</string>
     <plurals name="pick_title">
         <item quantity="one">Send %1$d file to…</item>
         <item quantity="other">Send %1$d files to…</item>
@@ -883,8 +883,8 @@
     <string name="phone_battery" formatted="false">Battery</string>
     <string name="phone_battery_help" formatted="false">Each device\'s page shows whether it can see your battery.</string>
     <string name="phone_unavailable" formatted="false">Unavailable</string>
-    <string name="phone_pause_connections" formatted="false">Pause connections</string>
-    <string name="phone_pause_help" formatted="false">Stop finding and connecting to your devices until you resume</string>
+    <string name="phone_pause_connections" formatted="false">Turn off OneConnect</string>
+    <string name="phone_pause_help" formatted="false">Nothing runs and no battery is used until you turn it on again, even after a restart.</string>
     <string name="phone_animations" formatted="false">Animations</string>
     <string name="phone_animations_help" formatted="false">Animate page and device changes</string>
     <string name="phone_media_controls" formatted="false">Show in media controls</string>
@@ -967,7 +967,7 @@
     <string name="phone_identity_damaged" formatted="false">This phone’s device identity is damaged.</string>
     <string name="phone_identity_unsupported" formatted="false">This phone’s device identity is in a format OneConnect doesn’t support.</string>
     <string name="phone_identity_failed" formatted="false">Couldn’t create a device identity for this phone.</string>
-    <string name="phone_tile_on" formatted="false">Connections on</string>
+    <string name="phone_tile_on" formatted="false">On</string>
     <string name="phone_tile_paused" formatted="false">Paused</string>
     <string name="media_position">%1$s / %2$s</string>
     <string name="battery_full" formatted="false">Full</string>
@@ -1051,4 +1051,14 @@
     <string name="stat_ringer" formatted="false">Ringer</string>
     <string name="tab_control" formatted="false">Control</string>
     <string name="device_overview">%1$s overview</string>
+    <string name="shizuku_extra_keep" formatted="false">Stays connected when you close the app</string>
+    <string name="shizuku_keep_title" formatted="false">Stay connected when closed</string>
+    <string name="shizuku_keep_help" formatted="false">Reconnects if you swipe OneConnect away or force stop it. Turn off OneConnect to stop.</string>
+    <string name="phone_turn_on" formatted="false">Turn on</string>
+    <string name="phone_turn_off" formatted="false">Turn off</string>
+    <string name="phone_tile_off" formatted="false">Off</string>
+    <string name="phone_tile_add" formatted="false">Add to Quick Settings</string>
+    <string name="phone_tile_add_xiaomi" formatted="false">Add to Control Center</string>
+    <string name="phone_tile_help" formatted="false">Turn OneConnect on and off without opening it.</string>
+    <string name="phone_tile_manual" formatted="false">Your phone won’t add it for you. Edit the panel and drag OneConnect in.</string>
 </resources>

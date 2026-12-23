@@ -203,6 +203,7 @@ import kotlinx.coroutines.launch
             }), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.shizuku_extras), style = MaterialTheme.typography.titleSmall)
+                Extra(Icons.Outlined.Autorenew, stringResource(R.string.shizuku_extra_keep))
                 Extra(Icons.Outlined.ContentPasteGo, stringResource(R.string.shizuku_extra_clipboard))
                 Extra(Icons.Outlined.Lock, stringResource(R.string.shizuku_extra_lock))
                 Extra(Icons.Outlined.Keyboard, stringResource(R.string.shizuku_extra_keyboard))

@@ -1,6 +1,12 @@
 package app.oneconnect.android
 
 import android.Manifest
+import android.bluetooth.BluetoothAdapter
+import android.content.BroadcastReceiver
+import android.content.Intent
+import android.content.IntentFilter
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.withTimeoutOrNull
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothServerSocket
@@ -47,10 +53,25 @@ internal class BluetoothLink(private val context: Context, private val scope: Co
                     val listening = server ?: adapter.listenUsingRfcommWithServiceRecord(SERVICE_NAME, UUID.fromString(SERVICE_UUID)).also { server = it }
                     listening.accept()
                 }.getOrNull()
-                if (socket == null) { server?.let { runCatching { it.close() } }; server = null; delay(10_000); continue }
+                if (socket == null) { server?.let { runCatching { it.close() } }; server = null; awaitBluetooth(adapter); continue }
                 launch { bridge(socket, dialed = false) }
             }
         }
+    }
+
+    /** Bluetooth is off: sleep until Android says it is on, rather than trying again and again. */
+    private suspend fun awaitBluetooth(adapter: BluetoothAdapter) {
+        val on = Channel<Unit>(Channel.CONFLATED)
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.getIntExtra(BluetoothAdapter.EXTRA_STATE, 0) == BluetoothAdapter.STATE_ON) on.trySend(Unit)
+            }
+        }
+        val registered = runCatching { context.registerReceiver(receiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)) }.isSuccess
+        try {
+            // On already, so something else went wrong: one more try in a while.
+            if (!registered || adapter.isEnabled) withTimeoutOrNull(RETRY_MS) { on.receive() } else on.receive()
+        } finally { if (registered) runCatching { context.unregisterReceiver(receiver) } }
     }
 
     fun close() {
@@ -67,6 +88,7 @@ internal class BluetoothLink(private val context: Context, private val scope: Co
         /** The engine's BLUETOOTH_UUID; the same in every OneConnect build. */
         const val SERVICE_UUID = "4f6e6543-6f6e-6e65-6374-000000000b7e" // not interface text
         private const val SERVICE_NAME = "OneConnect" // not interface text: SDP record name
+        private const val RETRY_MS = 60_000L
         private const val PREF = "bluetooth_link" // not interface text
         private const val DUAL = "bluetooth_dual_links" // not interface text
         private val pumps = CoroutineScope(SupervisorJob() + Dispatchers.IO)

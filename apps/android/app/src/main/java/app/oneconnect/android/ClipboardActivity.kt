@@ -21,6 +21,7 @@ class ClipboardActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (StartOnBoot.paused(this)) { sent = true; finishWith(getString(R.string.phone_paused)); return }
         if (!ConnectionRepository.state.value.running) ContextCompat.startForegroundService(this, Intent(this, ConnectionService::class.java))
     }
 

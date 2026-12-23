@@ -14,6 +14,9 @@ What was checked on branch `production-ready`, what was found, and what still st
 | A link ended in the moment it started kept running | Bluetooth stayed connected after being switched off | An ended link stays ended |
 | The retry pause was counted from the start of a dial | An address that never answers takes 20 seconds to give up, so most of each 30 second pause was already spent and the retry loop kept waking meanwhile | Counted from the end; phones slow down to every 5 minutes, and still dial at once when the network changes or the device announces itself |
 | The phone looked for shared photos, status and folders on 1, 5 and 30 second timers | Battery use with nothing happening | Android reports the changes |
+| HyperOS ends an app that is swiped away | The phone went offline until OneConnect was opened | With Shizuku, the connection starts again within seconds, except after it was turned off |
+| Phone and computer both pinged every 15 seconds; battery and status were read on timers for nobody; Bluetooth was retried every 10 seconds while switched off | Idle wake-ups | The phone mostly answers, reads only what a connected device may see, and waits for Bluetooth. Idle wake-ups 173 to 81 a minute, messages 33 to 10 |
+| Pausing left the app's process, notification listener and helper running, and opening the app resumed it | Battery use while not wanted | Off ends everything until the person turns it on; one tile does both |
 | Multicast lock held all the time | Wi-Fi kept awake | Held only with the screen on and a device missing |
 | Android native build script copied the engine from the wrong folder when `CARGO_TARGET_DIR` was set | An app could ship with an old engine | Both scripts follow the setting |
 | PC typing didn't reach a phone with a hardware keyboard attached | Text was lost | The OneConnect keyboard stays available |
@@ -26,12 +29,12 @@ New in this build: first-run setup with [Shizuku](SHIZUKU.md), and one neutral [
 
 | Area | Result |
 | --- | --- |
-| Engine, service and command line on Windows | Formatting, strict Clippy and all tests pass (131 engine, 26 service, 26 others) |
+| Engine, service and command line on Windows | Formatting, strict Clippy and all tests pass (132 engine, 26 service, 26 others) |
 | The same on Linux (Ubuntu in WSL) | All pass (129 engine, 25 service, 26 others) |
 | Links changing under load, Linux | 320 runs of the Bluetooth and hand-over tests, ten at a time, without a failure. The engine before this review failed 79 of 480 |
 | Desktop interface | Type check, 176 tests, production build |
 | Shared colours and strings | Generated files match; no hard-coded colours or text |
-| Android unit tests and lint | 88 tests and lint pass |
+| Android unit tests and lint | All tests and lint pass |
 | Android interface, API 36 emulator | 32 tests pass on the final engine, including accessibility checks in both themes |
 | Shizuku, API 36 emulator, minified release | First start to fully set up in two taps. Copying in another app reached the PC in 0.3 s; the keyboard switched, typed and gave itself back; the PC locked the phone. Opening links was tested on the debug build. Run before the last engine fixes above |
 | Windows installer | Built, then installed over the October version on one Windows 11 PC: opens from Start search, service listening, identity and pairing kept. 32 native tests pass |

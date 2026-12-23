@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -140,13 +141,21 @@ internal class SettingsActions(
     var bluetooth by remember { mutableStateOf(BluetoothLink.enabled(context)) }
     var dualLinks by remember { mutableStateOf(BluetoothLink.dualLinks(context)) }
     var onBoot by remember { mutableStateOf(StartOnBoot.enabled(context)) }
+    var tile by remember { mutableStateOf(PowerOff.tileAdded(context)) }
+    val scope = rememberCoroutineScope()
+    var keep by remember { mutableStateOf(HelperFeatures.keepsRunning(context)) }
     var copies by remember { mutableStateOf(HelperFeatures.enabled(context)) }
     val shizuku by ShizukuLink.state.collectAsStateWithLifecycle()
     val askBluetooth = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) BluetoothLink.permissionGranted() else { BluetoothLink.setEnabled(context, false); bluetooth = false }
     }
     Group(stringResource(R.string.settings_connections), rows = listOfNotNull(
-        { shape -> SwitchRow(shape, stringResource(R.string.phone_pause_connections), stringResource(R.string.phone_pause_help), !state.running, Icons.Outlined.PauseCircle) { actions.setRunning(!it) } },
+        { shape -> SwitchRow(shape, stringResource(R.string.phone_pause_connections), stringResource(R.string.phone_pause_help), !state.running, Icons.Outlined.PowerSettingsNew) { actions.setRunning(!it) } },
+        if (setup == null || tile) null else { shape: Shape ->
+            GroupRow(shape, stringResource(if (Maker.current == Maker.XIAOMI) R.string.phone_tile_add_xiaomi else R.string.phone_tile_add), help = stringResource(R.string.phone_tile_help), icon = Icons.Outlined.ToggleOn, onClick = {
+                scope.launch { if (!PowerOff.addTile(context)) android.widget.Toast.makeText(context, R.string.phone_tile_manual, android.widget.Toast.LENGTH_LONG).show(); tile = PowerOff.tileAdded(context) }
+            })
+        },
         { shape -> SwitchRow(shape, stringResource(R.string.phone_start_on_boot), stringResource(R.string.phone_start_on_boot_help), onBoot, Icons.Outlined.RestartAlt) { StartOnBoot.setEnabled(context, it); onBoot = it } },
         { shape -> SwitchRow(shape, stringResource(R.string.bluetooth_title), stringResource(R.string.bluetooth_help), bluetooth, Icons.Outlined.Bluetooth) { on ->
             BluetoothLink.setEnabled(context, on); bluetooth = on
@@ -154,6 +163,9 @@ internal class SettingsActions(
         } },
         // Both links at once, so Bluetooth takes over the moment Wi-Fi drops.
         { shape -> SwitchRow(shape, stringResource(R.string.bluetooth_dual), stringResource(R.string.bluetooth_dual_help), bluetooth && dualLinks, Icons.Outlined.SyncAlt, enabled = bluetooth) { BluetoothLink.setDualLinks(context, it); dualLinks = it } },
+        if (setup == null || shizuku != ShizukuLink.State.READY) null else { shape: Shape ->
+            SwitchRow(shape, stringResource(R.string.shizuku_keep_title), stringResource(R.string.shizuku_keep_help), keep, Icons.Outlined.Autorenew) { HelperFeatures.setKeepRunning(context, it); keep = it }
+        },
         if (setup == null || shizuku != ShizukuLink.State.READY) null else { shape: Shape ->
             SwitchRow(shape, stringResource(R.string.shizuku_clipboard_title), stringResource(R.string.shizuku_clipboard_help), copies, Icons.Outlined.ContentPasteGo) { HelperFeatures.setEnabled(context, it); copies = it }
         },

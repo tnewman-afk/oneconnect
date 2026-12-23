@@ -8,6 +8,7 @@ import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -21,6 +22,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.*
@@ -136,12 +138,16 @@ object ConnectionRepository {
     /** Requests and replies from other devices over channels; see crates/core/src/channel.rs. */
     val channelMessages: SharedFlow<ChannelMessage> = channelFlow.asSharedFlow()
 
+    /** Whether a connected device is allowed to see something of this phone; nothing is read on a timer for nobody. */
+    fun watched(allowed: (PeerPermissions) -> Boolean): Flow<Boolean> =
+        state.map { it.snapshot.peers.any { peer -> peer.paired && peer.online && allowed(peer.permissions) } }.distinctUntilChanged()
+
     suspend fun pumpEvents() = withContext(Dispatchers.IO) {
         pumping = true
         try {
             while (isActive && mutable.value.running) {
                 val since = mirrorRevision
-                val response = wireJson.parseToJsonElement(NativeBridge.awaitEvents(since, 30_000)).jsonObject
+                val response = wireJson.parseToJsonElement(NativeBridge.awaitEvents(since, 60_000)).jsonObject
                 if (response["error"] != null) {
                     if (!mutable.value.running) break
                     delay(500)

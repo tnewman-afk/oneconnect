@@ -6,9 +6,12 @@ import android.content.ClipData
 import android.content.IOnPrimaryClipChangedListener
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import android.util.Log
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.thread
+import kotlin.concurrent.withLock
 import kotlin.system.exitProcess
 
 /**
@@ -20,6 +23,81 @@ import kotlin.system.exitProcess
 class PhoneHelper : IPhoneHelper.Stub() {
     private val user = android.os.Process.myUid() / 100_000
     private var stopWatching: (() -> Unit)? = null
+    private val lock = ReentrantLock()
+    private val changed = lock.newCondition()
+    private var serving: IBinder? = null
+    private var keep = false
+    private var ending = false
+    private var servedSince = 0L
+    private var attempts = 0
+
+    /**
+     * Some phones stop an app and its services when it is swiped away, and
+     * Android then ignores every restart the app itself could ask for. This
+     * process isn't part of the app, so it lives on and hears of it at once.
+     */
+    override fun serve(app: IBinder?, keep: Boolean) {
+        app ?: return
+        lock.withLock {
+            this.keep = keep
+            if (keep) ending = false
+            changed.signalAll()
+            if (serving == app) return
+            serving = app
+            servedSince = SystemClock.elapsedRealtime()
+        }
+        runCatching { app.linkToDeath({ gone(app) }, 0) }.onFailure { gone(app) }
+    }
+
+    private fun gone(app: IBinder) {
+        val again = lock.withLock {
+            if (serving != app) return
+            serving = null
+            // An app that keeps ending right after it starts is tried less and less often.
+            if (SystemClock.elapsedRealtime() - servedSince > SETTLED_MS) attempts = 0
+            keep
+        }
+        if (!again) destroy()
+        thread {
+            while (true) {
+                if (!stillGone(restartDelay(attempts++))) return@thread
+                if (run("pm", "path", "--user", "$user", PACKAGE).code != 0) destroy() // Uninstalled.
+                run("am", "start-foreground-service", "--user", "$user", "-a", ConnectionService.RESUME, "-n", "$PACKAGE/.ConnectionService")
+                    .problem().let { if (it.isNotEmpty()) Log.w(TAG, "restart: $it") }
+                if (!stillGone(ANSWER_MS)) return@thread
+            }
+        }
+    }
+
+    /** Sleeps until [ms] passed or the app is back or no longer wanted; nothing wakes in between. */
+    private fun stillGone(ms: Long): Boolean = lock.withLock {
+        var left = TimeUnit.MILLISECONDS.toNanos(ms)
+        while (serving == null && keep && left > 0) left = changed.awaitNanos(left)
+        serving == null && keep
+    }
+
+    override fun end() {
+        lock.withLock { keep = false; ending = true; changed.signalAll() }
+        thread {
+            for (wait in END_CHECKS_MS) {
+                val over = lock.withLock {
+                    var left = TimeUnit.MILLISECONDS.toNanos(wait)
+                    while (ending && left > 0) left = changed.awaitNanos(left)
+                    !ending
+                }
+                if (over) return@thread // Turned on again.
+                // The app leaves by itself; this is for one Android froze first. Only ends processes Android itself could end now; the app's death ends this one, in gone().
+                // While the panel is open Android holds the tile, and would start OneConnect again for it.
+                if ("PauseTileService" !in run("dumpsys", "activity", "services", PACKAGE).output) run("am", "kill", "--user", "$user", PACKAGE)
+            }
+            if (lock.withLock { ending }) destroy()
+        }
+    }
+
+    override fun addTile(): Boolean {
+        fun there() = "PauseTileService" in secure("sysui_qs_tiles")
+        return there() || (run("cmd", "statusbar", "add-tile", "$PACKAGE/.PauseTileService").problem().isEmpty() && there())
+    }
 
     override fun destroy() {
         stopWatching?.invoke()
@@ -201,6 +279,13 @@ class PhoneHelper : IPhoneHelper.Stub() {
             else add(Manifest.permission.READ_EXTERNAL_STORAGE)
             if (Build.VERSION.SDK_INT >= 37) add(LocalNetworkAccess.PERMISSION)
         }
+
+        private val END_CHECKS_MS = longArrayOf(45_000, 60_000, 300_000)
+        private const val SETTLED_MS = 60_000L
+        /** How long the app may take to start and report back. */
+        private const val ANSWER_MS = 10_000L
+        private val RESTART_DELAYS = longArrayOf(500, 3_000, 10_000, 30_000, 60_000, 300_000)
+        fun restartDelay(attempt: Int) = RESTART_DELAYS[attempt.coerceIn(0, RESTART_DELAYS.lastIndex)]
 
         /** An input method id as Android writes one, so nothing else reaches `ime set`. */
         fun keyboardId(value: String) = value.length <= 200 && Regex("[A-Za-z0-9_.]+/[A-Za-z0-9_.$]+").matches(value)

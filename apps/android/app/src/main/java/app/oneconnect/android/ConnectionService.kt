@@ -120,6 +120,8 @@ class ConnectionService : Service() {
             }
         }
         if (refused) return START_NOT_STICKY
+        // The helper noticed the app was closed. A pause made just before still counts.
+        if (intent?.action == RESUME && !StartOnBoot.wanted(this)) return leaveIfIdle()
         if (intent?.action == STOP) {
             StartOnBoot.setPaused(this, true)
             scope.launch {
@@ -136,6 +138,7 @@ class ConnectionService : Service() {
                         helperFeatures?.close()
                         helperFeatures = null
                         stopForeground(STOP_FOREGROUND_REMOVE)
+                        ConnectionRepository.launch { PowerOff.finish(applicationContext) }
                         stopSelf()
                     }
                 }
@@ -145,6 +148,7 @@ class ConnectionService : Service() {
         if (!started) {
             started = true
             StartOnBoot.setPaused(this, false)
+            PowerOff.refreshTile(this)
             scope.launch {
                 try {
                     discovery = DiscoveryLock(applicationContext) { scope.launch { ConnectionRepository.networkChanged() } }
@@ -164,6 +168,8 @@ class ConnectionService : Service() {
                     announcedMessages.addAll(before.received.map { it.id })
                     announcedFiles.addAll(before.transfers.filter { it.direction == "receive" && it.status == "complete" }.map { it.id })
                     launch { KeyboardLoan.giveBack(applicationContext) }
+                    // A forced stop also unhooks the notification listener; ask Android for it again.
+                    launch { delay(1_500); PhoneListener.reconnect(applicationContext) }
                     // Engine changes are pushed; nothing here polls.
                     launch { ConnectionRepository.pumpEvents() }
                     watchNetwork()
@@ -273,7 +279,7 @@ class ConnectionService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .addAction(0, getString(R.string.action_pause), stop)
+            .addAction(0, getString(R.string.phone_turn_off), stop)
             .build()
     }
 
@@ -370,6 +376,7 @@ class ConnectionService : Service() {
         const val RING_DEVICE = "app.oneconnect.android.RING_DEVICE"
         const val CANCEL_TRANSFER = "app.oneconnect.android.CANCEL_TRANSFER"
         const val MEDIA_ACTION = "app.oneconnect.android.MEDIA_ACTION"
+        const val RESUME = "app.oneconnect.android.RESUME"
         const val STOP = "app.oneconnect.android.STOP"
         const val COPY_TEXT = "app.oneconnect.android.COPY_TEXT"
         const val ANSWER_OFFER = "app.oneconnect.android.ANSWER_OFFER"

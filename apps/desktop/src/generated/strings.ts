@@ -1001,6 +1001,16 @@ export interface StringParams {
   "stat.ringer": undefined;
   "tab.control": undefined;
   "device.overview": { "device": string | number };
+  "shizuku.extraKeep": undefined;
+  "shizuku.keepTitle": undefined;
+  "shizuku.keepHelp": undefined;
+  "phone.turnOn": undefined;
+  "phone.turnOff": undefined;
+  "phone.tileOff": undefined;
+  "phone.tileAdd": undefined;
+  "phone.tileAddXiaomi": undefined;
+  "phone.tileHelp": undefined;
+  "phone.tileManual": undefined;
 }
 export type StringKey = keyof StringParams;
 export const messages: Record<StringKey, readonly MessagePart[]> = {
@@ -4095,7 +4105,7 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
     "Your devices"
   ],
   "phone.paused": [
-    "Connections are paused"
+    "OneConnect is off"
   ],
   "phone.connectedCount": [
     {
@@ -4489,7 +4499,7 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
     "OneConnect may keep connections while the phone is idle."
   ],
   "phone.servicePaused": [
-    "Connections are paused. Resume them to reach your devices."
+    "OneConnect is off. Turn it on to reach your devices."
   ],
   "pick.title": [
     {
@@ -4763,10 +4773,10 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
     "Unavailable"
   ],
   "phone.pauseConnections": [
-    "Pause connections"
+    "Turn off OneConnect"
   ],
   "phone.pauseHelp": [
-    "Stop finding and connecting to your devices until you resume"
+    "Nothing runs and no battery is used until you turn it on again, even after a restart."
   ],
   "phone.animations": [
     "Animations"
@@ -5041,7 +5051,7 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
     "Couldn’t create a device identity for this phone."
   ],
   "phone.tileOn": [
-    "Connections on"
+    "On"
   ],
   "phone.tilePaused": [
     "Paused"
@@ -5343,5 +5353,35 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
       "name": "device"
     },
     " overview"
+  ],
+  "shizuku.extraKeep": [
+    "Stays connected when you close the app"
+  ],
+  "shizuku.keepTitle": [
+    "Stay connected when closed"
+  ],
+  "shizuku.keepHelp": [
+    "Reconnects if you swipe OneConnect away or force stop it. Turn off OneConnect to stop."
+  ],
+  "phone.turnOn": [
+    "Turn on"
+  ],
+  "phone.turnOff": [
+    "Turn off"
+  ],
+  "phone.tileOff": [
+    "Off"
+  ],
+  "phone.tileAdd": [
+    "Add to Quick Settings"
+  ],
+  "phone.tileAddXiaomi": [
+    "Add to Control Center"
+  ],
+  "phone.tileHelp": [
+    "Turn OneConnect on and off without opening it."
+  ],
+  "phone.tileManual": [
+    "Your phone won’t add it for you. Edit the panel and drag OneConnect in."
   ]
 };

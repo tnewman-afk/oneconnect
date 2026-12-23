@@ -48,6 +48,13 @@ class PhoneSetupTest {
         listOf("", "keyboard", "a/b; reboot", "a/b c", "--user/0 x", "a/b\nc", "x".repeat(300) + "/y").forEach { assertFalse(it, PhoneHelper.keyboardId(it)) }
     }
 
+    @Test fun restartsAtOnceThenLessAndLessOften() {
+        val delays = (0..9).map(PhoneHelper::restartDelay)
+        assertTrue(delays.first() <= 1_000)
+        assertEquals(delays.sorted(), delays)
+        assertEquals(300_000, delays.last())
+    }
+
     @Test fun searchesForDevicesOnlyWhileOneIsMissing() {
         val here = Peer("a", "PC", paired = true, online = true)
         val away = Peer("b", "Laptop", paired = true)

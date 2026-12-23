@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Binder
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -39,6 +40,16 @@ internal object ShizukuLink {
     private val gate = Mutex()
     @Volatile private var helper: IPhoneHelper? = null
     private var connection: ServiceConnection? = null
+    /** Dies with this process, which is how the helper knows. */
+    private val alive = Binder()
+    @Volatile private var keep = false
+
+    /** Whether the helper starts connections again when this app is closed or stopped. */
+    suspend fun keepRunning(on: Boolean) {
+        keep = on
+        // Nothing to switch off when no helper runs.
+        if (on) ask(Unit) { it.serve(alive, true) } else withContext(Dispatchers.IO) { runCatching { helper?.serve(alive, false) } }
+    }
 
     /** Safe to call from every entry point; listens once per process. */
     @Synchronized fun attach(context: Context) {
@@ -50,6 +61,12 @@ internal object ShizukuLink {
             Shizuku.addRequestPermissionResultListener({ _, _ -> refresh() }, main)
         }
         refresh()
+    }
+
+    /** Off: the running helper, if any, sees this process out and ends too. Never starts one. */
+    suspend fun end() {
+        keep = false
+        withContext(Dispatchers.IO) { runCatching { helper?.takeIf { it.asBinder().pingBinder() }?.end() } }
     }
 
     fun refresh() {
@@ -90,13 +107,15 @@ internal object ShizukuLink {
                 override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
                     val found = binder?.takeIf { it.pingBinder() }?.let(IPhoneHelper.Stub::asInterface)
                     helper = found
+                    runCatching { found?.serve(alive, keep) }
                     arrived.complete(found)
                 }
                 override fun onServiceDisconnected(name: ComponentName?) { helper = null }
             }
-            val version = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode.toInt() }.getOrDefault(1)
+            // A new install replaces a helper that outlived the old one.
+            val version = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime.div(1_000).toInt() }.getOrDefault(1)
             val arguments = Shizuku.UserServiceArgs(ComponentName(context.packageName, PhoneHelper::class.java.name))
-                .daemon(false).processNameSuffix("helper").tag("helper").version(version)
+                .daemon(true).processNameSuffix("helper").tag("helper").version(version)
             runCatching { Shizuku.bindUserService(arguments, next) }.onFailure { return@withLock null }
             connection = next // Kept: Shizuku calls it again when the helper restarts.
             withTimeoutOrNull(15_000) { arrived.await() }
