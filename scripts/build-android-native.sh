@@ -32,5 +32,6 @@ for task_arch in "${task_architectures[@]}"; do
   cargo build --locked --release -p oneconnect-android-ffi --target "${task_target}"
   task_destination="${task_root}/apps/android/app/src/main/jniLibs/${task_arch}"
   mkdir -p "${task_destination}"
-  cp "${task_root}/target/${task_target}/release/liboneconnect_android.so" "${task_destination}/liboneconnect_android.so"
+  # Cargo builds in CARGO_TARGET_DIR when set; copying from target regardless would ship an older engine.
+  cp "${CARGO_TARGET_DIR:-target}/${task_target}/release/liboneconnect_android.so" "${task_destination}/liboneconnect_android.so"
 done

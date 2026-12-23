@@ -24,6 +24,8 @@ $taskTargets = @{
 }
 
 Push-Location $taskRoot
+# Cargo builds here when set. Copying from 'target' regardless would ship an older engine.
+$taskBuildRoot = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { 'target' }
 try {
     foreach ($taskArchitecture in $Architectures) {
         $taskTarget = $taskTargets[$taskArchitecture].Target
@@ -39,7 +41,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Android native build failed for $taskArchitecture" }
         $taskDestination = Join-Path $taskRoot ('apps\android\app\src\main\jniLibs\' + $taskArchitecture)
         New-Item -ItemType Directory -Path $taskDestination -Force | Out-Null
-        Copy-Item -LiteralPath (Join-Path $taskRoot ('target\' + $taskTarget + '\release\liboneconnect_android.so')) -Destination (Join-Path $taskDestination 'liboneconnect_android.so') -Force
+        Copy-Item -LiteralPath (Join-Path $taskBuildRoot ($taskTarget + '\release\liboneconnect_android.so')) -Destination (Join-Path $taskDestination 'liboneconnect_android.so') -Force
     }
 } finally {
     Pop-Location

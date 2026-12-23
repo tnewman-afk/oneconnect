@@ -4,7 +4,19 @@
 use super::*;
 
 const BACKOFF_START: Duration = Duration::from_millis(500);
-const BACKOFF_LIMIT: Duration = Duration::from_secs(30);
+pub(crate) const BACKOFF_LIMIT: Duration = Duration::from_secs(30);
+/// A phone pays for every dial in battery. PCs keep dialing it, and an
+/// announcement or network change still makes it dial at once.
+pub(crate) const MOBILE_BACKOFF_LIMIT: Duration = Duration::from_secs(300);
+pub(crate) fn backoff_limit(device_type: &str) -> Duration {
+    if ["phone", "tablet"].contains(&device_type) {
+        MOBILE_BACKOFF_LIMIT
+    } else {
+        BACKOFF_LIMIT
+    }
+}
+/// Dials to different devices at the same time.
+const MAX_DIALS: usize = 4;
 const ADDRESS_STAGGER: Duration = Duration::from_millis(250);
 const GRANT_REQUEST_INTERVAL: Duration = Duration::from_secs(60);
 const BEACON_INTERVAL: Duration = Duration::from_secs(300);
@@ -64,18 +76,43 @@ impl Engine {
     /// Sent once a session is authorized: what this build can do and what
     /// this device currently allows the peer.
     pub(crate) fn announce_to(&self, peer: &str, session: &Session) {
+        self.send_capabilities(session);
+        self.send_grants(peer, session);
+        self.flush_outbox(peer, session);
+    }
+    fn send_capabilities(&self, session: &Session) {
+        let optional = lock(&self.state).optional_features.clone();
         let features: BTreeMap<String, u16> = ENGINE_FEATURES
             .iter()
             .map(|feature| (*feature).to_owned())
             .chain(self.config.extra_features.iter().cloned())
+            .chain(optional)
             .filter(|feature| !feature.is_empty() && feature.len() <= 40)
             .map(|feature| (feature, 1))
             .collect();
         let _ = session
             .tx
             .try_send(Frame::Control(Control::Capabilities { features }));
-        self.send_grants(peer, session);
-        self.flush_outbox(peer, session);
+    }
+    /// What this device can do only at times, such as a phone's screen lock
+    /// while its helper runs. Connected devices hear of a change at once.
+    pub fn set_optional_features(&self, features: Vec<String>) {
+        let sessions: Vec<_> = {
+            let mut state = lock(&self.state);
+            if state.optional_features == features {
+                return;
+            }
+            state.quiet().optional_features = features;
+            state
+                .sessions
+                .values()
+                .filter(|s| s.authorized.load(Ordering::SeqCst))
+                .cloned()
+                .collect()
+        };
+        for session in sessions {
+            self.send_capabilities(&session);
+        }
     }
     pub(crate) fn send_grants(&self, peer: &str, session: &Session) {
         if !session.authorized.load(Ordering::SeqCst) {
@@ -375,9 +412,13 @@ impl Engine {
     pub(crate) fn start_reconnect(self: &Arc<Self>) {
         let weak = Arc::downgrade(self);
         let wake = self.reconnect_now.clone();
+        let check = self.reconnect_check.clone();
+        let limit = backoff_limit(&self.config.device_type);
         let task = self.runtime.spawn(async move {
             let mut backoff: HashMap<String, (tokio::time::Instant, Duration)> = HashMap::new();
+            // Devices being dialed now, and those whose dial has just ended.
             let in_flight = Arc::new(Mutex::new(HashSet::<String>::new()));
+            let finished = Arc::new(Mutex::new(Vec::<String>::new()));
             // Give discovery and incoming connections a moment after start.
             tokio::time::sleep(BACKOFF_START).await;
             loop {
@@ -415,35 +456,56 @@ impl Engine {
                 };
                 backoff.retain(|peer, _| candidates.iter().any(|(id, _)| id == peer));
                 let now = tokio::time::Instant::now();
+                // The pause runs from the end of a dial: an address that
+                // swallows packets takes the whole connect timeout.
+                for peer in lock(&finished).drain(..) {
+                    if let Some((due, delay)) = backoff.get_mut(&peer) {
+                        // Up to 25% jitter keeps two devices from dialing in lockstep.
+                        let jitter =
+                            delay.mul_f64(f64::from(uuid::Uuid::new_v4().as_bytes()[0]) / 1020.0);
+                        *due = now + *delay + jitter;
+                        *delay = (*delay * 2).min(limit);
+                    }
+                }
                 for (peer, addresses) in &candidates {
-                    let (due, delay) = backoff
+                    let (due, _) = backoff
                         .entry(peer.clone())
                         .or_insert((now, BACKOFF_START));
                     if *due > now {
                         continue;
                     }
                     {
-                        let mut pending = lock(&in_flight);
-                        if pending.len() >= 4 || !pending.insert(peer.clone()) {
+                        let mut dialing = lock(&in_flight);
+                        if dialing.len() >= MAX_DIALS || !dialing.insert(peer.clone()) {
                             continue;
                         }
                     }
-                    // Up to 25% jitter keeps two devices from dialing in lockstep.
-                    let jitter = delay.mul_f64(f64::from(uuid::Uuid::new_v4().as_bytes()[0]) / 1020.0);
-                    *due = now + *delay + jitter;
-                    *delay = (*delay * 2).min(BACKOFF_LIMIT);
                     let e = engine.clone();
-                    let pending = in_flight.clone();
+                    let (dialing, finished, ended) =
+                        (in_flight.clone(), finished.clone(), check.clone());
                     let peer = peer.clone();
                     let addresses = addresses.clone();
                     let runtime = engine.runtime.clone();
                     let task = runtime.spawn(async move {
                         let _ = e.clone().dial_known(&peer, &addresses).await;
-                        lock(&pending).remove(&peer);
+                        lock(&dialing).remove(&peer);
+                        lock(&finished).push(peer);
+                        ended.notify_one();
                     });
                     engine.track_task(task.abort_handle());
                 }
-                let next = backoff.values().map(|(due, _)| *due).min();
+                // Only a device that can be dialed sets the next wake-up; the
+                // end of a running dial wakes this loop itself.
+                let next = {
+                    let dialing = lock(&in_flight);
+                    backoff
+                        .iter()
+                        .filter(|(peer, _)| {
+                            dialing.len() < MAX_DIALS && !dialing.contains(peer.as_str())
+                        })
+                        .map(|(_, (due, _))| *due)
+                        .min()
+                };
                 drop(engine);
                 tokio::select! {
                     _ = wake.notified() => {
@@ -453,6 +515,9 @@ impl Engine {
                             *delay = BACKOFF_START;
                         }
                     }
+                    // A link or a dial just ended: a device not yet waiting is
+                    // dialed at once, without hurrying the others.
+                    _ = check.notified() => {}
                     _ = async {
                         match next {
                             Some(due) => tokio::time::sleep_until(due.max(tokio::time::Instant::now() + Duration::from_millis(100))).await,
@@ -482,7 +547,7 @@ impl Engine {
         while let Some(result) = attempts.join_next().await {
             if let Ok(Ok((stream, address))) = result {
                 attempts.abort_all();
-                self.register_connection(stream, address, deadline, None)
+                self.register_connection(stream, Link::Redial(address), deadline, None)
                     .await?;
                 return Ok(());
             }

@@ -272,7 +272,12 @@ impl Engine {
                 candidates.abort_all();
                 let receipt = self
                     .clone()
-                    .register_connection(stream, address, deadline, Some(invitation.claim()))
+                    .register_connection(
+                        stream,
+                        Link::Ip(address),
+                        deadline,
+                        Some(invitation.claim()),
+                    )
                     .await?;
                 // The receipt exists only after the issuer acknowledged the
                 // one-time secret over a connection pinned to the identity in

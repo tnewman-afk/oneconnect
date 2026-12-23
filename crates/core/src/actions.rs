@@ -196,7 +196,8 @@ impl Engine {
                 );
             };
             if state.open_requests.len() < 8 {
-                state.quiet().open_requests.push((peer.into(), url));
+                // Not quiet: a platform waiting on state changes (the Android pump) wakes for it.
+                state.open_requests.push((peer.into(), url));
             }
             drop(state);
             self.actions_ready.notify_one();
@@ -204,7 +205,7 @@ impl Engine {
         }
         if !lasting(kind) {
             if state.lock_requests.len() < 8 && !state.lock_requests.iter().any(|p| p == peer) {
-                state.quiet().lock_requests.push(peer.into());
+                state.lock_requests.push(peer.into());
             }
             drop(state);
             self.actions_ready.notify_one();

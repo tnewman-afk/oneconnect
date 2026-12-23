@@ -388,6 +388,128 @@ fn a_restarted_device_reconnects_within_three_seconds_without_discovery() {
 }
 
 #[test]
+fn a_dropped_link_is_dialed_again_at_once_while_both_devices_stay_up() {
+    let root = tempfile::tempdir().unwrap();
+    let a = engine(root.path(), "A");
+    let b = engine(root.path(), "B");
+    pair(&a, &b);
+    let (a_id, b_id) = (a.snapshot().local_device.id, b.snapshot().local_device.id);
+    // Let the reconnect loops settle into their idle wait first.
+    std::thread::sleep(Duration::from_millis(700));
+    let session = lock(&a.state).sessions.get(&b_id).cloned().unwrap();
+    let first = session.id.clone();
+    for handle in lock(&session.abort).drain(..) {
+        handle.abort();
+    }
+    let elapsed = until(Duration::from_secs(5), || {
+        let current = lock(&a.state).sessions.get(&b_id).map(|s| s.id.clone());
+        current.is_some_and(|id| id != first) && peer(&a, &b_id).online && peer(&b, &a_id).online
+    });
+    assert!(elapsed < Duration::from_secs(5), "{elapsed:?}");
+    a.stop();
+    b.stop();
+}
+
+#[test]
+fn a_forgotten_device_hears_it_and_does_not_ask_to_pair_again() {
+    let root = tempfile::tempdir().unwrap();
+    let a = engine(root.path(), "A");
+    let b = engine(root.path(), "B");
+    pair(&a, &b);
+    let (aid, bid) = (a.identity.id.clone(), b.identity.id.clone());
+    a.unpair(&bid).unwrap();
+    assert!(!peer(&a, &bid).online && !peer(&a, &bid).paired);
+    until(Duration::from_secs(1), || {
+        !peer(&b, &aid).paired && !peer(&b, &aid).online
+    });
+    // Long enough for the immediate redial a dropped link gets.
+    std::thread::sleep(Duration::from_millis(1500));
+    for engine in [&a, &b] {
+        assert!(engine.snapshot().pairing_requests.is_empty());
+        assert!(engine.snapshot().peers.iter().all(|p| !p.online));
+    }
+    a.stop();
+    b.stop();
+}
+
+#[test]
+fn a_device_forgotten_while_away_drops_the_pairing_without_a_prompt() {
+    let root = tempfile::tempdir().unwrap();
+    let port = free_ports(1);
+    let a = Engine::start(config(root.path(), "A", port)).unwrap();
+    let b = engine(root.path(), "B");
+    pair(&a, &b);
+    let (aid, bid) = (a.identity.id.clone(), b.identity.id.clone());
+    b.stop();
+    drop(b);
+    until(Duration::from_secs(5), || !peer(&a, &bid).online);
+    a.unpair(&bid).unwrap();
+    let b = engine(root.path(), "B");
+    assert!(peer(&b, &aid).paired, "it has not heard yet");
+    until(Duration::from_secs(5), || !peer(&b, &aid).paired);
+    until(Duration::from_secs(1), || {
+        a.snapshot().pairing_requests.is_empty() && !peer(&a, &bid).online
+    });
+    assert!(b.snapshot().pairing_requests.is_empty());
+    // A person connecting still gets the prompt on both devices.
+    b.connect(&address(&a)).unwrap();
+    until(Duration::from_secs(5), || {
+        a.snapshot().pairing_requests.len() == 1 && b.snapshot().pairing_requests.len() == 1
+    });
+    // Declining reaches the other device as well.
+    let request = a.snapshot().pairing_requests[0].id.clone();
+    a.reject_pairing(&request).unwrap();
+    until(Duration::from_secs(1), || {
+        b.snapshot().pairing_requests.is_empty()
+    });
+    a.stop();
+    b.stop();
+}
+
+#[test]
+fn nothing_queued_reaches_a_device_after_it_is_forgotten() {
+    let root = tempfile::tempdir().unwrap();
+    let a = engine(root.path(), "A");
+    let b = engine(root.path(), "B");
+    pair(&a, &b);
+    let (aid, bid) = (a.identity.id.clone(), b.identity.id.clone());
+    let session = lock(&a.state).sessions.get(&bid).cloned().unwrap();
+    {
+        // While the state is held the writer cannot send, so these stay queued.
+        let state = lock(&a.state);
+        for index in 0..8 {
+            session
+                .tx
+                .try_send(Frame::Control(Control::Text {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    text: format!("queued {index}"),
+                    kind: "text".into(),
+                }))
+                .unwrap();
+        }
+        *lock(&session.last_word) = Some(Control::Unpair);
+        drop(state);
+    }
+    a.unpair(&bid).unwrap();
+    until(Duration::from_secs(1), || !peer(&b, &aid).paired);
+    until(Duration::from_secs(1), || {
+        session.reader_done.load(Ordering::SeqCst)
+    });
+    assert!(session.bye_written.load(Ordering::SeqCst));
+    assert!(b.snapshot().received_messages().is_empty());
+    a.stop();
+    b.stop();
+}
+
+#[test]
+fn phones_slow_down_further_than_pcs_when_a_device_stays_away() {
+    assert_eq!(sync::backoff_limit("desktop"), sync::BACKOFF_LIMIT);
+    assert_eq!(sync::backoff_limit("laptop"), sync::BACKOFF_LIMIT);
+    assert_eq!(sync::backoff_limit("phone"), sync::MOBILE_BACKOFF_LIMIT);
+    assert_eq!(sync::backoff_limit("tablet"), sync::MOBILE_BACKOFF_LIMIT);
+}
+
+#[test]
 fn simultaneous_dials_settle_on_one_session_on_both_sides() {
     let root = tempfile::tempdir().unwrap();
     let a = engine(root.path(), "A");

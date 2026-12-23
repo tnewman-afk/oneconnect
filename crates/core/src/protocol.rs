@@ -11,7 +11,7 @@ pub const MAX_FRAME: usize = CHUNK_SIZE + 17;
 pub const MAX_FILE_SIZE: u64 = 10 * 1024 * 1024 * 1024;
 pub const MAX_TEXT: usize = 32 * 1024;
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) enum Control {
     Hello {
