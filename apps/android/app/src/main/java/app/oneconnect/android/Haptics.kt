@@ -18,14 +18,25 @@ internal object Haptics {
     private var pending: Runnable? = null
 
     fun attach(view: View) { host = WeakReference(view) }
-    fun detach(view: View) { if (host?.get() === view) host = null }
+    fun detach(view: View) {
+        if (host?.get() !== view) return
+        pending?.let(view::removeCallbacks)
+        pending = null
+        host = null
+    }
 
     /** Plays on the next frame; a tap followed at once by its command's confirm plays only the confirm. */
     fun play(kind: Kind) {
         val view = host?.get() ?: return
         view.post {
+            if (host?.get() !== view) return@post
             pending?.let(view::removeCallbacks)
-            val next = Runnable { view.performHapticFeedback(constant(kind, Build.VERSION.SDK_INT)) }
+            val next = Runnable {
+                if (host?.get() === view) {
+                    pending = null
+                    view.performHapticFeedback(constant(kind, Build.VERSION.SDK_INT))
+                }
+            }
             pending = next
             view.post(next)
         }

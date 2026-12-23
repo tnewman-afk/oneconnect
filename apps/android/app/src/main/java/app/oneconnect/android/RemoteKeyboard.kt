@@ -1,6 +1,7 @@
 package app.oneconnect.android
 
 import android.inputmethodservice.InputMethodService
+import android.text.InputType
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -20,8 +21,8 @@ import kotlinx.serialization.json.put
  */
 class RemoteKeyboard : InputMethodService() {
     companion object {
-        @Volatile var instance: RemoteKeyboard? = null
-            private set
+        @Volatile private var current: java.lang.ref.WeakReference<RemoteKeyboard>? = null
+        val instance: RemoteKeyboard? get() = current?.get()
 
         /** Key names shared with the desktop (crates/daemon/src/channels.rs KEYS). */
         private val KEYS = mapOf(
@@ -32,20 +33,34 @@ class RemoteKeyboard : InputMethodService() {
         )
 
         /** Text a PC typed: control characters other than new lines are dropped, as on the desktop. */
-        fun clean(text: String): String = text.take(500).filter { !it.isISOControl() || it == '\n' }
+        fun clean(text: String): String = text.take(500).dropLastWhile { it.isHighSurrogate() }.filter { !it.isISOControl() || it == '\n' }
+        fun supported(inputType: Int): Boolean {
+            val variation = inputType and InputType.TYPE_MASK_VARIATION
+            return when (inputType and InputType.TYPE_MASK_CLASS) {
+                InputType.TYPE_CLASS_TEXT -> variation != InputType.TYPE_TEXT_VARIATION_PASSWORD &&
+                    variation != InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD &&
+                    variation != InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                InputType.TYPE_CLASS_NUMBER -> variation != InputType.TYPE_NUMBER_VARIATION_PASSWORD
+                else -> inputType != InputType.TYPE_NULL
+            }
+        }
         fun keyCode(name: String): Int? = KEYS[name]
     }
 
     private var typing = false
+    private var status: TextView? = null
 
     override fun onCreate() {
         super.onCreate()
-        instance = this
+        current = java.lang.ref.WeakReference(this)
     }
 
     override fun onDestroy() {
-        instance = null
-        publish(false)
+        if (instance === this) {
+            current = null
+            publish(false)
+        }
+        status = null
         super.onDestroy()
     }
 
@@ -54,7 +69,8 @@ class RemoteKeyboard : InputMethodService() {
         gravity = Gravity.CENTER_VERTICAL
         val padding = (12 * resources.displayMetrics.density).toInt()
         setPadding(padding, padding, padding, padding)
-        addView(TextView(context).apply { text = getString(R.string.keyboard_ready) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        status = TextView(context)
+        addView(status, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         addView(Button(context).apply {
             text = getString(R.string.keyboard_switch)
             setOnClickListener { if (!switchToPreviousInputMethod()) getSystemService(InputMethodManager::class.java).showInputMethodPicker() }
@@ -63,8 +79,9 @@ class RemoteKeyboard : InputMethodService() {
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        typing = true
-        publish(true)
+        typing = info != null && supported(info.inputType)
+        status?.setText(if (typing) R.string.keyboard_ready else R.string.keyboard_private_field)
+        publish(typing)
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -75,14 +92,16 @@ class RemoteKeyboard : InputMethodService() {
 
     /** Called on the main thread for a PC allowed to type here. */
     fun type(text: String): Boolean {
-        if (!typing) return false
+        if (!typing || currentInputEditorInfo?.let { supported(it.inputType) } != true) return false
         clean(text).takeIf { it.isNotEmpty() }?.let { currentInputConnection?.commitText(it, 1) }
         return true
     }
 
     /** Whether the key was typed; other keys go to remote control. */
     fun key(name: String): Boolean {
-        val code = keyCode(name)?.takeIf { typing } ?: return false
+        val code = keyCode(name) ?: return false
+        if (isInputViewShown && (!typing || currentInputEditorInfo?.let { supported(it.inputType) } != true)) return true
+        if (!typing) return false
         sendDownUpKeyEvents(code)
         return true
     }

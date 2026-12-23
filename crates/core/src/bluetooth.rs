@@ -19,6 +19,17 @@ impl Engine {
     /// Run a session over a Bluetooth stream the platform opened. `dialed`
     /// means this device connected (it speaks first, as a TLS client).
     pub fn attach_bluetooth<IO: SessionIo>(self: &Arc<Self>, io: IO, dialed: bool) {
+        self.attach_bluetooth_attempt(io, dialed, None);
+    }
+
+    /// A locally initiated pairing attempt can select its own code even when
+    /// other devices connect at the same time. The ID never leaves this host.
+    pub fn attach_bluetooth_attempt<IO: SessionIo>(
+        self: &Arc<Self>,
+        io: IO,
+        dialed: bool,
+        attempt: Option<uuid::Uuid>,
+    ) {
         if self.stopped.load(Ordering::SeqCst) {
             return;
         }
@@ -37,7 +48,13 @@ impl Engine {
                     tokio::time::timeout(Duration::from_secs(15), acceptor.accept(io)).await??,
                 )
             };
-            e.run_session(stream, Link::Bluetooth, None, None).await
+            e.run_session(
+                stream,
+                Link::Bluetooth(attempt.filter(|_| dialed)),
+                None,
+                None,
+            )
+            .await
         });
         self.track_task(task.abort_handle());
     }
@@ -47,6 +64,13 @@ impl Engine {
     /// token, then copies bytes between it and the Bluetooth socket. Anything
     /// else that connects first, or sends the wrong token, is dropped.
     pub fn bluetooth_bridge(self: &Arc<Self>, dialed: bool) -> Result<(u16, String)> {
+        self.bluetooth_bridge_attempt(dialed, None)
+    }
+    pub fn bluetooth_bridge_attempt(
+        self: &Arc<Self>,
+        dialed: bool,
+        attempt: Option<uuid::Uuid>,
+    ) -> Result<(u16, String)> {
         let listener = self
             .runtime
             .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))?;
@@ -71,7 +95,7 @@ impl Engine {
                 if matches!(read, Ok(Ok(_)))
                     && bool::from(subtle::ConstantTimeEq::ct_eq(&given[..], &token[..]))
                 {
-                    e.attach_bluetooth(stream, dialed);
+                    e.attach_bluetooth_attempt(stream, dialed, attempt);
                     return;
                 }
             }

@@ -475,6 +475,7 @@ fn queued_pairing_until(
         verification_code: "12345 67890".into(),
         approved_locally: false,
         from_code: false,
+        bluetooth_attempt: None,
     });
     state.sessions.insert(peer_id.clone(), session.clone());
     (peer_id, session, rx)

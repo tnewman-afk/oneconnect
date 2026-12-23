@@ -2,6 +2,10 @@
 
 For the next agent picking up this work. Read the latest follow-up first, then `plan.md` → phase progress (§14). Earlier sections retain the history of their own verification.
 
+## 11 December 2026
+
+See the [release review](docs/RELEASE_READINESS.md) for changes since the October build, verification and open hardware and distribution checks. Dispatched Android sends now have startup recovery. The remaining picker queue is still tied to the process.
+
 ## 29 October, night: Phase 4 built (branch `phase-4b`)
 
 Every Phase 4 item is built; `plan.md` → Phase 4 table has each one's scope, tests and what is left. What still stands between Phase 4 and its gate:

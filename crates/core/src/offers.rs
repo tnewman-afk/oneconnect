@@ -17,6 +17,7 @@ const OUTBOX_LIFETIME: u64 = 7 * 86_400;
 const OUTBOX_LIMIT: usize = 100;
 const OUTBOX_FILE: &str = "outbox.bin";
 
+#[derive(Clone)]
 pub(crate) struct PendingOffer {
     pub peer: String,
     pub name: String,
@@ -49,7 +50,14 @@ impl Engine {
         sha256: &str,
         files: Option<u32>,
     ) -> bool {
-        if state.pending_offers.len() >= OFFER_LIMIT {
+        if state.pending_offers.len() >= OFFER_LIMIT
+            || state.pending_offers.contains_key(id)
+            || state.accepted_offers.contains_key(id)
+            || state.snapshot.transfers.iter().any(|t| {
+                t.id == id
+                    && !(t.peer_id == peer && t.direction == "receive" && t.status == "failed")
+            })
+        {
             return false;
         }
         state.pending_offers.insert(
@@ -76,38 +84,39 @@ impl Engine {
     }
     /// The person's answer. Accepting still requires the files grant.
     pub fn answer_file_offer(&self, id: &str, accept: bool) -> Result<()> {
-        let (session, frame) = {
-            let mut state = lock(&self.state);
-            let offer = state
-                .pending_offers
-                .remove(id)
-                .context("This file offer has ended")?;
-            state.snapshot.file_offers.retain(|o| o.id != id);
-            let session = state
-                .sessions
-                .get(&offer.peer)
-                .filter(|s| s.authorized.load(Ordering::SeqCst) || s.guest.load(Ordering::SeqCst))
-                .cloned();
-            // A guest's offer (guest.rs) is allowed by the person's answer alone.
-            let allowed = state
-                .trusted
-                .get(&offer.peer)
-                .is_some_and(|p| p.permissions.receive_files)
-                || session
-                    .as_ref()
-                    .is_some_and(|s| s.guest.load(Ordering::SeqCst));
-            if accept && allowed && session.is_some() && offer.files.is_some() {
-                let files = offer.files.unwrap_or_default();
-                let control = self.accept_folder(
-                    &mut state,
-                    &offer.peer,
-                    id,
-                    &offer.name,
-                    files,
-                    offer.size,
-                )?;
-                (session, control)
-            } else if accept && allowed && session.is_some() {
+        let mut state = lock(&self.state);
+        Self::expire_offers(&mut state);
+        let offer = state
+            .pending_offers
+            .get(id)
+            .cloned()
+            .context("This file offer has ended")?;
+        let session = state
+            .sessions
+            .get(&offer.peer)
+            .cloned()
+            .context("Device disconnected")?;
+        let allowed = Self::current_guest(&state, &offer.peer, &session)
+            || (session.authorized.load(Ordering::SeqCst)
+                && state
+                    .trusted
+                    .get(&offer.peer)
+                    .is_some_and(|p| p.permissions.receive_files));
+        // Keep the question actionable if the outgoing queue is full.
+        let permit = session
+            .tx
+            .try_reserve()
+            .context("Device is busy or disconnected")?;
+        let frame = if accept && allowed {
+            if let Some(files) = offer.files {
+                self.accept_folder(&mut state, &offer.peer, id, &offer.name, files, offer.size)?
+            } else {
+                state.snapshot.transfers.retain(|t| {
+                    !(t.id == id
+                        && t.peer_id == offer.peer
+                        && t.direction == "receive"
+                        && t.status == "failed")
+                });
                 Self::add_transfer_locked(
                     &mut state,
                     Transfer {
@@ -124,29 +133,79 @@ impl Engine {
                     },
                 )?;
                 state.accepted_offers.insert(id.into(), offer);
-                (session, Control::FileAccept { id: id.into() })
-            } else {
-                let error = if allowed {
-                    OFFER_DECLINED
-                } else {
-                    FILE_PERMISSION_DENIED
-                };
-                (
-                    session,
-                    Control::FileResult {
-                        id: id.into(),
-                        ok: false,
-                        error: Some(error.into()),
-                    },
-                )
+                Control::FileAccept { id: id.into() }
+            }
+        } else {
+            Control::FileResult {
+                id: id.into(),
+                ok: false,
+                error: Some(
+                    if allowed {
+                        OFFER_DECLINED
+                    } else {
+                        FILE_PERMISSION_DENIED
+                    }
+                    .into(),
+                ),
             }
         };
-        if let Some(session) = session {
-            session
-                .tx
-                .try_send(Frame::Control(frame))
-                .context("Device is busy or disconnected")?;
+        state.pending_offers.remove(id);
+        state.snapshot.file_offers.retain(|o| o.id != id);
+        permit.send(Frame::Control(frame));
+        ensure!(!accept || allowed, "This file offer has ended");
+        Ok(())
+    }
+    /// A different session must obtain its own acceptance.
+    pub(crate) fn clear_offers(state: &mut State, peer: &str) {
+        state.pending_offers.retain(|_, o| o.peer != peer);
+        state.accepted_offers.retain(|_, o| o.peer != peer);
+        state.snapshot.file_offers.retain(|o| o.peer_id != peer);
+    }
+    /// The first data frame starts a manually accepted file. For an empty
+    /// file FileEnd itself is the first frame.
+    pub(crate) fn begin_accepted(
+        &self,
+        peer: &str,
+        session: &Arc<Session>,
+        id: &str,
+        incoming: &mut resume::IncomingFiles,
+    ) -> Result<()> {
+        if incoming.contains_key(id) {
+            return Ok(());
         }
+        let mut state = lock(&self.state);
+        ensure!(
+            state
+                .sessions
+                .get(peer)
+                .is_some_and(|s| Arc::ptr_eq(s, session)),
+            "Device disconnected"
+        );
+        if !state
+            .accepted_offers
+            .get(id)
+            .is_some_and(|o| o.peer == peer)
+        {
+            return Ok(());
+        }
+        ensure!(incoming.len() < 4, "Too many incoming files");
+        let offer = state
+            .accepted_offers
+            .remove(id)
+            .context("File offer ended")?;
+        drop(state);
+        let partial =
+            resume::partial_path(&self.config.receive_dir, peer, &offer.sha256, offer.size);
+        let resumable =
+            self.peer_lists(peer, "files.resume") && !incoming.values().any(|f| f.temp == partial);
+        let file = self.open_incoming(
+            resumable.then_some(peer),
+            false,
+            &offer.name,
+            offer.size,
+            &offer.sha256,
+        )?;
+        incoming.insert(id.into(), file);
         Ok(())
     }
     /// Offers nobody answered are declined; runs with housekeeping.
@@ -250,9 +309,7 @@ impl Engine {
         {
             message.delivery = Some("sent".into());
         }
-        let outbox = state.outbox.clone();
-        drop(state);
-        self.save_outbox(&outbox);
+        self.save_outbox(&state.outbox);
     }
     fn expire_outbox(state: &mut State) {
         let oldest = now().saturating_sub(OUTBOX_LIFETIME);

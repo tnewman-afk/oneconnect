@@ -398,8 +398,11 @@ export interface StringParams {
   "bluetooth.pcHelp": undefined;
   "bluetooth.over": undefined;
   "bluetooth.offHere": undefined;
+  "bluetooth.offPhone": undefined;
   "bluetooth.none": undefined;
-  "bluetooth.help": undefined;
+  "bluetooth.pairHelp": undefined;
+  "bluetooth.unavailable": undefined;
+  "settings.pcLoadError": undefined;
   "bluetooth.paired": undefined;
   "bluetooth.connecting": undefined;
   "bluetooth.connected": undefined;
@@ -409,6 +412,7 @@ export interface StringParams {
   "bluetooth.pairNew": undefined;
   "bluetooth.needPermission": undefined;
   "bluetooth.allow": undefined;
+  "bluetooth.help": undefined;
   "pen.title": undefined;
   "pen.help": { "device": string | number };
   "pen.area": { "device": string | number };
@@ -427,6 +431,7 @@ export interface StringParams {
   "youCan.typeOn": undefined;
   "keyboard.name": undefined;
   "keyboard.ready": undefined;
+  "keyboard.privateField": undefined;
   "keyboard.switch": undefined;
   "keyboard.setup": undefined;
   "keyboard.setupHelp": undefined;
@@ -746,6 +751,7 @@ export interface StringParams {
   "notify.offer": { "device": string | number; "file": string | number };
   "notify.offerBody": undefined;
   "offer.title": { "device": string | number; "file": string | number };
+  "offer.folder": { "count": number };
   "offer.size": { "size": string | number };
   "offer.accept": undefined;
   "offer.decline": undefined;
@@ -906,6 +912,9 @@ export interface StringParams {
   "phone.saveFailed": undefined;
   "phone.openFailed": undefined;
   "phone.folderUnreadable": undefined;
+  "phone.duplicateFolderName": undefined;
+  "phone.folderTooDeep": undefined;
+  "phone.folderTooMany": undefined;
   "phone.fileGone": undefined;
   "phone.downloadsUnavailable": undefined;
   "phone.identityDamaged": undefined;
@@ -2619,7 +2628,7 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
     "OneConnect remote control"
   ],
   "remote.serviceDescription": [
-    "Lets PCs you allow to type on this phone also press Back, Home and Recents, move between items, use media keys and point and tap. Nothing on screen is read or sent anywhere."
+    "Lets devices you allow to type here navigate, tap and control media while this device is unlocked. Remote typing requires the OneConnect keyboard."
   ],
   "remote.setup": [
     "Turn on remote control"
@@ -2636,7 +2645,7 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
     "Turn on remote control?"
   ],
   "remote.disclosureBody": [
-    "OneConnect uses Android’s accessibility service to press Back, Home and Recents, move between items, play media and tap on this phone, only for devices you let type here and only while you are connected. It does not read what is on the screen or collect anything. You can turn it off in Accessibility settings at any time."
+    "While this device is unlocked, connected devices with input permission can tap, navigate between apps and control media. On Android 12 and earlier, OneConnect uses the layout of controls to move focus. It doesn’t send screen content to the other device. Typing requires the OneConnect keyboard. You can turn remote control off in Accessibility settings."
   ],
   "remote.disclosureAgree": [
     "Open settings"
@@ -2762,11 +2771,20 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   "bluetooth.offHere": [
     "Bluetooth is off in Settings on this PC."
   ],
+  "bluetooth.offPhone": [
+    "Turn on Bluetooth in OneConnect settings to connect without Wi‑Fi."
+  ],
   "bluetooth.none": [
     "No paired Bluetooth devices yet. Pair the other device in this device’s Bluetooth settings first, then it shows here."
   ],
-  "bluetooth.help": [
-    "PCs paired with this phone in Bluetooth settings can reach it without a network. Large files wait for Wi‑Fi. Starts with the next connection."
+  "bluetooth.pairHelp": [
+    "Works without Wi‑Fi. Open OneConnect on the other device and turn on Bluetooth."
+  ],
+  "bluetooth.unavailable": [
+    "Couldn’t refresh Bluetooth devices. Check Bluetooth and try again."
+  ],
+  "settings.pcLoadError": [
+    "Couldn’t load Bluetooth, quick actions or shared folders."
   ],
   "bluetooth.paired": [
     "Paired in Bluetooth settings"
@@ -2804,6 +2822,9 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "bluetooth.allow": [
     "Allow"
+  ],
+  "bluetooth.help": [
+    "PCs paired with this phone in Bluetooth settings can connect without Wi‑Fi. Use Wi‑Fi for files larger than 32 MB."
   ],
   "pen.title": [
     "Drawing tablet"
@@ -2884,6 +2905,9 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   "keyboard.ready": [
     "Ready for typing from your PC"
   ],
+  "keyboard.privateField": [
+    "Remote typing is off for this field. Switch keyboards to type here."
+  ],
   "keyboard.switch": [
     "Switch keyboard"
   ],
@@ -2934,7 +2958,7 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
     "Receive from anyone nearby"
   ],
   "guest.help": [
-    "For 10 minutes, devices you haven’t paired can send you files. You accept or decline each one; they get no other access."
+    "For 10 minutes, unpaired devices can offer files. You accept or decline each file. Guests get no other access."
   ],
   "guest.open": [
     "Open for 10 minutes"
@@ -2987,7 +3011,7 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
     }
   ],
   "type.area": [
-    "Select here and type. Keys go to the field selected on the other device."
+    "Select here to type. Press Tab to leave."
   ],
   "type.help": [
     "Typing goes to the field selected on ",
@@ -2998,12 +3022,12 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
     "."
   ],
   "type.notReady": [
-    "Choose the OneConnect keyboard on ",
+    "To type on ",
     {
       "type": "arg",
       "name": "device"
     },
-    " to type there."
+    ", choose the OneConnect keyboard and tap a text field. Password fields are blocked."
   ],
   "type.failed": [
     "Couldn’t type on ",
@@ -4297,6 +4321,29 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
       "name": "file"
     }
   ],
+  "offer.folder": [
+    "Folder with ",
+    {
+      "type": "plural",
+      "name": "count",
+      "branches": {
+        "one": [
+          {
+            "type": "count",
+            "name": "count"
+          },
+          " file"
+        ],
+        "other": [
+          {
+            "type": "count",
+            "name": "count"
+          },
+          " files"
+        ]
+      }
+    }
+  ],
   "offer.size": [
     {
       "type": "arg",
@@ -4891,6 +4938,15 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "phone.folderUnreadable": [
     "This folder couldn’t be opened."
+  ],
+  "phone.duplicateFolderName": [
+    "Two items would share the same name. Rename one and try again."
+  ],
+  "phone.folderTooDeep": [
+    "Choose a folder with at most 16 levels."
+  ],
+  "phone.folderTooMany": [
+    "Choose a folder with at most 10,000 files."
   ],
   "phone.fileGone": [
     "This file is no longer available."

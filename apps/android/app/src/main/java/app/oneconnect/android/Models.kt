@@ -34,7 +34,7 @@ fun lowBatteryNow(before: Peer?, now: Peer): Int? {
     val capabilities: Map<String, Int>? = null)
 /** [fromCode]: made by scanning a code, so one "Add …?" question replaces the comparison. */
 @Serializable data class PairingRequest(val id: String, val peerId: String, val peerName: String, val verificationCode: String, val approvedLocally: Boolean = false,
-    val fromCode: Boolean = false)
+    val fromCode: Boolean = false, val bluetoothAttempt: String? = null)
 @Serializable data class ConnectReceipt(val peerId: String, val sessionId: String, val pairingRequestId: String?, val paired: Boolean)
 @Serializable data class Transfer(val id: String, val peerId: String, val fileName: String, val totalBytes: Long = 0, val transferredBytes: Long = 0, val direction: String = "", val status: String = "", val error: String? = null,
     /** Local start time in seconds; older engines omit it. */

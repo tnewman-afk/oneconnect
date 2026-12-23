@@ -50,6 +50,38 @@ fn status(engine: &Engine, id: &str) -> String {
 }
 
 #[test]
+fn an_offer_cannot_be_replaced_and_revoking_files_dismisses_it() {
+    let root = tempfile::tempdir().unwrap();
+    let (a, b) = (engine(root.path(), "A"), engine(root.path(), "B"));
+    pair(&a, &b);
+    let sender = a.snapshot().local_device.id;
+    b.set_permission(&sender, "files", "ask").unwrap();
+    let id = a
+        .send_file(
+            &b.snapshot().local_device.id,
+            &file(root.path(), "report.pdf"),
+        )
+        .unwrap();
+    until(|| status(&a, &id) == "waiting");
+    assert!(!Engine::hold_offer(
+        &mut lock(&b.state),
+        "other",
+        &id,
+        "other.pdf",
+        0,
+        "",
+        None
+    ));
+    assert_eq!(b.snapshot().file_offers[0].peer_id, sender);
+    b.set_permission(&sender, "files", "block").unwrap();
+    assert!(b.snapshot().file_offers.is_empty());
+    assert!(b.answer_file_offer(&id, true).is_err());
+    until(|| status(&a, &id) == "failed");
+    a.stop();
+    b.stop();
+}
+
+#[test]
 fn ask_each_time_waits_for_accept_then_receives() {
     let root = tempfile::tempdir().unwrap();
     let sender = engine(root.path(), "Laptop");

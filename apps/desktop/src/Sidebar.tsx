@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import type { KeyboardEvent } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
 import { Check, ClipboardPaste, FileUp, HelpCircle, History, LoaderCircle, Pencil, Plus, Settings2, Users, X } from 'lucide-react';
 import { Brand, DeviceIcon, StatusDot, deviceTypeLabel, presenceOf } from './components';
 import BatteryStatus from './BatteryStatus';
@@ -11,6 +11,7 @@ import * as service from './service';
 
 export type View = { kind: 'device'; id: string; settings?: boolean } | { kind: 'group'; id: string } | { kind: 'activity' } | { kind: 'settings' } | { kind: 'home' };
 interface Props {
+  notices?: ReactNode;
   data?: Snapshot;
   available: boolean;
   view: View;
@@ -39,7 +40,7 @@ export function deviceAccessibleName(peer: Peer, available: boolean, name: strin
   return parts.join(', ');
 }
 
-export default function Sidebar({ data, available, view, nicknames, unread, renamePending, renameError, filesBusy, onRename, onClearRenameError, onSelect, onAdd, onHelp, onSendFiles, onSendClipboard, onCreateGroup }: Props) {
+export default function Sidebar({ notices, data, available, view, nicknames, unread, renamePending, renameError, filesBusy, onRename, onClearRenameError, onSelect, onAdd, onHelp, onSendFiles, onSendClipboard, onCreateGroup }: Props) {
   const [editing, setEditing] = useState<string>();
   const [creating, setCreating] = useState<string>();
   const groups = data?.groups ?? [];
@@ -71,6 +72,7 @@ export default function Sidebar({ data, available, view, nicknames, unread, rena
   }
   return <aside className="sidebar" aria-label={t('nav.sidebar')}>
     <div className="sidebar-brand"><Brand /></div>
+    {notices}
     <section className="this-device" aria-label={t('local.thisPc')}>
       <span className="identity-label">{t('local.thisPc')}</span>
       {editing === undefined ? <div className="this-device-name"><strong title={localName}>{localName || t('local.starting')}</strong><button className="icon-button" disabled={!available} aria-label={t('local.rename')} onClick={() => { onClearRenameError(); setEditing(localName); }}><Pencil size={15} /></button></div>

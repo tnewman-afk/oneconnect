@@ -68,6 +68,10 @@ impl Engine {
     }
     /// Waits for room to tell the device, as a full queue must not lose the Cancel.
     async fn end_send(&self, id: &str, session: Option<&Arc<Session>>, error: &str) {
+        // Shutdown aborts the worker. A durable send still belongs to the next run.
+        if self.stopped.load(Ordering::SeqCst) {
+            return;
+        }
         if self.transfer_status(id) != "failed" {
             self.update_transfer(id, "failed", None, Some(error.into()));
         }
@@ -88,7 +92,9 @@ impl Engine {
             .find(|s| s.id == id)
             .map_or(0, |s| s.queued_at + SEND_LIFETIME);
         while now() < expires && !self.stopped.load(Ordering::SeqCst) {
-            if self.transfer_status(id) == "cancelled" {
+            if self.transfer_status(id) == "cancelled"
+                || !lock(&self.state).trusted.contains_key(peer)
+            {
                 return None;
             }
             if let Ok(session) = self.authorized_session(peer) {
@@ -104,31 +110,48 @@ impl Engine {
             return;
         }
         let mut state = lock(&self.state);
-        if state.sends.len() >= SENDS_LIMIT {
+        if state.sends.len() >= SENDS_LIMIT || !state.trusted.contains_key(&send.peer) {
             return;
         }
         state.sends.push(send);
-        let sends = state.sends.clone();
-        drop(state);
-        self.save_sends(&sends);
+        // Serialize writes with mutations so an older worker cannot restore a
+        // cancelled item or remove a newer send.
+        self.save_sends(&state.sends);
+    }
+    /// Private host API for reclaiming staged Android sources after process death.
+    pub fn pending_send_sources(&self) -> BTreeMap<String, PathBuf> {
+        lock(&self.state)
+            .sends
+            .iter()
+            .map(|s| (s.id.clone(), s.path.clone()))
+            .collect()
     }
     pub(crate) fn forget_send(&self, id: &str) {
         let mut state = lock(&self.state);
+        self.forget_send_locked(&mut state, id);
+    }
+    pub(crate) fn forget_send_locked(&self, state: &mut State, id: &str) {
         if !state.sends.iter().any(|s| s.id == id) {
             return;
         }
         state.sends.retain(|s| s.id != id);
-        let sends = state.sends.clone();
-        drop(state);
-        self.save_sends(&sends);
+        self.save_sends(&state.sends);
     }
     /// Forgetting a device drops the sends waiting for it.
-    pub(crate) fn forget_sends_to(&self, peer: &str) {
-        let mut state = lock(&self.state);
+    pub(crate) fn forget_sends_to(&self, state: &mut State, peer: &str) {
         state.sends.retain(|s| s.peer != peer);
-        let sends = state.sends.clone();
-        drop(state);
-        self.save_sends(&sends);
+        for transfer in &mut state.snapshot.transfers {
+            if transfer.peer_id == peer
+                && transfer.direction == "send"
+                && !matches!(
+                    transfer.status.as_str(),
+                    "complete" | "failed" | "cancelled"
+                )
+            {
+                transfer.status = "cancelled".into();
+            }
+        }
+        self.save_sends(&state.sends);
     }
     fn save_sends(&self, sends: &[PendingSend]) {
         let path = self.config.storage_dir.join(SENDS_FILE);
@@ -160,9 +183,7 @@ impl Engine {
             let items: Vec<PendingSend> = items
                 .into_iter()
                 .filter(|s| s.queued_at >= oldest && state.trusted.contains_key(&s.peer))
-                // A source that is gone (Android's staged copies are cleared
-                // when the app stops) has nothing left to send.
-                .filter(|s| s.path.exists())
+                .filter(|s| uuid::Uuid::parse_str(&s.id).is_ok() && s.path.exists())
                 .take(SENDS_LIMIT)
                 .collect();
             for send in &items {
@@ -187,9 +208,9 @@ impl Engine {
                 );
             }
             state.sends.clone_from(&items);
+            self.save_sends(&state.sends);
             items
         };
-        self.save_sends(&items);
         for send in items {
             if send.folder {
                 self.spawn_folder_send(send, None);

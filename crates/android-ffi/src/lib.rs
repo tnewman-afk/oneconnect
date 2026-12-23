@@ -281,6 +281,7 @@ fn dispatch(
             engine.download_shared_file(string(request, "peerId")?, string(request, "itemId")?)?;
             Ok(Value::Null)
         }
+        "pendingSendSources" => Ok(json!(engine.pending_send_sources())),
         "sendFile" => Ok(json!(engine.send_file(
             string(request, "peerId")?,
             &PathBuf::from(string(request, "path")?)
@@ -354,8 +355,9 @@ fn dispatch(
         }
         // A Bluetooth connection the app accepted: a one-time loopback port and token to hand it over.
         "bluetoothBridge" => {
-            let (port, token) =
-                engine.bluetooth_bridge(request["dialed"].as_bool().unwrap_or(false))?;
+            let attempt = request["attempt"].as_str().map(str::parse).transpose()?;
+            let (port, token) = engine
+                .bluetooth_bridge_attempt(request["dialed"].as_bool().unwrap_or(false), attempt)?;
             Ok(json!({ "port": port, "token": token }))
         }
         _ => bail!("Unknown action"),

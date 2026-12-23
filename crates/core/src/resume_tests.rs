@@ -272,6 +272,11 @@ fn a_restored_send_waits_for_an_offline_device_and_can_be_cancelled() {
     a.stop();
     let a = Engine::start(config(root.path(), "A", port)).unwrap();
     a.cancel_transfer(&second).unwrap();
+    assert!(
+        !sends_file(root.path(), "A").exists(),
+        "cancel must be durable before it returns"
+    );
+    assert!(a.pending_send_sources().is_empty());
     let b = Engine::start(config(root.path(), "B", port + 1)).unwrap();
     until(Duration::from_secs(5), || {
         b.snapshot().peers.iter().any(|p| p.id == aid && p.online)

@@ -9,9 +9,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -163,13 +165,17 @@ import kotlinx.coroutines.withContext
 
     if (showCode && state.running) ShowCodeDialog(state, onDismiss = { showCode = false }) { request -> showCode = false; onSelectPairingRequest(request) }
     // A Bluetooth connection from Add device: its new pairing request opens the code check by itself.
-    var bluetoothFrom by remember { mutableStateOf<Set<String>?>(null) }
-    LaunchedEffect(state.snapshot.pairingRequests, bluetoothFrom) {
-        val from = bluetoothFrom ?: return@LaunchedEffect
-        state.snapshot.pairingRequests.firstOrNull { it.id !in from }?.let { bluetoothFrom = null; onSelectPairingRequest(it.id) }
+    var bluetoothAttempt by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.snapshot.pairingRequests, bluetoothAttempt, state.running, addDevice) {
+        val attempt = bluetoothAttempt ?: return@LaunchedEffect
+        if (!state.running || addDevice) { bluetoothAttempt = null; return@LaunchedEffect }
+        BluetoothLink.matchRequest(state.snapshot.pairingRequests, attempt)?.let {
+            bluetoothAttempt = null
+            onSelectPairingRequest(it.id)
+        }
     }
     if (addDevice) AddDeviceSheet(state, onDismiss = { addDevice = false }, onScan = { addDevice = false; scanCode = true }, onShowCode = { addDevice = false; showCode = true },
-        onBluetoothConnected = { bluetoothFrom = state.snapshot.pairingRequests.map { it.id }.toSet(); addDevice = false }) { address ->
+        onBluetoothConnected = { bluetoothAttempt = it; addDevice = false }) { address ->
         addDevice = false
         onCommand("connect", listOf("address" to address))
     }
@@ -270,11 +276,20 @@ import kotlinx.coroutines.withContext
             confirmButton = { TextButton(onClick = onDismissConnectionFlow) { Text(stringResource(R.string.phone_close)) } })
     }
     // Ask before receiving: one offer at a time, oldest first.
-    snapshot.fileOffers.firstOrNull()?.let { offer ->
+    snapshot.fileOffers.firstOrNull()?.takeIf { state.running }?.let { offer ->
         val from = snapshot.peers.find { it.id == offer.peerId }?.name ?: stringResource(R.string.device_fallback_name)
         AlertDialog(onDismissRequest = { },
-            title = { Text(offer.guestName?.let { stringResource(R.string.offer_guest_title, it, offer.fileName) } ?: stringResource(R.string.offer_title, from, offer.fileName)) },
-            text = { Text(stringResource(R.string.offer_size, formatBytes(offer.size))) },
+            text = {
+                key(offer.id) {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(offer.guestName?.let { stringResource(R.string.offer_guest_title, it, offer.fileName) }
+                            ?: stringResource(R.string.offer_title, from, offer.fileName),
+                            style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                        offer.files?.let { Text(pluralStringResource(R.plurals.offer_folder, it, it)) }
+                        Text(stringResource(R.string.offer_size, formatBytes(offer.size)))
+                    }
+                }
+            },
             confirmButton = { Button(onClick = { onCommand("answerFileOffer", listOf("offerId" to offer.id, "accept" to "true")) }) { Text(stringResource(R.string.offer_accept)) } },
             dismissButton = { TextButton(onClick = { onCommand("answerFileOffer", listOf("offerId" to offer.id, "accept" to "false")) }) { Text(stringResource(R.string.offer_decline)) } })
     }

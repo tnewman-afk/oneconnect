@@ -1,6 +1,6 @@
 # Feature ledger
 
-Status at the first development alpha. **Implemented** means real source paths exist; validation is recorded separately in [VALIDATION.md](VALIDATION.md). **Partial** lists the implemented subset. **Planned** means no consumer implementation is claimed. Platform restrictions are recorded before enabling a feature.
+Historical snapshot of the first development alpha. See the [release review](RELEASE_READINESS.md) and [implementation progress](../plan.md) for later changes. **Implemented** means real source paths exist; validation is recorded separately in [VALIDATION.md](VALIDATION.md). **Partial** lists the implemented subset. **Planned** means no consumer implementation is claimed. Platform restrictions are recorded before enabling a feature.
 
 ## OneConnect alpha
 

@@ -40,7 +40,7 @@ object ConnectionRepository {
     private val queueScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private data class SelectedFile(val context: Context, val peerId: String, val uri: Uri, val expiresAt: Long, val releaseGrant: Boolean)
     private val fileQueue = OutgoingFileQueue<SelectedFile>(queueScope,
-        dispatch = { selection, progress, dispatched -> prepareAndDispatch(selection.context, selection.peerId, selection.uri, progress, dispatched, selection.expiresAt) },
+        dispatch = { selection, progress, dispatched -> prepareAndDispatch(selection.context, selection.peerId, selection.uri, progress, dispatched, selection.expiresAt, durable = true) },
         onFinished = { files -> releaseFileGrants(files) },
         awaitTransfer = { id -> waitForTransfer(id) },
         cancelTransfer = { id -> call("cancelTransfer", mapOf("transferId" to JsonPrimitive(id))); refresh() },
@@ -86,13 +86,18 @@ object ConnectionRepository {
                 runCatching {
                     if (!coldStartCleaned) {
                         runCatching { OutgoingFileStore.clearAbandoned(File(context.cacheDir, "outgoing")) }
-                        OutgoingTrees.clear(context)
-                        coldStartCleaned = true
+                        OutgoingFileStore.removeTree(File(context.cacheDir, "outgoing-extra").toPath())
                     }
                     DeviceIdentityVault.load(context).use { identity ->
                         val response = wireJson.parseToJsonElement(NativeBridge.startWithIdentity(config.toString(), identity.certificate, identity.privateKey)).jsonObject
                         response["error"]?.jsonPrimitive?.contentOrNull?.let { error(it) }
-                        wireJson.decodeFromJsonElement<Snapshot>(response.getValue("result"))
+                        val initial = wireJson.decodeFromJsonElement<Snapshot>(response.getValue("result"))
+                        if (!coldStartCleaned) {
+                            val pending = wireJson.decodeFromJsonElement<Map<String, String>>(callLocked("pendingSendSources"))
+                            runCatching { staged.recover(OutgoingTrees.durableRoot(context), pending) }
+                            coldStartCleaned = true
+                        }
+                        initial
                     }
                 }
             }, commit = { result ->
@@ -140,9 +145,6 @@ object ConnectionRepository {
                     continue
                 }
                 val result = response.getValue("result").jsonObject
-                (result["messages"] as? JsonArray)?.forEach { element ->
-                    runCatching { wireJson.decodeFromJsonElement<ChannelMessage>(element) }.getOrNull()?.let(::onChannelMessage)
-                }
                 (result["mediaCommands"] as? JsonArray)?.forEach { element ->
                     runCatching { wireJson.decodeFromJsonElement<MediaCommand>(element) }.getOrNull()?.let(mediaCommandFlow::tryEmit)
                 }
@@ -154,6 +156,11 @@ object ConnectionRepository {
                 if (changed) {
                     mutable.update { it.withPairingSnapshot(batch.snapshot) }
                     staged.completeFrom(batch.snapshot.transfers)
+                }
+                // A revocation may arrive in the same batch as buffered input.
+                // Evaluate actions only after committing this batch's grants.
+                (result["messages"] as? JsonArray)?.forEach { element ->
+                    runCatching { wireJson.decodeFromJsonElement<ChannelMessage>(element) }.getOrNull()?.let(::onChannelMessage)
                 }
             }
         } finally {
@@ -259,10 +266,10 @@ object ConnectionRepository {
     }
 
     /** A loopback port and token for handing a Bluetooth connection to the engine (BluetoothLink). */
-    suspend fun bluetoothBridge(dialed: Boolean): Pair<Int, String>? = withContext(Dispatchers.IO) {
+    suspend fun bluetoothBridge(dialed: Boolean, attempt: String?): Pair<Int, String>? = withContext(Dispatchers.IO) {
         if (!mutable.value.running) return@withContext null
         runCatching {
-            val reply = nativeGate.transaction { callLocked("bluetoothBridge", mapOf("dialed" to JsonPrimitive(dialed))) }.jsonObject
+            val reply = nativeGate.transaction { callLocked("bluetoothBridge", mapOf("dialed" to JsonPrimitive(dialed), "attempt" to JsonPrimitive(attempt))) }.jsonObject
             reply.getValue("port").jsonPrimitive.int to reply.getValue("token").jsonPrimitive.content
         }.getOrNull()
     }
@@ -285,10 +292,10 @@ object ConnectionRepository {
                     commitConfirmedStop(NativeBridge.transact(buildJsonObject { put("action", "stop"); put("reason", reason) }.toString())) {
                         fileQueue.cancel()
                         staged.engineStopped()
-                        OutgoingTrees.clearKnown()
                         connectLifecycle.engineStopped {
                             mutable.update { it.copy(running = false, outgoingConnection = null, incomingPairing = null,
-                                snapshot = it.snapshot.copy(discoveryRunning = false, localBattery = null, peers = it.snapshot.peers.map { peer -> peer.copy(online = false, battery = null) })) }
+                                snapshot = it.snapshot.copy(discoveryRunning = false, localBattery = null, guestUntil = null, fileOffers = emptyList(),
+                                    peers = it.snapshot.peers.map { peer -> peer.copy(online = false, battery = null) })) }
                         }
                     }
                     true
@@ -523,7 +530,8 @@ object ConnectionRepository {
 
     /** SAF providers may not expose a path. Keep one staged source, with bounded, throttled preparation progress. */
     private suspend fun prepareAndDispatch(context: Context, peerId: String, uri: Uri,
-        progress: (FilePreparation) -> Unit, onDispatched: (String) -> Unit, expiresAt: Long = SystemClock.elapsedRealtime() + FILE_QUEUE_LIFETIME_MS) {
+        progress: (FilePreparation) -> Unit, onDispatched: (String) -> Unit, expiresAt: Long = SystemClock.elapsedRealtime() + FILE_QUEUE_LIFETIME_MS,
+        durable: Boolean = false) {
         withContext(Dispatchers.IO) {
             progress(FilePreparation("", status = "waiting"))
             waitForOutgoingCapacity(peerId, expiresAt) { progress(FilePreparation("", status = it)) }
@@ -537,7 +545,9 @@ object ConnectionRepository {
             }
             displayName = safeFileName(displayName)
             progress(FilePreparation(displayName, totalBytes = size))
-            val directory = File(context.cacheDir, "outgoing").apply { mkdirs() }
+            // Automatic photo/library responses stay ephemeral. Only the person's
+            // own queued copies may survive a process restart.
+            val directory = (if (durable) OutgoingTrees.durableRoot(context) else File(context.cacheDir, "outgoing")).apply { mkdirs() }
             val reserve = 32L * 1024 * 1024
             ensure(size == null || size!! <= directory.usableSpace - reserve, R.string.phone_no_space_to_prepare)
             ensure(size == null || size!! <= 10L * 1024 * 1024 * 1024, R.string.phone_file_too_large)
@@ -609,16 +619,30 @@ object ConnectionRepository {
 
     /** A whole folder, with its structure, to a device that takes folders. */
     suspend fun sendFolder(context: Context, peerId: String, tree: Uri) = execute {
-        val copy = withContext(Dispatchers.IO) { OutgoingTrees.stageFolder(context, tree) }
-        call("sendFolder", mapOf("peerId" to JsonPrimitive(peerId), "path" to JsonPrimitive(copy.path)))
+        dispatchCopy("sendFolder", "peerId", peerId) { OutgoingTrees.stageFolder(context, tree) }
     }
 
     /** One file to a device that isn't paired but is open to guests (guest.rs). */
     suspend fun sendAsGuest(context: Context, address: String, uri: Uri) = execute {
-        val copy = withContext(Dispatchers.IO) { OutgoingTrees.stageFile(context, uri) }
-        call("sendAsGuest", mapOf("address" to JsonPrimitive(address), "path" to JsonPrimitive(copy.path)))
+        val copy = dispatchCopy("sendAsGuest", "address", address) { OutgoingTrees.stageFile(context, uri) }
         mutable.update { it.copy(notice = uiText(R.string.guest_sent, copy.name)) }
     }
+
+    private suspend fun dispatchCopy(action: String, field: String, target: String, stage: suspend () -> File): File =
+        withContext(Dispatchers.IO) {
+            val copy = stage()
+            try {
+                nativeGate.transaction {
+                    val id = callLocked(action, mapOf(field to JsonPrimitive(target), "path" to JsonPrimitive(copy.path))).jsonPrimitive.content
+                    staged.accept(id, copy)
+                }
+            } catch (error: Throwable) {
+                OutgoingFileStore.removeTree(copy.toPath())
+                copy.parentFile?.delete()
+                throw error
+            }
+            copy
+        }
 
     private suspend fun execute(publishErrorIf: () -> Boolean = { true }, operation: suspend () -> Unit) {
         synchronized(operationLock) {

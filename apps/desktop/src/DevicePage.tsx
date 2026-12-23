@@ -70,8 +70,11 @@ export default function DevicePage({ peer, data, available, service, handlers, f
   const actionError = (['ring', 'lock', 'awake'] as const).map((kind) => service.errorFor(actionKeyFor(kind))).find(Boolean);
   useEffect(() => { if (!visible.some((item) => item.id === tab)) setTab('activity'); }, [visible, tab]);
   useEffect(() => { setTab('activity'); }, [peer.id]);
-  // New items keep the newest part of the thread in view.
-  useEffect(() => { if (tab === 'activity') end.current?.scrollIntoView?.({ block: 'nearest' }); }, [entries.length, tab]);
+  // Don't scroll past a decision or hide the header on an empty page.
+  const hasRequest = Boolean(data.guestUntil || data.fileOffers?.length || data.pairingRequests.length || data.actions?.some(action => action.incoming));
+  useEffect(() => {
+    if (entries.length && tab === 'activity' && !hasRequest) end.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [entries.length, tab, hasRequest]);
 
   return <article className="device-page" aria-labelledby="device-title">
     <header className="device-header">

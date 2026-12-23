@@ -40,7 +40,16 @@ fn a_bluetooth_stream_pairs_talks_and_holds_back_large_files() {
     let phone_id = phone.snapshot().local_device.id;
     let (pc_end, phone_end) = tokio::io::duplex(64 * 1024);
     phone.attach_bluetooth(phone_end, false);
-    pc.attach_bluetooth(pc_end, true);
+    let attempt = uuid::Uuid::new_v4();
+    pc.attach_bluetooth_attempt(pc_end, true, Some(attempt));
+    until(|| {
+        !pc.snapshot().pairing_requests.is_empty() && !phone.snapshot().pairing_requests.is_empty()
+    });
+    assert_eq!(
+        pc.snapshot().pairing_requests[0].bluetooth_attempt,
+        Some(attempt.to_string())
+    );
+    assert_eq!(phone.snapshot().pairing_requests[0].bluetooth_attempt, None);
     pair_over(&pc, &phone);
     let seen = pc
         .snapshot()

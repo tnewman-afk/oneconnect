@@ -10,6 +10,29 @@ import org.junit.Test
 class InterfaceTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun guestSharingCanBeStoppedFromOutsideSettings() {
+        val actions = mutableListOf<String>()
+        val snapshot = Snapshot(guestUntil = System.currentTimeMillis() / 1000 + 600)
+        val state = mutableStateOf(AppState(snapshot = snapshot, running = true))
+        compose.setContent { OneConnectTheme { ScreenFixture(state.value) { action, _ -> actions += action } } }
+        compose.onNodeWithText("Anyone nearby can send you files", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Stop").performClick()
+        assertEquals(listOf("closeGuestWindow"), actions)
+        compose.runOnIdle { state.value = state.value.copy(snapshot = snapshot.copy(guestUntil = null)) }
+        compose.onNodeWithText("Anyone nearby can send you files", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun aLongFolderOfferKeepsBothChoicesReachableAndShowsTheCount() {
+        val offer = FileOffer("offer", "laptop", "a".repeat(200), 1024, files = 12)
+        val state = AppState(snapshot = Snapshot(fileOffers = listOf(offer)), running = true)
+        val actions = mutableListOf<Pair<String, Map<String, String>>>()
+        compose.setContent { OneConnectTheme { ScreenFixture(state) { action, fields -> actions += action to fields.toMap() } } }
+        compose.onNodeWithText("Accept").assertIsDisplayed()
+        compose.onNodeWithText("Folder with 12 files").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Decline").assertIsDisplayed().performClick()
+        assertEquals("answerFileOffer" to mapOf("offerId" to "offer", "accept" to "false"), actions.single())
+    }
+
     @Test fun scannerKeepsCameraOptionalAndReturnsToManualPairing() {
         val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         // The fixture starts with cleared app data and never grants CAMERA.

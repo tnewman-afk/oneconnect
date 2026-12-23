@@ -5,7 +5,7 @@ import PairingDialog from './PairingDialog';
 import * as service from './service';
 import type { PairingCode, Snapshot } from './model';
 
-vi.mock('./service', () => ({ createPairingCode: vi.fn(), revokePairingCode: vi.fn() }));
+vi.mock('./service', async () => (await import('./test-service')).serviceMock());
 const code = (id = 'a'.repeat(32)): PairingCode => ({ id, modules: Array.from({ length: 21 }, () => '1'.repeat(21)), expiresInSeconds: 120 });
 const create = vi.mocked(service.createPairingCode);
 const revoke = vi.mocked(service.revokePairingCode);

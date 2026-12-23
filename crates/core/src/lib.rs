@@ -221,7 +221,7 @@ pub fn validate_device_name(name: &str) -> Result<String> {
 enum Link {
     Ip(SocketAddr),
     /// An RFCOMM stream the platform opened (bluetooth.rs).
-    Bluetooth,
+    Bluetooth(Option<uuid::Uuid>),
     /// An in-process byte stream, standing in for non-IP transports in tests.
     #[cfg(test)]
     Memory,
@@ -230,7 +230,7 @@ impl Link {
     fn address(self) -> Option<SocketAddr> {
         match self {
             Link::Ip(address) => Some(address),
-            Link::Bluetooth => None,
+            Link::Bluetooth(_) => None,
             #[cfg(test)]
             Link::Memory => None,
         }
@@ -238,7 +238,7 @@ impl Link {
     fn via(self) -> &'static str {
         match self {
             Link::Ip(address) => path_name(address.ip()),
-            Link::Bluetooth => "bluetooth",
+            Link::Bluetooth(_) => "bluetooth",
             #[cfg(test)]
             Link::Memory => "memory",
         }
@@ -1307,18 +1307,10 @@ impl Engine {
                 p.permissions.reset_consent();
             }
             s.battery_received.remove(peer);
-            // Forgetting a device drops what was waiting for it.
-            s.outbox.retain(|item| item.peer != peer);
-            s.pending_offers.retain(|_, offer| offer.peer != peer);
-            s.accepted_offers.retain(|_, offer| offer.peer != peer);
-            s.folders_in.retain(|_, folder| folder.peer != peer);
-            s.snapshot.file_offers.retain(|offer| offer.peer_id != peer);
-            let outbox = s.outbox.clone();
-            self.save_outbox(&outbox);
+            self.discard_queued_for(&mut s, peer);
             (session, self.save_trust(&s))
         };
         self.remove_partials(Some(peer));
-        self.forget_sends_to(peer);
         self.leave_groups(peer);
         if let Some(session) = session {
             let _ = session.tx.try_send(Frame::Control(Control::Unpair));
@@ -1328,6 +1320,25 @@ impl Engine {
             self.disconnect_session(&session.id);
         }
         persisted
+    }
+    /// A new pairing must not inherit the previous pairing's unfinished work.
+    fn discard_queued_for(&self, state: &mut State, peer: &str) {
+        state.outbox.retain(|item| item.peer != peer);
+        for message in &mut state.snapshot.messages {
+            if message.peer_id == peer && message.delivery.as_deref() == Some("queued") {
+                message.delivery = Some("expired".into());
+            }
+        }
+        self.save_outbox(&state.outbox);
+        self.forget_sends_to(state, peer);
+        Self::clear_offers(state, peer);
+        state.folders_in.retain(|_, folder| folder.peer != peer);
+        if let Some(standby) = state.standby.remove(peer) {
+            standby.authorized.store(false, Ordering::SeqCst);
+            for h in lock(&standby.abort).drain(..) {
+                h.abort();
+            }
+        }
     }
     /// Persist before applying a grant. A failed write leaves the old grant and
     /// active transfers unchanged; callers receive an error and may retry.
@@ -1395,6 +1406,16 @@ impl Engine {
             }
             let mut cancelled = vec![];
             if permission == "files" && !allowed {
+                cancelled.extend(
+                    state
+                        .snapshot
+                        .file_offers
+                        .iter()
+                        .filter(|o| o.peer_id == peer)
+                        .map(|o| o.id.clone()),
+                );
+                Self::clear_offers(&mut state, peer);
+                state.folders_in.retain(|_, folder| folder.peer != peer);
                 for transfer in &mut state.snapshot.transfers {
                     if transfer.peer_id == peer
                         && transfer.direction == "receive"
@@ -1653,9 +1674,16 @@ impl Engine {
                 "Transfer already finished"
             );
             t.status = "cancelled".into();
-            t.peer_id.clone()
+            let peer = t.peer_id.clone();
+            self.forget_send_locked(&mut s, id);
+            Self::forget_offer(&mut s, &peer, id);
+            if s.folders_in.get(id).is_some_and(|f| f.peer == peer) {
+                s.folders_in.remove(id);
+            }
+            peer
         };
         if let Some(s) = lock(&self.state).sessions.get(&peer) {
+            s.incoming_changed.notify_one();
             let _ =
                 s.tx.try_send(Frame::Control(Control::Cancel { id: id.into() }));
         }
@@ -1701,6 +1729,11 @@ impl Engine {
         state.snapshot.libraries.clear();
         state.snapshot.discovery_running = false;
         state.snapshot.pairing_requests.clear();
+        state.snapshot.file_offers.clear();
+        state.pending_offers.clear();
+        state.accepted_offers.clear();
+        state.guest_until = None;
+        state.snapshot.guest_until = None;
         state.snapshot.local_battery = None;
         state.local_battery_received = None;
         state.battery_received.clear();
@@ -1998,6 +2031,7 @@ impl Engine {
     }
     /// Transfers on a link that ended: resumable sends wait, the rest fail.
     fn requeue_transfers(s: &mut State, peer: &str) {
+        Self::clear_offers(s, peer);
         // Sends to a device that can resume wait for it instead of failing.
         let resumes = s.snapshot.peers.iter().any(|p| {
             p.id == peer
@@ -2225,11 +2259,15 @@ impl Engine {
                 "Too many device sessions"
             );
             ensure!(
-                !guest || !state.sessions.contains_key(&peer_id),
+                !guest
+                    || (!paired
+                        && !state.sessions.contains_key(&peer_id)
+                        && !state.trusted.contains_key(&peer_id)
+                        && Self::guest_deadline(&state) == guest_deadline),
                 "Device is busy"
             );
             session.guest.store(guest, Ordering::SeqCst);
-            let bluetooth = matches!(link, Link::Bluetooth);
+            let bluetooth = matches!(link, Link::Bluetooth(_));
             session.bluetooth.store(bluetooth, Ordering::SeqCst);
             if let Some(existing) = state.sessions.get(&peer_id).cloned() {
                 // Both devices may dial. Each side keeps the connection dialed by
@@ -2286,6 +2324,7 @@ impl Engine {
                     .store(trusted && paired, Ordering::SeqCst);
                 if trusted && !paired {
                     state.trusted.remove(&peer_id);
+                    self.discard_queued_for(&mut state, &peer_id);
                     self.save_trust(&state)?;
                 }
                 let mut permissions = state
@@ -2352,6 +2391,10 @@ impl Engine {
                         verification_code: code,
                         approved_locally: false,
                         from_code: invitation_id.is_some() || expected_invitation.is_some(),
+                        bluetooth_attempt: match link {
+                            Link::Bluetooth(Some(attempt)) => Some(attempt.to_string()),
+                            _ => None,
+                        },
                     });
                 }
                 state.sessions.insert(peer_id.clone(), session.clone());
@@ -2596,6 +2639,13 @@ impl Engine {
                     || Instant::now() < session.pairing_deadline,
                 "Pairing expired"
             );
+            if guest {
+                ensure!(
+                    Self::current_guest(&lock(&self.state), peer, &session)
+                        && Self::guest_frame(&frame),
+                    "Guest session ended"
+                );
+            }
             // Last-seen is persisted on disconnect; ticking it is not news.
             if let Some(p) = lock(&self.state)
                 .quiet()
@@ -2662,19 +2712,19 @@ impl Engine {
                     );
                     Self::invalidate_pairing(&mut s, peer, &session);
                     s.trusted.remove(peer);
+                    self.discard_queued_for(&mut s, peer);
                     if let Some(p) = s.snapshot.peers.iter_mut().find(|p| p.id == peer) {
                         p.paired = false;
                         p.battery = None;
-                        p.permissions.share_battery = false;
-                        p.permissions.sync_clipboard = false;
-                        p.permissions.share_library = false;
-                        p.permissions.share_media = false;
-                        p.permissions.share_status = false;
+                        p.permissions.reset_consent();
                     }
                     s.snapshot.statuses.retain(|m| m.peer_id != peer);
                     s.snapshot.channels.retain(|m| m.peer_id != peer);
                     s.battery_received.remove(peer);
                     self.save_trust(&s)?;
+                    drop(s);
+                    self.remove_partials(Some(peer));
+                    self.leave_groups(peer);
                     bail!("Device removed pairing");
                 }
                 Frame::Control(Control::Hello { .. } | Control::InvitationAccepted { .. }) => {
@@ -2976,6 +3026,14 @@ impl Engine {
                             let permit = session.tx.reserve().await?;
                             let accepted = (|| -> Result<Option<Incoming>> {
                                 let mut state = lock(&self.state);
+                                ensure!(
+                                    state
+                                        .sessions
+                                        .get(peer)
+                                        .is_some_and(|s| Arc::ptr_eq(s, &session))
+                                        && (!guest || Self::current_guest(&state, peer, &session)),
+                                    "Device disconnected"
+                                );
                                 if matches!(placement, folders::Placement::Refused) {
                                     permit.send(Frame::Control(Control::FileResult {
                                         id: id.clone(),
@@ -3217,38 +3275,7 @@ impl Engine {
                                 incoming.remove(&id);
                                 continue;
                             }
-                            if !incoming.contains_key(&id) {
-                                let accepted = {
-                                    let mut state = lock(&self.state);
-                                    match state.accepted_offers.get(&id) {
-                                        Some(offer) if offer.peer == peer => {
-                                            state.accepted_offers.remove(&id)
-                                        }
-                                        _ => None,
-                                    }
-                                };
-                                if let Some(offer) = accepted {
-                                    ensure!(incoming.len() < 4, "Too many incoming files");
-                                    let partial = resume::partial_path(
-                                        &self.config.receive_dir,
-                                        peer,
-                                        &offer.sha256,
-                                        offer.size,
-                                    );
-                                    let resumable = self.peer_lists(peer, "files.resume")
-                                        && !incoming.values().any(|f| f.temp == partial);
-                                    incoming.insert(
-                                        id.clone(),
-                                        self.open_incoming(
-                                            resumable.then_some(peer),
-                                            false,
-                                            &offer.name,
-                                            offer.size,
-                                            &offer.sha256,
-                                        )?,
-                                    );
-                                }
-                            }
+                            self.begin_accepted(peer, &session, &id, &mut incoming)?;
                             let file = incoming
                                 .get_mut(&id)
                                 .context("Chunk has no accepted file")?;
@@ -3272,6 +3299,7 @@ impl Engine {
                                 incoming.remove(&id);
                                 continue;
                             }
+                            self.begin_accepted(peer, &session, &id, &mut incoming)?;
                             let mut file =
                                 incoming.remove(&id).context("Unexpected file completion")?;
                             file.file.flush().await?;
@@ -3285,7 +3313,8 @@ impl Engine {
                             let mut error = None;
                             let published = if valid {
                                 file.file.sync_all().await?;
-                                let published = self.publish_incoming(peer, &id, &file)?;
+                                let published =
+                                    self.publish_incoming(peer, &session, &id, &file)?;
                                 if !published {
                                     error = Some(FILE_PERMISSION_DENIED.into());
                                 }
@@ -3349,6 +3378,7 @@ impl Engine {
                                 None,
                                 error,
                             );
+                            self.forget_send(&id);
                         }
                         Frame::Control(Control::Cancel { id }) => {
                             incoming.remove(&id);
@@ -3364,6 +3394,7 @@ impl Engine {
                                         .contains(&t.status.as_str())
                             }) {
                                 t.status = "cancelled".into();
+                                self.forget_send_locked(&mut state, &id);
                             }
                         }
                         _ => bail!("Unexpected protocol message"),
@@ -3431,16 +3462,24 @@ impl Engine {
         }
         Ok(())
     }
-    fn publish_incoming(&self, peer: &str, id: &str, file: &Incoming) -> Result<bool> {
+    fn publish_incoming(
+        &self,
+        peer: &str,
+        session: &Arc<Session>,
+        id: &str,
+        file: &Incoming,
+    ) -> Result<bool> {
         let mut state = lock(&self.state);
-        let allowed = state
-            .trusted
-            .get(peer)
-            .is_some_and(|p| p.permissions.receive_files)
-            || state
-                .sessions
-                .get(peer)
-                .is_some_and(|s| s.guest.load(Ordering::SeqCst));
+        let allowed = Self::current_guest(&state, peer, session)
+            || (session.authorized.load(Ordering::SeqCst)
+                && state
+                    .sessions
+                    .get(peer)
+                    .is_some_and(|s| Arc::ptr_eq(s, session))
+                && state
+                    .trusted
+                    .get(peer)
+                    .is_some_and(|p| p.permissions.receive_files));
         let active = state.snapshot.transfers.iter().any(|t| {
             t.id == id && t.peer_id == peer && t.direction == "receive" && t.status == "receiving"
         });
@@ -3626,6 +3665,10 @@ impl Engine {
             );
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
+        ensure!(
+            self.transfer_status(&id_text) == "complete",
+            "File was not confirmed"
+        );
         Ok(())
     }
     fn start_discovery(self: &Arc<Self>) {

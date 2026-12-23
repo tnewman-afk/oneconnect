@@ -79,6 +79,20 @@ internal class PhoneShare(private val context: Context, private val scope: Corou
     private suspend fun handle(message: ChannelMessage) {
         if (!message.granted) return
         val body = message.body as? JsonObject ?: JsonObject(emptyMap())
+        if (message.channel == "input") {
+            withContext(Dispatchers.Main) {
+                if (!RemoteControl.allowed(context, message.peerId)) return@withContext
+                when (message.key) {
+                    "text" -> (body["text"] as? JsonPrimitive)?.contentOrNull?.let { RemoteKeyboard.instance?.type(it) }
+                    "key" -> (body["key"] as? JsonPrimitive)?.contentOrNull?.let {
+                        if (RemoteKeyboard.instance?.key(it) != true) RemoteControl.instance?.key(it)
+                    }
+                    "move", "click", "scroll", "tap", "moveTo", "button" ->
+                        RemoteControl.instance?.pointer(message.peerId, message.key, body)
+                }
+            }
+            return
+        }
         when (message.channel to message.key) {
             "volume" to "set" -> {
                 val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
@@ -100,18 +114,6 @@ internal class PhoneShare(private val context: Context, private val scope: Corou
                 val name = (body["name"] as? JsonPrimitive)?.contentOrNull ?: return
                 withContext(Dispatchers.Main) { ClipboardSync.expectImage(message.peerId, name) }
             }
-            // A PC allowed to type here: the OneConnect keyboard puts it in the focused field;
-            // otherwise remote control (if turned on) adds it to the field or acts on the key.
-            "input" to "text" -> {
-                val text = (body["text"] as? JsonPrimitive)?.contentOrNull ?: return
-                withContext(Dispatchers.Main) { if (RemoteKeyboard.instance?.type(text) != true) RemoteControl.instance?.type(text) }
-            }
-            "input" to "key" -> {
-                val key = (body["key"] as? JsonPrimitive)?.contentOrNull ?: return
-                withContext(Dispatchers.Main) { if (RemoteKeyboard.instance?.key(key) != true) RemoteControl.instance?.key(key) }
-            }
-            "input" to "move", "input" to "click", "input" to "scroll", "input" to "tap", "input" to "moveTo", "input" to "button" ->
-                withContext(Dispatchers.Main) { RemoteControl.instance?.pointer(message.key, body) }
             // Folders shared from this phone, for devices allowed to browse its files.
             "folders" to "list" -> PhoneFolders.list(context, body)
             "folders" to "get" -> PhoneFolders.get(context, message.peerId, body)

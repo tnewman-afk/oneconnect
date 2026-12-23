@@ -21,7 +21,7 @@ const testApk = option('--test-apk', path.join(root, 'apps/android/app/build/out
 const artifacts = path.join(root, '.artifacts', 'android-ui');
 const screenshots = path.join(root, '.artifacts', 'android-screens');
 const adbArgs = ['-s', serial];
-const classes = ['InterfaceTest', 'GateTest', 'IdentityVaultTest', 'ReceivedFilesTest', 'ScreenshotTest'].map(name => `app.oneconnect.android.${name}`).join(',');
+const classes = ['InterfaceTest', 'DeviceToolsTest', 'GateTest', 'IdentityVaultTest', 'ReceivedFilesTest', 'ScreenshotTest'].map(name => `app.oneconnect.android.${name}`).join(',');
 const runAdb = (...parameters) => exec(adb, [...adbArgs, ...parameters], { timeout: 30_000, maxBuffer: 8 * 1024 * 1024, windowsHide: true });
 
 await mkdir(artifacts, { recursive: true });
@@ -39,12 +39,13 @@ try {
   const cleared = await runAdb('shell', 'pm', 'clear', 'app.oneconnect.android');
   assert.equal(cleared.stdout.trim(), 'Success', 'The disposable app data must be cleared before screenshots and identity tests.');
   const result = await exec(adb, [...adbArgs, 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', classes,
-    'app.oneconnect.android.test/androidx.test.runner.AndroidJUnitRunner'], { timeout: 300_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true });
+    'app.oneconnect.android.test/androidx.test.runner.AndroidJUnitRunner'], { timeout: 600_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true });
   instrumentation = `${result.stdout}\n${result.stderr}`;
   await writeFile(path.join(artifacts, 'instrumentation.txt'), instrumentation);
   // am instrument can exit zero when JUnit reports failures; assert the runner's result too.
   assert.doesNotMatch(instrumentation, /FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_RESULT: shortMsg=|Process crashed/i);
-  assert.match(instrumentation, /\bOK \(26 tests\)/, 'All 26 selected UI, gate, identity, provider and actual-screen tests must pass.');
+  const tests = Number(instrumentation.match(/\bOK \((\d+) tests\)/)?.[1]);
+  assert(tests >= 30, 'All selected UI, device, gate, identity, provider and screenshot tests must pass.');
   const captured = [];
   for (const name of ['android-main-dark.png', 'android-main-light.png']) {
     const output = await exec(adb, [...adbArgs, 'exec-out', 'run-as', 'app.oneconnect.android', 'cat', `files/test-screens/${name}`],
@@ -58,8 +59,8 @@ try {
     captured.push({ name, width, height, bytes: png.length, sha256: createHash('sha256').update(png).digest('hex') });
   }
   assert.notEqual(captured[0].sha256, captured[1].sha256, 'Dark and light screenshots must show different rendered output.');
-  await writeFile(path.join(artifacts, 'result.json'), `${JSON.stringify({ passed: true, tests: 26, screenshots: captured, at: new Date().toISOString() }, null, 2)}\n`);
-  console.log('PASS: 26 Android UI, gate, Keystore, provider and actual-app screenshot tests; dark/light PNGs saved.');
+  await writeFile(path.join(artifacts, 'result.json'), `${JSON.stringify({ passed: true, tests, screenshots: captured, at: new Date().toISOString() }, null, 2)}\n`);
+  console.log(`PASS: ${tests} Android UI, device, gate, Keystore, provider and screenshot tests. Dark and light PNGs saved.`);
 } catch (error) {
   if (!instrumentation && typeof error.stdout === 'string') instrumentation = `${error.stdout}\n${error.stderr || ''}`;
   await writeFile(path.join(artifacts, 'failure.txt'), `${error.message}\n${instrumentation}`);

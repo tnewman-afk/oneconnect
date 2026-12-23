@@ -95,6 +95,22 @@ class NavigationCallbacks(
         ) {
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
+                topBar = {
+                    state.snapshot.guestUntil?.takeIf { state.running }?.let { until ->
+                        val context = androidx.compose.ui.platform.LocalContext.current
+                        val endTime = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(until * 1000))
+                        Surface(color = MaterialTheme.colorScheme.tertiaryContainer) {
+                            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Icon(Icons.Outlined.Groups, null)
+                                Text(stringResource(R.string.guest_banner, endTime), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                                FilledTonalButton(onClick = { device.command("closeGuestWindow", emptyList()) }) {
+                                    Text(stringResource(R.string.guest_stop))
+                                }
+                            }
+                        }
+                    }
+                },
                 snackbarHost = { SnackbarHost(snackbar) },
                 floatingActionButton = {
                     // The `expanded` overload hides its label from accessibility services; this one keeps it.
@@ -229,7 +245,7 @@ class NavigationCallbacks(
 }
 
 /** One sheet for every way to add a device; Scan code comes first. */
-@Composable internal fun AddDeviceSheet(state: AppState, onDismiss: () -> Unit, onScan: () -> Unit, onShowCode: () -> Unit, onBluetoothConnected: () -> Unit = {}, onConnect: (String) -> Unit) {
+@Composable internal fun AddDeviceSheet(state: AppState, onDismiss: () -> Unit, onScan: () -> Unit, onShowCode: () -> Unit, onBluetoothConnected: (String) -> Unit = {}, onConnect: (String) -> Unit) {
     var otherWays by rememberSaveable { mutableStateOf(false) }
     var address by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<UiText?>(null) }
@@ -278,7 +294,7 @@ class NavigationCallbacks(
  * Add device › Over Bluetooth: PCs paired in Android's Bluetooth settings.
  * Connecting starts the usual pairing (compare codes) with no network at all.
  */
-@Composable private fun BluetoothSection(state: AppState, onConnected: () -> Unit) {
+@Composable private fun BluetoothSection(state: AppState, onConnected: (String) -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var allowed by remember { mutableStateOf(BluetoothLink.allowed(context)) }
     var paired by remember { mutableStateOf(BluetoothLink.paired(context)) }
@@ -291,6 +307,10 @@ class NavigationCallbacks(
     // Pairing a device in Android's settings and coming back shows it here.
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { allowed = BluetoothLink.allowed(context); paired = BluetoothLink.paired(context); onPauseOrDispose {} }
     Text(stringResource(R.string.bluetooth_over), style = MaterialTheme.typography.titleMedium)
+    if (!BluetoothLink.enabled(context)) {
+        Text(stringResource(R.string.bluetooth_off_phone), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
     if (!allowed) {
         Text(stringResource(R.string.bluetooth_need_permission), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedButton(onClick = { ask.launch(BluetoothLink.permission) }) { Text(stringResource(R.string.bluetooth_allow)) }
@@ -308,9 +328,9 @@ class NavigationCallbacks(
             FilledTonalButton(onClick = {
                 connecting = device.address; failed = null
                 ConnectionRepository.launch {
-                    val ok = BluetoothLink.dial(context, device.address)
+                    val attempt = BluetoothLink.dial(context, device.address)
                     connecting = null
-                    if (!ok) { failed = device.address; Haptics.play(Haptics.Kind.REJECT) } else { Haptics.play(Haptics.Kind.CONFIRM); onConnected() }
+                    if (attempt == null) { failed = device.address; Haptics.play(Haptics.Kind.REJECT) } else { Haptics.play(Haptics.Kind.CONFIRM); onConnected(attempt) }
                 }
             }, enabled = state.running && connecting == null, modifier = Modifier.semantics { contentDescription = label }) {
                 if (connecting == device.address) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Text(stringResource(R.string.bluetooth_connect))
@@ -320,7 +340,7 @@ class NavigationCallbacks(
     TextButton(onClick = { runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) } }) {
         Text(stringResource(R.string.bluetooth_pair_new))
     }
-    Text(stringResource(R.string.bluetooth_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(stringResource(R.string.bluetooth_pair_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** "Choose what to share with Pixel 9": one step after adding a device. */

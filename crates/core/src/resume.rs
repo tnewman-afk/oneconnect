@@ -138,7 +138,7 @@ impl Engine {
             else {
                 return false;
             };
-            if t.status == "cancelled" {
+            if matches!(t.status.as_str(), "cancelled" | "complete" | "failed") {
                 return false;
             }
             t.status = "queued".into();

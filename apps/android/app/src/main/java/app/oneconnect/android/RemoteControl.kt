@@ -9,7 +9,8 @@ import android.graphics.Path
 import android.graphics.PixelFormat
 import android.media.AudioManager
 import android.os.Build
-import android.os.Bundle
+import android.app.KeyguardManager
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
@@ -37,8 +38,8 @@ import kotlinx.serialization.json.put
  */
 class RemoteControl : AccessibilityService() {
     companion object {
-        @Volatile var instance: RemoteControl? = null
-            private set
+        @Volatile private var current: java.lang.ref.WeakReference<RemoteControl>? = null
+        val instance: RemoteControl? get() = current?.get()
 
         /** Keys only a phone or TV understands, beyond the shared keyboard keys. */
         val REMOTE_KEYS = setOf("back", "homeScreen", "recents", "notifications", "playPause", "nextTrack", "previousTrack", "volumeUp", "volumeDown", "volumeMute")
@@ -47,7 +48,18 @@ class RemoteControl : AccessibilityService() {
             .orEmpty().split(':').any { it.startsWith(context.packageName + "/") && it.endsWith(RemoteControl::class.java.simpleName) }
 
         /** A pointer step from a PC, limited so one message can't fling the cursor off screen. */
-        fun step(value: Double?): Float = (value ?: 0.0).coerceIn(-2000.0, 2000.0).toFloat()
+        fun step(value: Double?): Float = (value?.takeIf { it.isFinite() } ?: 0.0).coerceIn(-2000.0, 2000.0).toFloat()
+
+        /** Re-check the live grant at execution, including delayed gestures. */
+        internal fun allowed(state: AppState, peerId: String, interactive: Boolean, locked: Boolean): Boolean =
+            interactive && !locked && state.running && state.snapshot.peers.any {
+                it.id == peerId && it.paired && it.online && it.permissions.remoteInput
+            }
+
+        internal fun allowed(context: Context, peerId: String): Boolean =
+            allowed(ConnectionRepository.state.value, peerId,
+                context.getSystemService(PowerManager::class.java).isInteractive,
+                context.getSystemService(KeyguardManager::class.java).isKeyguardLocked)
     }
 
     private var cursor: Cursor? = null
@@ -56,23 +68,24 @@ class RemoteControl : AccessibilityService() {
     private var lastMove = 0L
     /** Where and when a shared mouse's button went down, to tap or drag on release. */
     private var pressed: Triple<Float, Float, Long>? = null
+    private var pointerOwner: String? = null
 
     override fun onServiceConnected() {
-        instance = this
+        current = java.lang.ref.WeakReference(this)
         val size = resources.displayMetrics
         x = size.widthPixels / 2f; y = size.heightPixels / 2f
         publish(true)
     }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
-        if (instance === this) instance = null
+        if (instance === this) current = null
         hideCursor()
         publish(false)
         return super.onUnbind(intent)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
-    override fun onInterrupt() {}
+    override fun onInterrupt() = hideCursor()
 
     /** A named key; returns whether it did something. Called on the main thread. */
     fun key(name: String): Boolean {
@@ -133,18 +146,16 @@ class RemoteControl : AccessibilityService() {
         return null
     }
 
-    /** Text when the OneConnect keyboard isn't chosen: added to the focused field. */
-    fun type(text: String): Boolean {
-        val field = findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable } ?: return false
-        val current = field.text?.takeUnless { field.isShowingHintText }?.toString().orEmpty()
-        val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, current + RemoteKeyboard.clean(text)) }
-        return field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-    }
-
     /** Pointer messages: move the cursor, click (tap, long-press for right, two taps for double), scroll, or tap a spot. */
-    fun pointer(kind: String, body: JsonObject) {
-        val number = { name: String -> (body[name] as? JsonPrimitive)?.doubleOrNull }
+    fun pointer(peerId: String, kind: String, body: JsonObject) {
+        val number = { name: String -> (body[name] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() } }
         val size = resources.displayMetrics
+        if (pointerOwner != peerId) {
+            pressed = null
+            pointerOwner = peerId
+            x = size.widthPixels / 2f
+            y = size.heightPixels / 2f
+        }
         when (kind) {
             "move" -> {
                 x = (x + step(number("dx"))).coerceIn(0f, size.widthPixels - 1f)
@@ -182,7 +193,16 @@ class RemoteControl : AccessibilityService() {
                 val button = (body["button"] as? JsonPrimitive)?.contentOrNull
                 val double = (body["double"] as? JsonPrimitive)?.booleanOrNull == true
                 if (button == "right") gesture(x, y, x, y, 700)
-                else { gesture(x, y, x, y, 1); if (double) cursor?.postDelayed({ gesture(x, y, x, y, 1) }, 120) }
+                else {
+                    val tapX = x
+                    val tapY = y
+                    gesture(tapX, tapY, tapX, tapY, 1)
+                    if (double) cursor?.postDelayed({
+                        if (instance === this && pointerOwner == peerId && allowed(this, peerId)) {
+                            gesture(tapX, tapY, tapX, tapY, 1)
+                        }
+                    }, 120)
+                }
             }
             "scroll" -> {
                 // A wheel step drags the content the other way, as on a touchscreen.
@@ -217,6 +237,9 @@ class RemoteControl : AccessibilityService() {
     private val hideLater = Runnable { if (SystemClock.uptimeMillis() - lastMove >= 4_900) hideCursor() }
 
     private fun hideCursor() {
+        pressed = null
+        pointerOwner = null
+        cursor?.removeCallbacks(hideLater)
         cursor?.let { runCatching { getSystemService(WindowManager::class.java).removeView(it) } }
         cursor = null
     }

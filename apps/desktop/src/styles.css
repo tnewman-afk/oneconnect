@@ -104,6 +104,16 @@ i { font-style: normal; padding: 0 5px; color: var(--subtle); }
 .service-banner.has-error { border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
 .request-banner { background: var(--accent-dim); border-color: color-mix(in srgb, var(--accent) 25%, transparent); }
 .request-banner > svg { color: var(--accent); }
+.request-banner > svg, .request-banner > button { flex-shrink: 0; }
+.request-banner > div, .nearby-device > span, .setting-row code { overflow-wrap: anywhere; }
+.sidebar > .request-banner, .sidebar > .service-banner { margin-bottom: 0; }
+.offer-banner { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; }
+.content > .back-link { display: flex; gap: 6px; margin: 0 0 14px; }
+@media (max-width: 680px), (min-width: 760px) and (max-width: 920px) {
+  .offer-banner { grid-template-columns: auto 1fr auto auto; }
+  .offer-banner > div { grid-column: 2 / -1; }
+  .offer-banner > button:first-of-type { grid-column: 3; }
+}
 .queue-error { padding: 12px 14px; margin-bottom: 16px; border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent); border-radius: var(--radius-card); color: var(--danger); font-size: var(--type-body-s-size); }
 .inline-notice { font-size: var(--type-body-s-size); color: var(--muted); border-radius: var(--radius-control); border: 1px solid var(--border); background: var(--surface-soft); padding: 12px 14px; margin: 12px 0; }
 
@@ -488,4 +498,5 @@ html[data-motion='reduced'] *, html[data-motion='reduced'] *::before, html[data-
 .type-pad-area { padding: 14px; border: 1px dashed var(--control-border); border-radius: var(--radius-control); color: var(--muted); cursor: text; }
 .type-pad-area:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-style: solid; color: var(--text); }
 .type-pad-area[aria-disabled="true"] { opacity: .6; cursor: not-allowed; }
-.type-pad .warning-text { color: var(--warning); font-size: var(--type-body-s-size); }
+.type-pad-hint { display: flex; align-items: center; gap: 10px; overflow-wrap: anywhere; }
+.type-pad-hint svg { flex: none; }

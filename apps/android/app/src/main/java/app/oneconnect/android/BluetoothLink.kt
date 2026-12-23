@@ -74,8 +74,10 @@ internal class BluetoothLink(private val context: Context, private val scope: Co
         private val LOOPBACK: InetAddress = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
 
         /** The listener of the running connection service, so turning the option on starts it at once. */
-        @Volatile var running: BluetoothLink? = null
-            private set
+        @Volatile private var listener: java.lang.ref.WeakReference<BluetoothLink>? = null
+        private var running: BluetoothLink?
+            get() = listener?.get()
+            set(value) { listener = value?.let { java.lang.ref.WeakReference(it) } }
 
         fun hex(text: String): ByteArray = ByteArray(text.length / 2) { text.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
         fun enabled(context: Context) = context.getSharedPreferences("oneconnect", Context.MODE_PRIVATE).getBoolean(PREF, true)
@@ -104,31 +106,38 @@ internal class BluetoothLink(private val context: Context, private val scope: Co
                 .sortedBy { it.name.lowercase() }
         }
 
-        /** Dials a PC's OneConnect service and hands the connection to the engine; false when it doesn't answer. */
+        fun matchRequest(requests: List<PairingRequest>, attempt: String) =
+            requests.singleOrNull { it.bluetoothAttempt == attempt }
+
+        /** Only a request for this local dial may open its code screen automatically. */
         @SuppressLint("MissingPermission") // allowed() checks it first
-        suspend fun dial(context: Context, address: String): Boolean = withContext(Dispatchers.IO) {
-            if (!allowed(context)) return@withContext false
-            val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return@withContext false
+        suspend fun dial(context: Context, address: String): String? = withContext(Dispatchers.IO) {
+            if (!allowed(context) || !enabled(context)) return@withContext null
+            val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return@withContext null
             val socket = runCatching {
                 runCatching { adapter.cancelDiscovery() }
-                adapter.getRemoteDevice(address).createRfcommSocketToServiceRecord(UUID.fromString(SERVICE_UUID)).also { it.connect() }
-            }.getOrNull() ?: return@withContext false
-            pumps.launch { bridge(socket, dialed = true) }
-            true
+                adapter.getRemoteDevice(address).createRfcommSocketToServiceRecord(UUID.fromString(SERVICE_UUID))
+            }.getOrNull() ?: return@withContext null
+            if (runCatching { socket.connect() }.isFailure || !enabled(context)) {
+                runCatching { socket.close() }
+                return@withContext null
+            }
+            val attempt = UUID.randomUUID().toString()
+            pumps.launch { bridge(socket, dialed = true, attempt = attempt) }
+            attempt
         }
 
-        private suspend fun bridge(socket: BluetoothSocket, dialed: Boolean) {
+        private suspend fun bridge(socket: BluetoothSocket, dialed: Boolean, attempt: String? = null) {
             val local = runCatching {
-                val reply = ConnectionRepository.bluetoothBridge(dialed) ?: error("engine not running") // not interface text
+                val reply = ConnectionRepository.bluetoothBridge(dialed, attempt) ?: error("engine not running") // not interface text
                 Socket(LOOPBACK, reply.first).apply { getOutputStream().write(hex(reply.second)); getOutputStream().flush() }
             }.getOrElse { error ->
                 android.util.Log.w("OneConnect", "Bluetooth hand-off to the engine failed", error) // not interface text
                 runCatching { socket.close() }; return
             }
             val done = { runCatching { socket.close() }; runCatching { local.close() }; Unit }
-            pumps.launch { pump(socket.inputStream, local.getOutputStream()); done() }
-            pump(local.getInputStream(), socket.outputStream)
-            done()
+            pumps.launch { try { pump(socket.inputStream, local.getOutputStream()) } catch (_: java.io.IOException) { /* closed */ } finally { done() } }
+            try { pump(local.getInputStream(), socket.outputStream) } catch (_: java.io.IOException) { /* closed */ } finally { done() }
         }
 
         private fun pump(from: InputStream, to: OutputStream) = runCatching {
