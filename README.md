@@ -6,16 +6,16 @@ OneConnect is a Windows, Linux and Android device hub built with a shared Rust e
 
 **Pre-release build.** Pair devices, send files and folders, share text and clipboard contents, and enable optional features such as media controls, notification sharing and remote input per device. Guest sharing is temporary and asks before each incoming file. Check the [release review](docs/RELEASE_READINESS.md) for verification results and remaining release gates.
 
-![OneConnect native Windows app with two completed generated test transfers](docs/images/windows-queue-complete.png)
+![The desktop app with sample devices](docs/images/desktop.jpg)
 
-![OneConnect Android app running in the API 36 emulator, dark appearance](docs/images/android-dark.png)
+![The Android app with sample devices, on an API 36 emulator](docs/images/android.png)
 
 ## First connection
 
 1. Open OneConnect on both devices on a reachable network.
 2. On your computer, choose **Add device**. On Android, choose **Add device → Scan code**. Scan the code and confirm the named device on the computer. Only approve a scan you initiated.
 3. For nearby devices, manual addresses or Bluetooth, compare the full verification code and approve on both devices. Use **Other ways** for a numeric IP address and connection port.
-4. Choose a paired device and send files, text or your current clipboard. Select up to 32 files and follow the queue in Transfers. Ordinary text stays in Inbox; clipboard messages replace the receiving clipboard. Enable Synced clipboard on both devices to share future copies (Android sends while open).
+4. Choose a paired device and send files, text or your current clipboard. Select up to 32 files and follow the queue in Transfers. Ordinary text stays in Inbox; clipboard messages replace the receiving clipboard. Enable Synced clipboard on both devices to share future copies (Android sends while open, or from any app with [Shizuku](docs/SHIZUKU.md)).
 5. In device details, choose whether that device may send you files and photos or text and links. These choices also apply to clipboard shares and remain after restart.
 6. To show your battery on another device, enable **Battery level** on desktop or **Share my battery** on Android. Battery sharing starts off for each paired device.
 
@@ -68,6 +68,7 @@ npm --prefix apps/desktop run build
 - [Security and current limits](SECURITY.md)
 - [Competitor review and comparison tasks](docs/COMPETITORS.md)
 - [Release review](docs/RELEASE_READINESS.md)
+- [Shizuku on Android](docs/SHIZUKU.md)
 - [Validation record](docs/VALIDATION.md)
 
 Original implementation, licensed **GPL-3.0-only**. KDE Connect is a research and feature reference; this build does not speak KDE Connect's protocol. Apple platforms are outside the current target set. Dependency licenses remain with their respective authors.

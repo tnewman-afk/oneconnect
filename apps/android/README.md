@@ -4,6 +4,10 @@ Manual connections use an authenticated receipt to select the exact peer and pai
 
 Native Kotlin and Jetpack Compose interface backed by the same Rust engine as Windows and Linux. Android 10 (API 29) or later, arm64 and x86_64. The app compiles against and targets API 37. The local network permission flow is in LocalNetworkAccess.kt. See the [release review](../../docs/RELEASE_READINESS.md) for platform checks.
 
+## Setup
+
+The first start explains the app, then lists what this phone needs, with each item's real state. With [Shizuku](../../docs/SHIZUKU.md) one tap turns it all on; without it each item opens the right question or settings screen. OneConnect connects again after a restart or an update (Settings › Connections).
+
 ## What works
 
 - Offline QR scanning of a Windows/Linux pairing invitation. Choose **Add a device → Scan a code** and explicitly allow the camera. Scanning checks the issuing identity before disclosing the claim; the device that showed the code then asks once, by name, whether to add the phone, with no code to compare. The code lasts two minutes and works once. Camera images stay on the phone; leaving the scanner releases camera use, and **Use an address** remains available. Real screen-to-camera checks are still required.
@@ -13,7 +17,7 @@ Native Kotlin and Jetpack Compose interface backed by the same Rust engine as Wi
 - Encrypted file transfer with progress/cancellation and SHA-256 verification; select up to 32 files through Android's document picker without broad storage permission. The queue prepares and sends one file at a time.
 - Share text, links, files and photos through Android's share menu. Explicit clipboard sends replace the receiving device’s clipboard. Opt-in clipboard sync sends new copies while OneConnect is open; received clipboard messages also apply while its connection service is running. Ordinary text remains in Inbox.
 - A user-visible connected-device foreground service, with a Disconnect action. Android can stop it; reopening or tapping Connect starts it again.
-- Mint/lime dark and light appearance, moving connection artwork, page transitions, spring device cards and an animations switch.
+- Neutral dark (default) and light appearance shared with the desktop app ([interface notes](../../docs/DESIGN.md)), and an animations switch.
 - Per-device incoming controls for files/photos and text/links, including offline paired devices. Switches reflect saved engine settings; blocking incoming files stops unfinished receives.
 - Live battery level and charging badges for paired, connected devices. **Share my battery** is a separate outgoing permission, off for every device until you enable it. Missing, invalid or expired readings display as unavailable rather than estimated values.
 

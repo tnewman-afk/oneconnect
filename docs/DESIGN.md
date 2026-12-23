@@ -1,13 +1,19 @@
-# Interface and motion
+# Interface
 
-QR pairing adds a compact choice between a desktop pairing code and nearby/address connections. The high-contrast QR sits on a white surface with four clear modules around every edge; its modules remain still while the surrounding card enters. Expiry and New code stay beside the drawing, followed by the explicit next step: compare on both screens. Android offers Scan a code before the address form, explains camera privacy before permission, frames the preview in mint and retains Use an address throughout. An ended scan asks for a fresh code, avoiding secret persistence or silent reuse.
+Both apps share one look, defined in `packages/design-tokens/tokens.json` and generated for each platform by `node scripts/generate-shared.mjs`.
 
-OneConnect uses charcoal (`#101416`, `#1C2325`), mint (`#5FE0CD`) and lime (`#CEF780`), with corresponding accessible light-theme colors. Desktop bundles Manrope locally; Android uses native Compose typography. The linked-loop mark and device illustrations use vector/CSS drawing, keeping assets compact and crisp at different display scales.
+**Colour.** Near-black page, slightly lighter cards, off-white text and buttons. There is no accent colour. Only a status is coloured: a green dot for connected, red for a failure, an amber banner for something to act on. `apps/desktop/src/tokens.test.ts` fails if another token gains a hue, or if text drops below 4.5:1 (control borders 3:1). Both apps open dark; Light and Match system are in Settings.
 
-Both apps prioritize a device's current state, a clear destination and a direct action. Desktop uses Devices, Transfers, Clipboard, Inbox, Photos and Settings. Android uses four compact navigation destinations and the system share/document picker. Empty states explain the next step; unavailable features are labelled as in development. No fabricated devices, transfers or connection health appear in the product.
+**Shape.** Cards have a one-pixel border and a 14 px radius. Rows that belong together share one card, with a line between them. Buttons have a 9–10 px radius: one filled button per view, the rest outlined or grey. A few exclusive options are a segmented control; a tab is underlined; the current destination on a phone is simply brighter. No gradients, glows, tinted icon squares or decorative motion.
 
-Motion includes floating phone/computer artwork, discovery rings, card feedback, page entrance transitions, modal entrance, progress movement and status feedback. Desktop's basic interaction transition is 180 ms and page entrance is 320 ms. Decorative artwork and discovery rings settle after a short introduction; continuous spinners indicate actual work. Hidden desktop windows pause CSS animations and remove UI polling timers. Native connections and file dispatch continue independently. Android uses spring feedback and page transitions, with its animation preference. System reduced-motion settings disable motion; high-contrast/focus states remain readable.
+**Type.** Geist, bundled in both apps (SIL OFL 1.1, `apps/desktop/public/licenses/Geist-OFL.txt`). 12 px is the smallest size.
 
-Every animation should help locate an action, explain discovery or acknowledge progress. Keep most effects to transforms and opacity, avoid large video/canvas backgrounds, pause inactive work, and measure frame timing on reference hardware. A consumer release needs keyboard, screen-reader, contrast, zoom and low-end Android review in addition to visual inspection.
+**Devices** are line drawings by type; the screen is lit while the device is connected. The words beside it always say the same.
 
-Product copy uses concrete words: **Pair a device**, **Send clipboard**, **Forget device**, **Disconnect** and **Try again**. Explain what is happening and what the user can do. No AI slogans, fabricated performance numbers or promotional jargon. Technical protocol details belong in documentation rather than everyday action labels.
+**Desktop layout.** A device fills the window: its name, actions and tabs stay in place, the conversation scrolls, and the message box is always in reach. Numbers, what is playing and recent photos sit beside it, or above it in a narrow window. Scrollbars are a slim thumb shown only while the pointer or keyboard is in the area.
+
+**Motion** explains a change: a page opening, a switch moving, progress. Both apps have a reduced setting and follow the system's.
+
+**Words** are concrete: Send clipboard, Forget device, Try again. Say what is happening and what the person can do. Every string lives in `packages/strings/en.json`.
+
+To look at the desktop interface over sample devices, run `npm run dev` in `apps/desktop` and open `/preview.html` (`?state=empty`, `offline` or `requests`). `ShowcaseTest` draws the Android screens in both themes.
