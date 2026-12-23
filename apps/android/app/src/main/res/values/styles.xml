@@ -4,8 +4,8 @@
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
         <item name="android:windowActionModeOverlay">true</item>
-        <item name="android:windowBackground">#101416</item>
-        <item name="android:colorAccent">#5FE0CD</item>
+        <item name="android:windowBackground">@color/window_background</item>
+        <item name="android:colorAccent">#EDEDED</item>
     </style>
     <!-- Reads the clipboard once focused, then closes; nothing is drawn. -->
     <style name="Theme.OneConnect.Invisible" parent="android:style/Theme.Translucent.NoTitleBar">

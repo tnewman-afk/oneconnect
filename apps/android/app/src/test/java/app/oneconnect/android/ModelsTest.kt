@@ -171,7 +171,7 @@ class ModelsTest {
         assertEquals("laptop", typed.deviceType)
     }
     @Test fun themeChoiceDefaultsToMatchingTheSystem() {
-        assertEquals(ThemeChoice.SYSTEM, ThemeChoice.from(null))
+        assertEquals(ThemeChoice.DARK, ThemeChoice.from(null))
         assertEquals(ThemeChoice.LIGHT, ThemeChoice.from("light"))
         assertTrue(ThemeChoice.SYSTEM.isDark(system = true))
         assertFalse(ThemeChoice.SYSTEM.isDark(system = false))

@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
@@ -59,7 +60,15 @@ private fun key(peer: Peer, name: String) = channelSend(peer, "input", "key", bu
     var text by remember { mutableStateOf("") }
     val padLabel = stringResource(R.string.input_pad, peer.name)
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        val dot = MaterialTheme.colorScheme.outline
         Box(Modifier.fillMaxWidth().weight(1f).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(Tokens.Radius.card))
+            .drawWithCache {
+                // A quiet grid, so it reads as a surface to move on.
+                val step = 26.dp.toPx()
+                val area = size
+                val points = buildList { var y = step; while (y < area.height - step / 2) { var x = step; while (x < area.width - step / 2) { add(Offset(x, y)); x += step }; y += step } }
+                onDrawBehind { drawPoints(points, androidx.compose.ui.graphics.PointMode.Points, dot, 2.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round, alpha = .38f) }
+            }
             .semantics { contentDescription = padLabel }
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
@@ -92,21 +101,24 @@ private fun key(peer: Peer, name: String) = channelSend(peer, "input", "key", bu
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { click(peer, "left") }, enabled = enabled, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.input_left_click)) }
-            OutlinedButton(onClick = { click(peer, "right") }, enabled = enabled, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.input_right_click)) }
+            // Wide and low, like the buttons under a laptop's touchpad.
+            FilledTonalButton(onClick = { click(peer, "left") }, enabled = enabled, modifier = Modifier.weight(1f).heightIn(min = 56.dp), shape = RoundedCornerShape(16.dp, 4.dp, 4.dp, 16.dp)) { Text(stringResource(R.string.input_left_click)) }
+            FilledTonalButton(onClick = { click(peer, "right") }, enabled = enabled, modifier = Modifier.weight(1f).heightIn(min = 56.dp), shape = RoundedCornerShape(4.dp, 16.dp, 16.dp, 4.dp)) { Text(stringResource(R.string.input_right_click)) }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(text, { text = it.take(500) }, Modifier.weight(1f), enabled = enabled, singleLine = true, label = { Text(stringResource(R.string.input_type, peer.name)) })
-            Button(onClick = { channelSend(peer, "input", "text", buildJsonObject { put("text", text) }); text = "" }, enabled = enabled && text.isNotEmpty()) { Text(stringResource(R.string.input_send_text)) }
+            Button(shape = ControlShape, onClick = { channelSend(peer, "input", "text", buildJsonObject { put("text", text) }); text = "" }, enabled = enabled && text.isNotEmpty()) { Text(stringResource(R.string.input_send_text)) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
             listOf("escape" to R.string.key_escape, "tab" to R.string.key_tab, "backspace" to R.string.key_backspace, "enter" to R.string.key_enter).forEach { (name, label) ->
-                FilledTonalButton(onClick = { key(peer, name) }, enabled = enabled, contentPadding = PaddingValues(horizontal = 8.dp), modifier = Modifier.weight(1f)) { Text(stringResource(label), maxLines = 1) }
+                Button(onClick = { key(peer, name) }, enabled = enabled, contentPadding = PaddingValues(horizontal = 6.dp), modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = ControlShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface)) { Text(stringResource(label), maxLines = 1) }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
             listOf("left" to R.string.key_left, "up" to R.string.key_up, "down" to R.string.key_down, "right" to R.string.key_right).forEach { (name, label) ->
-                FilledTonalButton(onClick = { key(peer, name) }, enabled = enabled, contentPadding = PaddingValues(horizontal = 8.dp), modifier = Modifier.weight(1f)) { Text(stringResource(label), maxLines = 1) }
+                Button(onClick = { key(peer, name) }, enabled = enabled, contentPadding = PaddingValues(horizontal = 6.dp), modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = ControlShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface)) { Text(stringResource(label), maxLines = 1) }
             }
         }
     }
@@ -133,9 +145,9 @@ private fun key(peer: Peer, name: String) = channelSend(peer, "input", "key", bu
             Icon(Icons.AutoMirrored.Outlined.ArrowBack, null); Spacer(Modifier.width(12.dp)); Text(stringResource(R.string.presenter_previous), style = MaterialTheme.typography.titleLarge)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { key(peer, "f5") }, enabled = enabled, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.presenter_start)) }
-            OutlinedButton(onClick = { key(peer, "b") }, enabled = enabled, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.presenter_black)) }
-            OutlinedButton(onClick = { key(peer, "escape") }, enabled = enabled, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.presenter_end)) }
+            OutlinedButton(shape = ControlShape, onClick = { key(peer, "f5") }, enabled = enabled, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.presenter_start)) }
+            OutlinedButton(shape = ControlShape, onClick = { key(peer, "b") }, enabled = enabled, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.presenter_black)) }
+            OutlinedButton(shape = ControlShape, onClick = { key(peer, "escape") }, enabled = enabled, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.presenter_end)) }
         }
         Text(stringResource(R.string.presenter_help), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
     }

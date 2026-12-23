@@ -19,6 +19,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -35,6 +38,12 @@ import java.io.ByteArrayOutputStream
 internal class PhoneShare(private val context: Context, private val scope: CoroutineScope) {
     private val audio = context.getSystemService(AudioManager::class.java)
     private val photosChanged = Channel<Unit>(Channel.CONFLATED)
+    private val audioChanged = Channel<Unit>(Channel.CONFLATED)
+    private val volumes = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: android.content.Intent?) { audioChanged.trySend(Unit) }
+    }
+    /** An [AudioManager.OnModeChangedListener], held loosely because Android 10 and 11 don't have it. */
+    private var modes: Any? = null
     private val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) { photosChanged.trySend(Unit) }
     }
@@ -50,13 +59,21 @@ internal class PhoneShare(private val context: Context, private val scope: Corou
                 ConnectionRepository.finishMediaCommand(command, error)
             }
         }
+        // Volume and call changes are pushed by Android; nothing wakes to look for them.
+        runCatching { context.registerReceiver(volumes, android.content.IntentFilter("android.media.VOLUME_CHANGED_ACTION").apply { addAction("android.media.STREAM_MUTE_CHANGED_ACTION") }) }
+        if (Build.VERSION.SDK_INT >= 31) runCatching {
+            modes = AudioManager.OnModeChangedListener { audioChanged.trySend(Unit) }.also { audio.addOnModeChangedListener(context.mainExecutor, it) }
+        }
         jobs += scope.launch { volumeAndCalls() }
         jobs += scope.launch { photos() }
         jobs += scope.launch {
-            // Devices drop a player they haven't heard about for 10 seconds.
-            while (isActive) {
-                withContext(Dispatchers.Main) { PhoneListener.instance?.mediaStatus() }.let { ConnectionRepository.updateLocalMedia(it) }
-                delay(5_000)
+            // Devices drop a player they haven't heard about for 10 seconds, so a
+            // player is repeated, but only while a connected device may see it.
+            whileAnyone { it.permissions.shareMedia }.collectLatest { wanted ->
+                while (wanted) {
+                    withContext(Dispatchers.Main) { PhoneListener.instance?.mediaStatus() }?.let { ConnectionRepository.updateLocalMedia(it) }
+                    delay(5_000)
+                }
             }
         }
         PhoneListener.instance?.shareAll()
@@ -68,12 +85,20 @@ internal class PhoneShare(private val context: Context, private val scope: Corou
         }
     }
 
+    /** Whether a connected device passes [test], as it changes. */
+    private fun whileAnyone(test: (Peer) -> Boolean) = ConnectionRepository.state
+        .map { state -> state.snapshot.peers.any { it.paired && it.online && test(it) } }.distinctUntilChanged()
+
     fun close() {
+        runCatching { context.unregisterReceiver(volumes) }
+        if (Build.VERSION.SDK_INT >= 31) (modes as? AudioManager.OnModeChangedListener)?.let { runCatching { audio.removeOnModeChangedListener(it) } }
+        modes = null
         if (observing) runCatching { context.contentResolver.unregisterContentObserver(observer) }
         observing = false
         jobs.forEach { it.cancel() }
         jobs.clear()
         photosChanged.close()
+        audioChanged.close()
     }
 
     private suspend fun handle(message: ChannelMessage) {
@@ -83,7 +108,9 @@ internal class PhoneShare(private val context: Context, private val scope: Corou
             withContext(Dispatchers.Main) {
                 if (!RemoteControl.allowed(context, message.peerId)) return@withContext
                 when (message.key) {
-                    "text" -> (body["text"] as? JsonPrimitive)?.contentOrNull?.let { RemoteKeyboard.instance?.type(it) }
+                    "text" -> (body["text"] as? JsonPrimitive)?.contentOrNull?.let { text ->
+                        KeyboardLoan.typing(context) { RemoteControl.allowed(context, message.peerId) && RemoteKeyboard.instance?.type(text) == true }
+                    }
                     "key" -> (body["key"] as? JsonPrimitive)?.contentOrNull?.let {
                         if (RemoteKeyboard.instance?.key(it) != true) RemoteControl.instance?.key(it)
                     }
@@ -127,26 +154,26 @@ internal class PhoneShare(private val context: Context, private val scope: Corou
     /** Volume as a percentage, and the call state for PCs that pause media while this phone has a call. */
     private suspend fun volumeAndCalls() {
         var lastCall = "idle" // not interface text
+        var lastVolume: Pair<Int, Boolean>? = null
         while (scope.isActive) {
             val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-            ConnectionRepository.channelSet("volume", "output", buildJsonObject {
-                put("level", audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / max)
-                put("muted", audio.isStreamMute(AudioManager.STREAM_MUSIC))
-            })
+            val volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / max to audio.isStreamMute(AudioManager.STREAM_MUSIC)
+            if (volume != lastVolume && ConnectionRepository.channelSet("volume", "output", buildJsonObject { put("level", volume.first); put("muted", volume.second) })) lastVolume = volume
             val call = when (audio.mode) {
                 AudioManager.MODE_RINGTONE -> "ringing" // not interface text
                 AudioManager.MODE_IN_CALL, AudioManager.MODE_IN_COMMUNICATION -> "call" // not interface text
                 else -> "idle" // not interface text
             }
+            // Only PCs that let this phone control their media, and that listen for calls.
+            val listeners = ConnectionRepository.state.value.snapshot.peers.filter { it.online && it.paired && it.capabilities?.containsKey("calls") == true && it.allows("media") == true }
             if (call != lastCall) {
                 lastCall = call
                 if (call == "idle") Telephony.restoreRinger(context) // not interface text
-                // Only PCs that let this phone control their media, and that listen for calls.
-                ConnectionRepository.state.value.snapshot.peers.filter { it.online && it.paired && it.capabilities?.containsKey("calls") == true && it.allows("media") == true }.forEach { peer ->
-                    ConnectionRepository.channelSend(peer.id, "calls", "state", buildJsonObject { put("state", call) })
-                }
+                listeners.forEach { peer -> ConnectionRepository.channelSend(peer.id, "calls", "state", buildJsonObject { put("state", call) }) }
             }
-            delay(1_000)
+            // Android 10 and 11 don't announce calls, so look for one only while a PC would pause for it.
+            val look = if (Build.VERSION.SDK_INT < 31 && listeners.isNotEmpty()) 2_000L else 300_000L
+            withTimeoutOrNull(look) { audioChanged.receive() }
         }
     }
 
@@ -178,30 +205,38 @@ internal class PhoneShare(private val context: Context, private val scope: Corou
     private suspend fun photos() {
         val shared = mutableSetOf<Long>()
         var newestSeen = System.currentTimeMillis() / 1000
-        while (scope.isActive) {
-            val peers = ConnectionRepository.state.value.snapshot.peers
-            if (canReadPhotos()) {
-                val recent = if (peers.any { it.permissions.sharePhotos }) newest(RECENT) else emptyList()
-                for (photo in recent) if (photo.id !in shared) {
-                    val thumb = thumbnail(photo.id) ?: continue
-                    if (ConnectionRepository.channelSet("photos", "recent:${photo.id}", buildJsonObject {
-                            put("id", photo.id); put("name", photo.name.take(120)); put("size", photo.size); put("taken", photo.taken); put("thumb", thumb)
-                        })) shared += photo.id
-                }
-                (shared - recent.map { it.id }.toSet()).forEach { stale ->
-                    if (ConnectionRepository.channelSet("photos", "recent:$stale", null)) shared -= stale
-                }
-                // Screenshots taken since the last look, once each.
-                val fresh = newest(4).filter { it.taken > newestSeen }
-                fresh.maxOfOrNull { it.taken }?.let { newestSeen = it }
-                fresh.filter { it.path.contains("Screenshots", ignoreCase = true) }.forEach { shot ->
-                    peers.filter { it.online && it.paired && it.permissions.sendScreenshots }.forEach { peer ->
-                        ConnectionRepository.sendFile(context, peer.id, ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, shot.id))
+        // Looks when the gallery changes or a device is newly allowed.
+        ConnectionRepository.state.map { state ->
+            val online = state.snapshot.peers.filter { it.paired && it.online }
+            online.any { it.permissions.sharePhotos } to online.any { it.permissions.sendScreenshots }
+        }.distinctUntilChanged().collectLatest { (recent, screenshots) ->
+            while (recent || screenshots) {
+                val peers = ConnectionRepository.state.value.snapshot.peers
+                if (canReadPhotos()) {
+                    val newest = if (recent) newest(RECENT) else emptyList()
+                    for (photo in newest) if (photo.id !in shared) {
+                        val thumb = thumbnail(photo.id) ?: continue
+                        if (ConnectionRepository.channelSet("photos", "recent:${photo.id}", buildJsonObject {
+                                put("id", photo.id); put("name", photo.name.take(120)); put("size", photo.size); put("taken", photo.taken); put("thumb", thumb)
+                            })) shared += photo.id
+                    }
+                    (shared - newest.map { it.id }.toSet()).forEach { stale ->
+                        if (ConnectionRepository.channelSet("photos", "recent:$stale", null)) shared -= stale
+                    }
+                    // Screenshots taken since the last look, once each.
+                    val fresh = newest(4).filter { it.taken > newestSeen }
+                    fresh.maxOfOrNull { it.taken }?.let { newestSeen = it }
+                    fresh.filter { it.path.contains("Screenshots", ignoreCase = true) }.forEach { shot ->
+                        peers.filter { it.online && it.paired && it.permissions.sendScreenshots }.forEach { peer ->
+                            ConnectionRepository.sendFile(context, peer.id, ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, shot.id))
+                        }
                     }
                 }
+                // Android doesn't say when photo access is granted, so check for that until it is.
+                if (canReadPhotos()) photosChanged.receive() else withTimeoutOrNull(15_000) { photosChanged.receive() }
+                // A new photo is announced several times while the camera finishes writing it.
+                delay(1_500)
             }
-            withTimeoutOrNull(30_000) { photosChanged.receive() }
-            delay(1_500)
         }
     }
 

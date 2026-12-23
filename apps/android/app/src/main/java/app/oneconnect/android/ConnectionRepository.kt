@@ -126,7 +126,10 @@ object ConnectionRepository {
      * changes, then publish it. Runs on its own IO thread for as long as
      * connections run; the native wait does not hold the engine gate.
      */
-    private val channelFlow = MutableSharedFlow<ChannelMessage>(extraBufferCapacity = 64)
+    private val channelFlow = MutableSharedFlow<ChannelMessage>(extraBufferCapacity = 256)
+    private val requestFlow = MutableSharedFlow<PhoneRequest>(extraBufferCapacity = 16)
+    /** Requests to lock this phone or open a link, already checked against the grant. */
+    internal val phoneRequests: SharedFlow<PhoneRequest> = requestFlow.asSharedFlow()
     private val mediaCommandFlow = MutableSharedFlow<MediaCommand>(extraBufferCapacity = 32)
     /** Playback commands for this phone's player. */
     val mediaCommands: SharedFlow<MediaCommand> = mediaCommandFlow.asSharedFlow()
@@ -162,6 +165,11 @@ object ConnectionRepository {
                 (result["messages"] as? JsonArray)?.forEach { element ->
                     runCatching { wireJson.decodeFromJsonElement<ChannelMessage>(element) }.getOrNull()?.let(::onChannelMessage)
                 }
+                (result["lockRequests"] as? JsonArray)?.forEach { peer -> requestFlow.tryEmit(PhoneRequest(peer.jsonPrimitive.content, "lock")) }
+                (result["openRequests"] as? JsonArray)?.forEach { link ->
+                    val request = link.jsonObject
+                    requestFlow.tryEmit(PhoneRequest(request.getValue("peerId").jsonPrimitive.content, "open", request.getValue("url").jsonPrimitive.content))
+                }
             }
         } finally {
             pumping = false
@@ -196,6 +204,8 @@ object ConnectionRepository {
             if (!mutable.value.running || !connectLifecycle.isOwnedBy(serviceOwner)) return@transaction false
             try {
                 callLocked("updateBattery", mapOf("status" to (status?.let { wireJson.encodeToJsonElement(it) } ?: JsonNull)))
+                // The pump delivers the change; a full snapshot every heartbeat is wasted work.
+                if (pumping) return@transaction true
                 val snapshot = wireJson.decodeFromJsonElement<Snapshot>(callLocked("snapshot"))
                 mutable.update { it.withPairingSnapshot(snapshot) }
                 staged.completeFrom(snapshot.transfers)
@@ -258,6 +268,17 @@ object ConnectionRepository {
     suspend fun channelSend(peerId: String, channel: String, key: String, body: JsonElement): Boolean = withContext(Dispatchers.IO) {
         if (!mutable.value.running) return@withContext false
         runCatching { nativeGate.transaction { callLocked("channelSend", mapOf("peerId" to JsonPrimitive(peerId), "channel" to JsonPrimitive(channel), "key" to JsonPrimitive(key), "body" to body)) } }.isSuccess
+    }
+
+    /** What this phone can do only while its helper runs, such as locking the screen. */
+    suspend fun setFeatures(features: List<String>): Boolean = withContext(Dispatchers.IO) {
+        if (!mutable.value.running) return@withContext false
+        runCatching { nativeGate.transaction { callLocked("setFeatures", mapOf("features" to JsonArray(features.map(::JsonPrimitive)))) } }.isSuccess
+    }
+
+    /** Tells a device its lock or open request was done, or why it wasn't. */
+    suspend fun finishAction(peerId: String, kind: String, error: String?) = withContext(Dispatchers.IO) {
+        if (mutable.value.running) runCatching { nativeGate.transaction { callLocked("finishAction", mapOf("peerId" to JsonPrimitive(peerId), "kind" to JsonPrimitive(kind), "error" to JsonPrimitive(error))) } }
     }
 
     /** Whether Bluetooth stays connected beside Wi‑Fi to take over at once (BluetoothLink). */

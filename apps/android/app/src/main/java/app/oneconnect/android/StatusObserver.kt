@@ -31,11 +31,17 @@ internal class StatusObserver(private val context: Context, private val scope: C
         override fun onReceive(context: Context?, intent: Intent?) { changed.trySend(Unit) }
     }
 
+    private val network = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: android.net.Network, capabilities: NetworkCapabilities) { changed.trySend(Unit) }
+        override fun onLost(network: android.net.Network) { changed.trySend(Unit) }
+    }
+
     fun start() {
         check(worker == null) { "status observer already started" } // not interface text
         // RINGER_MODE_CHANGED and the Do Not Disturb change are protected system broadcasts.
         val filter = IntentFilter(AudioManager.RINGER_MODE_CHANGED_ACTION).apply { addAction(android.app.NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED) }
         registered = runCatching { context.registerReceiver(receiver, filter) }.isSuccess
+        runCatching { context.getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(network) }
         worker = scope.launch {
             var previous: PhoneStatus? = null
             while (isActive) {
@@ -52,6 +58,7 @@ internal class StatusObserver(private val context: Context, private val scope: C
 
     fun close() {
         if (registered) { runCatching { context.unregisterReceiver(receiver) }; registered = false }
+        runCatching { context.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(network) }
         worker?.cancel()
         worker = null
         changed.close()
@@ -83,7 +90,8 @@ internal class StatusObserver(private val context: Context, private val scope: C
     }
 
     companion object {
-        private const val POLL_MS = 15_000L
+        /** Signal and storage only; the ringer, Do Not Disturb and network changes are pushed. */
+        private const val POLL_MS = 60_000L
         /** Any filter but "all" means Do Not Disturb is on; unknown means it can't tell. */
         fun isQuiet(filter: Int): Boolean? = when (filter) {
             android.app.NotificationManager.INTERRUPTION_FILTER_ALL -> false

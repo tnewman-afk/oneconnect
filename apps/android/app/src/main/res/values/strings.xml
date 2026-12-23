@@ -971,4 +971,84 @@
     <string name="phone_tile_paused" formatted="false">Paused</string>
     <string name="media_position">%1$s / %2$s</string>
     <string name="battery_full" formatted="false">Full</string>
+    <string name="phone_setup_title" formatted="false">Phone setup</string>
+    <string name="phone_setup_ready" formatted="false">This phone is set up</string>
+    <string name="phone_setup_ready_help" formatted="false">OneConnect can stay connected with the screen off.</string>
+    <plurals name="phone_setup_left">
+        <item quantity="one">%1$d thing left to set up</item>
+        <item quantity="other">%1$d things left to set up</item>
+    </plurals>
+    <string name="phone_setup_left_help" formatted="false">Until then your phone may drop the connection when the screen is off.</string>
+    <string name="phone_setup_essentials" formatted="false">Stay connected</string>
+    <string name="phone_setup_features" formatted="false">Features</string>
+    <string name="phone_setup_on" formatted="false">On</string>
+    <string name="phone_setup_turn_on" formatted="false">Turn on</string>
+    <string name="phone_setup_turn_on_named">Turn on %1$s</string>
+    <string name="phone_setup_confirm" formatted="false">It’s on</string>
+    <string name="phone_setup_check_help" formatted="false">Your phone doesn’t tell apps whether this is on. Open it, turn OneConnect on, then come back.</string>
+    <string name="phone_setup_include">Include %1$s</string>
+    <string name="phone_setup_notifications" formatted="false">Notifications</string>
+    <string name="phone_setup_notifications_help" formatted="false">Tells you when a file or message arrives.</string>
+    <string name="phone_setup_nearby" formatted="false">Nearby devices</string>
+    <string name="phone_setup_nearby_help" formatted="false">Finds your devices on Wi‑Fi and Bluetooth.</string>
+    <string name="phone_setup_battery" formatted="false">Run in the background</string>
+    <string name="phone_setup_battery_help" formatted="false">Stops the battery saver closing OneConnect.</string>
+    <string name="phone_setup_autostart" formatted="false">Autostart</string>
+    <string name="phone_setup_autostart_help" formatted="false">Your phone’s maker stops apps that don’t have this. It also reconnects after a restart.</string>
+    <string name="phone_setup_listener" formatted="false">Share notifications</string>
+    <string name="phone_setup_listener_help" formatted="false">Shows calls, messages and what’s playing on devices you allow.</string>
+    <string name="phone_setup_photos" formatted="false">Photos and screenshots</string>
+    <string name="phone_setup_photos_help" formatted="false">Lets devices you allow see recent photos.</string>
+    <string name="phone_setup_contacts" formatted="false">Contact names</string>
+    <string name="phone_setup_contacts_help" formatted="false">Shows a name instead of a number for calls.</string>
+    <string name="phone_setup_camera" formatted="false">Camera</string>
+    <string name="phone_setup_camera_help" formatted="false">Scans the code on your PC. Used only while you scan.</string>
+    <string name="phone_setup_keyboard" formatted="false">OneConnect keyboard</string>
+    <string name="phone_setup_keyboard_help" formatted="false">Lets a PC you allow type on this phone.</string>
+    <string name="phone_setup_remote" formatted="false">Remote control</string>
+    <string name="phone_setup_remote_help" formatted="false">Lets a PC you allow tap and swipe on this phone.</string>
+    <string name="phone_setup_later" formatted="false">Not now</string>
+    <string name="phone_setup_continue" formatted="false">Continue</string>
+    <string name="phone_setup_add_device" formatted="false">Add your first device</string>
+    <string name="phone_setup_home_action" formatted="false">Finish setup</string>
+    <string name="welcome_title" formatted="false">Your phone and PC, working as one</string>
+    <string name="welcome_body" formatted="false">Move files, copy on one device and paste on the other, answer from your PC and find a lost phone. Everything goes straight between your devices, encrypted.</string>
+    <string name="welcome_start" formatted="false">Get started</string>
+    <string name="shizuku_title" formatted="false">Set up in one tap</string>
+    <string name="shizuku_name" formatted="false">Shizuku</string>
+    <string name="shizuku_help" formatted="false">With Shizuku, OneConnect turns all of this on itself. No trips through Android’s settings.</string>
+    <string name="shizuku_run" formatted="false">Set up everything</string>
+    <string name="shizuku_run_again" formatted="false">Set up what’s missing</string>
+    <string name="shizuku_working">Setting up %1$s…</string>
+    <string name="shizuku_allow" formatted="false">Allow and set up</string>
+    <string name="shizuku_refused" formatted="false">OneConnect is turned off in Shizuku. Turn it on under Authorized applications, then come back.</string>
+    <string name="shizuku_stopped" formatted="false">Shizuku is installed but not running. Start it, then come back.</string>
+    <string name="shizuku_missing" formatted="false">Shizuku is a free app that isn’t on this phone yet. You can also turn things on one by one below.</string>
+    <string name="shizuku_open" formatted="false">Open Shizuku</string>
+    <string name="shizuku_get" formatted="false">Get Shizuku</string>
+    <string name="shizuku_active" formatted="false">Shizuku is on</string>
+    <string name="shizuku_extras" formatted="false">While it runs you also get</string>
+    <string name="shizuku_extra_clipboard" formatted="false">Copy in any app and paste on your PC</string>
+    <string name="shizuku_extra_lock" formatted="false">Lock this phone or open links on it from your PC</string>
+    <string name="shizuku_extra_keyboard" formatted="false">The keyboard switches by itself when your PC types</string>
+    <string name="shizuku_clipboard_title" formatted="false">Copy from any app</string>
+    <string name="shizuku_clipboard_help" formatted="false">Sends what you copy to devices with shared clipboard, even with OneConnect closed. Android says “Shell pasted from your clipboard” when it does. Copies marked private, such as passwords, are skipped.</string>
+    <string name="phone_helper_unavailable" formatted="false">Shizuku isn’t running on the phone</string>
+    <string name="phone_start_on_boot" formatted="false">Connect after a restart</string>
+    <string name="phone_start_on_boot_help" formatted="false">Starts OneConnect when your phone does.</string>
+    <string name="phone_this_phone_named">This phone · %1$s</string>
+    <string name="phone_more_actions" formatted="false">Controls</string>
+    <string name="phone_last_activity" formatted="false">Recent</string>
+    <string name="phone_latency">%1$s ms</string>
+    <string name="grant_lock_phone" formatted="false">Lock this phone</string>
+    <string name="grant_open_links_phone" formatted="false">Open links on this phone</string>
+    <string name="type_auto_ready">Your keys go to the field selected on %1$s. It switches to the OneConnect keyboard by itself.</string>
+    <string name="stat_response" formatted="false">Response</string>
+    <string name="stat_tailscale" formatted="false">Tailscale</string>
+    <string name="stat_on_battery" formatted="false">On battery</string>
+    <string name="stat_storage_free" formatted="false">Storage free</string>
+    <string name="stat_storage_of">of %1$s</string>
+    <string name="stat_ringer" formatted="false">Ringer</string>
+    <string name="tab_control" formatted="false">Control</string>
+    <string name="device_overview">%1$s overview</string>
 </resources>

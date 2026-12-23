@@ -36,20 +36,35 @@ object ClipboardSync {
         }
     }
 
-    /** An announced image that arrived goes on the clipboard, once. */
+    /**
+     * An announced image that arrived goes on the clipboard, once. Saving a
+     * received file to Downloads removes the app's own copy, so the clipboard
+     * points at the saved one; the service saves first, then calls this.
+     */
     private fun receiveImage(context: Context, snapshot: Snapshot) {
-        val arrived = expected.firstOrNull { (peer, name, _) ->
-            snapshot.transfers.any { it.peerId == peer && it.fileName == name && it.direction == "receive" && it.status == "complete" }
+        val (arrived, transfer) = expected.firstNotNullOfOrNull { item ->
+            snapshot.transfers.lastOrNull { it.peerId == item.first && it.fileName == item.second && it.direction == "receive" && it.status == "complete" }?.let { item to it }
         } ?: return
         expected.remove(arrived)
         runCatching {
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", File(snapshot.receiveDirectory, arrived.second))
+            val uri = ReceivedFiles.savedUri(context, transfer.id)
+                ?: FileProvider.getUriForFile(context, "${context.packageName}.files", File(snapshot.receiveDirectory, arrived.second))
             context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newUri(context.contentResolver, "OneConnect", uri))
             changes.received(uri.toString())
         }
     }
 
     fun changed(text: String, peers: List<Peer>): List<String> = changes.changed(text, peers)
+
+    /** Before the helper watches for copies: these devices may get the next one, not what was copied before. */
+    fun ready(peers: List<Peer>) = changes.ready(peers)
+
+    /** A copy made in any app, from the helper. What a device sent here is never sent back. */
+    fun send(text: String) {
+        changed(text, ConnectionRepository.state.value.snapshot.peers).forEach { peer ->
+            ConnectionRepository.launch { ConnectionRepository.sendText(peer, text, "clipboardSync") }
+        }
+    }
 
     private const val IMAGE_WAIT_MS = 120_000L
 }
@@ -58,6 +73,10 @@ internal class ClipboardChanges {
     private var previous: String? = null
     private var recipients = emptySet<String>()
     fun received(text: String) { previous = text }
+    fun ready(peers: List<Peer>) {
+        if (previous == null) previous = ""
+        recipients = peers.filter { it.paired && it.online && it.permissions.syncClipboard }.map { it.id }.toSet()
+    }
     fun changed(text: String, peers: List<Peer>): List<String> {
         val enabled = peers.filter { it.paired && it.online && it.permissions.syncClipboard }.map { it.id }.toSet()
         val targets = if (previous != null && previous != text && text.isNotBlank() && text.toByteArray().size <= 32768) enabled.intersect(recipients) else emptySet()

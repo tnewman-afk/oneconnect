@@ -20,6 +20,9 @@ import android.os.Looper
 internal class Ringer(private val context: Context, private val stop: (peerId: String) -> Unit) : AutoCloseable {
     private var player: MediaPlayer? = null
     private var ringing: String? = null
+    private var volumeBefore: Int? = null
+    private val audio = context.getSystemService(android.media.AudioManager::class.java)
+    private val vibrator = context.getSystemService(android.os.Vibrator::class.java)
     private val handler = Handler(Looper.getMainLooper())
     private val timeout = Runnable { ringing?.let { peer -> silence(); stop(peer) } }
     private val manager = context.getSystemService(NotificationManager::class.java)
@@ -46,6 +49,14 @@ internal class Ringer(private val context: Context, private val stop: (peerId: S
         val uri = RingtoneManager.getActualDefaultRingtoneUri(context, RingtoneManager.TYPE_ALARM)
             ?: RingtoneManager.getActualDefaultRingtoneUri(context, RingtoneManager.TYPE_RINGTONE)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+        // A phone someone is looking for may have its alarm turned right down.
+        runCatching {
+            val stream = android.media.AudioManager.STREAM_ALARM
+            val loud = audio.getStreamMaxVolume(stream) * 4 / 5
+            val now = audio.getStreamVolume(stream)
+            if (now < loud) { audio.setStreamVolume(stream, loud, 0); volumeBefore = now }
+        }
+        runCatching { vibrator?.vibrate(android.os.VibrationEffect.createWaveform(longArrayOf(0, 600, 400), 0)) }
         player = runCatching {
             MediaPlayer().apply {
                 setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
@@ -77,6 +88,9 @@ internal class Ringer(private val context: Context, private val stop: (peerId: S
         handler.removeCallbacks(timeout)
         player?.let { runCatching { it.stop() }; it.release() }
         player = null
+        runCatching { vibrator?.cancel() }
+        volumeBefore?.let { before -> runCatching { audio.setStreamVolume(android.media.AudioManager.STREAM_ALARM, before, 0) } }
+        volumeBefore = null
         if (ringing != null) manager.cancel(NOTIFICATION_ID)
         ringing = null
     }

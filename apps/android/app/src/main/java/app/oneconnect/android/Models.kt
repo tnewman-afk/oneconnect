@@ -202,6 +202,8 @@ fun PeerPermissions.allows(feature: String) = when (feature) {
 val PC_ONLY = listOf("commands")
 /** What this phone can let another device do: everything but locking, keeping awake and quick actions. Input here means typing (the OneConnect keyboard). */
 val PHONE_GRANTS = FEATURES.filter { (it !in ACTIONS || it in PHONE_ACTIONS) && it !in PC_ONLY }
+/** What a phone can also allow while the Shizuku helper runs (HelperFeatures). */
+val HELPER_GRANTS = listOf("lock", "open")
 /** Grants only the device that has the thing can offer: a phone its status, notifications and photos, a PC its input and quick actions. */
 private val SHARED_BY_OWNER = setOf("status", "notifications", "photos", "input", "commands")
 /** Whether the other device's OneConnect can do this at all (older builds and phones can't lock). */
