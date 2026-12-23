@@ -344,6 +344,14 @@ fn a_silent_device_goes_offline_after_three_missed_pings() {
 }
 
 #[test]
+fn a_phone_leaves_the_pinging_to_the_computer() {
+    assert!(answers_only("phone", "desktop") && answers_only("tablet", "laptop"));
+    assert!(!answers_only("desktop", "phone") && !answers_only("laptop", "desktop"));
+    // Two phones both ping: neither has a charger to count on.
+    assert!(!answers_only("phone", "tablet"));
+}
+
+#[test]
 fn a_restarted_device_reconnects_within_three_seconds_without_discovery() {
     let root = tempfile::tempdir().unwrap();
     let ports = free_ports(2);

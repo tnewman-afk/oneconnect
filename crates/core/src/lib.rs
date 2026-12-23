@@ -298,6 +298,14 @@ fn liveness_interval(local: &str, peer: &str) -> Duration {
         Duration::from_secs(5)
     }
 }
+/// A phone leaves proving the link to the computer it is connected to, whose
+/// pings it answers anyway. It still sends every fourth of its own, to know the
+/// response time, and all of them once the computer goes quiet.
+const QUIET_PINGS: u32 = 3;
+fn answers_only(local: &str, peer: &str) -> bool {
+    let mobile = |kind: &str| ["phone", "tablet"].contains(&kind);
+    mobile(local) && !mobile(peer)
+}
 /// Feature ids exchanged in grants, one per local permission switch.
 const GRANT_FEATURES: [&str; 15] = [
     "open",
@@ -380,6 +388,9 @@ struct Session {
     interval: Duration,
     pings: Mutex<HashMap<u64, Instant>>,
     ping_now: tokio::sync::Notify,
+    /// See `answers_only`; and when the device last sent anything.
+    answers_only: AtomicBool,
+    heard: Mutex<Instant>,
     /// Set by a goodbye, so the device can show why it went away.
     bye_reason: Mutex<Option<String>>,
     /// Our own goodbye reached the socket, or nothing more will be written.
@@ -417,6 +428,8 @@ impl Session {
             interval,
             pings: Mutex::new(HashMap::new()),
             ping_now: tokio::sync::Notify::new(),
+            answers_only: AtomicBool::new(false),
+            heard: Mutex::new(Instant::now()),
             bye_reason: Mutex::new(None),
             bye_written: AtomicBool::new(false),
             last_word: Mutex::new(None),
@@ -2327,6 +2340,10 @@ impl Engine {
                 "Device is busy"
             );
             session.guest.store(guest, Ordering::SeqCst);
+            session.answers_only.store(
+                answers_only(&local.device_type, &device_type),
+                Ordering::SeqCst,
+            );
             let bluetooth = matches!(link, Link::Bluetooth(_));
             session.bluetooth.store(bluetooth, Ordering::SeqCst);
             if let Some(existing) = state.sessions.get(&peer_id).cloned() {
@@ -2606,11 +2623,21 @@ impl Engine {
         });
         let ping_session = session.clone();
         let heartbeat = tokio::spawn(async move {
+            let mut skipped = 0;
             loop {
-                tokio::select! {
-                    _ = tokio::time::sleep(ping_session.interval) => {}
-                    _ = ping_session.ping_now.notified() => {}
+                let asked = tokio::select! {
+                    _ = tokio::time::sleep(ping_session.interval) => false,
+                    _ = ping_session.ping_now.notified() => true,
+                };
+                if !asked
+                    && skipped < QUIET_PINGS
+                    && ping_session.answers_only.load(Ordering::SeqCst)
+                    && lock(&ping_session.heard).elapsed() < ping_session.interval * 2
+                {
+                    skipped += 1;
+                    continue;
                 }
+                skipped = 0;
                 let nonce = u64::from_le_bytes(
                     uuid::Uuid::new_v4().as_bytes()[..8]
                         .try_into()
@@ -2729,6 +2756,7 @@ impl Engine {
                     "Guest session ended"
                 );
             }
+            *lock(&session.heard) = Instant::now();
             // Last-seen is persisted on disconnect; ticking it is not news.
             if let Some(p) = lock(&self.state)
                 .quiet()
