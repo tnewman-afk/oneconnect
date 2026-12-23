@@ -2835,6 +2835,15 @@ impl Engine {
                     )?;
                 }
                 frame => {
+                    // Both people approved, and the other device finished first: finish
+                    // here as well. This repeats every check on the request, so one
+                    // that was withdrawn or expired still ends the session.
+                    if !session.authorized.load(Ordering::SeqCst)
+                        && session.local_approved.load(Ordering::SeqCst)
+                        && session.remote_approved.load(Ordering::SeqCst)
+                    {
+                        self.complete_pairing(peer, &session)?;
+                    }
                     // A guest may only offer files (guest.rs); nothing else.
                     ensure!(
                         (session.authorized.load(Ordering::SeqCst)

@@ -411,6 +411,39 @@ fn a_dropped_link_is_dialed_again_at_once_while_both_devices_stay_up() {
 }
 
 #[test]
+fn pairing_completes_when_the_other_device_finishes_first() {
+    let root = tempfile::tempdir().unwrap();
+    let a = engine(root.path(), "A");
+    let b = engine(root.path(), "B");
+    a.connect(&address(&b)).unwrap();
+    until(Duration::from_secs(5), || {
+        a.snapshot().pairing_requests.len() == 1 && b.snapshot().pairing_requests.len() == 1
+    });
+    let (aid, bid) = (a.identity.id.clone(), b.identity.id.clone());
+    let request = a.snapshot().pairing_requests[0].id.clone();
+    a.approve_pairing(&request).unwrap();
+    let session = lock(&b.state).sessions[&aid].clone();
+    until(Duration::from_secs(5), || {
+        session.remote_approved.load(Ordering::SeqCst)
+    });
+    // B's approval is recorded and sent, but B hasn't finished pairing yet
+    // when A is done and already introduces itself.
+    session.local_approved.store(true, Ordering::SeqCst);
+    session
+        .tx
+        .try_send(Frame::Control(Control::PairApprove {
+            session: session.id.clone(),
+        }))
+        .unwrap();
+    until(Duration::from_secs(5), || {
+        peer(&a, &bid).paired && peer(&b, &aid).paired && peer(&b, &aid).capabilities.is_some()
+    });
+    assert!(peer(&a, &bid).online && peer(&b, &aid).online);
+    a.stop();
+    b.stop();
+}
+
+#[test]
 fn a_forgotten_device_hears_it_and_does_not_ask_to_pair_again() {
     let root = tempfile::tempdir().unwrap();
     let a = engine(root.path(), "A");
