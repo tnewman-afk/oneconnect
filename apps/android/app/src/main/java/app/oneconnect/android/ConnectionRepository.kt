@@ -8,6 +8,7 @@ import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -21,6 +22,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.*
@@ -40,7 +42,7 @@ object ConnectionRepository {
     private val queueScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private data class SelectedFile(val context: Context, val peerId: String, val uri: Uri, val expiresAt: Long, val releaseGrant: Boolean)
     private val fileQueue = OutgoingFileQueue<SelectedFile>(queueScope,
-        dispatch = { selection, progress, dispatched -> prepareAndDispatch(selection.context, selection.peerId, selection.uri, progress, dispatched, selection.expiresAt) },
+        dispatch = { selection, progress, dispatched -> prepareAndDispatch(selection.context, selection.peerId, selection.uri, progress, dispatched, selection.expiresAt, durable = true) },
         onFinished = { files -> releaseFileGrants(files) },
         awaitTransfer = { id -> waitForTransfer(id) },
         cancelTransfer = { id -> call("cancelTransfer", mapOf("transferId" to JsonPrimitive(id))); refresh() },
@@ -86,13 +88,18 @@ object ConnectionRepository {
                 runCatching {
                     if (!coldStartCleaned) {
                         runCatching { OutgoingFileStore.clearAbandoned(File(context.cacheDir, "outgoing")) }
-                        OutgoingTrees.clear(context)
-                        coldStartCleaned = true
+                        OutgoingFileStore.removeTree(File(context.cacheDir, "outgoing-extra").toPath())
                     }
                     DeviceIdentityVault.load(context).use { identity ->
                         val response = wireJson.parseToJsonElement(NativeBridge.startWithIdentity(config.toString(), identity.certificate, identity.privateKey)).jsonObject
                         response["error"]?.jsonPrimitive?.contentOrNull?.let { error(it) }
-                        wireJson.decodeFromJsonElement<Snapshot>(response.getValue("result"))
+                        val initial = wireJson.decodeFromJsonElement<Snapshot>(response.getValue("result"))
+                        if (!coldStartCleaned) {
+                            val pending = wireJson.decodeFromJsonElement<Map<String, String>>(callLocked("pendingSendSources"))
+                            runCatching { staged.recover(OutgoingTrees.durableRoot(context), pending) }
+                            coldStartCleaned = true
+                        }
+                        initial
                     }
                 }
             }, commit = { result ->
@@ -121,28 +128,32 @@ object ConnectionRepository {
      * changes, then publish it. Runs on its own IO thread for as long as
      * connections run; the native wait does not hold the engine gate.
      */
-    private val channelFlow = MutableSharedFlow<ChannelMessage>(extraBufferCapacity = 64)
+    private val channelFlow = MutableSharedFlow<ChannelMessage>(extraBufferCapacity = 256)
+    private val requestFlow = MutableSharedFlow<PhoneRequest>(extraBufferCapacity = 16)
+    /** Requests to lock this phone or open a link, already checked against the grant. */
+    internal val phoneRequests: SharedFlow<PhoneRequest> = requestFlow.asSharedFlow()
     private val mediaCommandFlow = MutableSharedFlow<MediaCommand>(extraBufferCapacity = 32)
     /** Playback commands for this phone's player. */
     val mediaCommands: SharedFlow<MediaCommand> = mediaCommandFlow.asSharedFlow()
     /** Requests and replies from other devices over channels; see crates/core/src/channel.rs. */
     val channelMessages: SharedFlow<ChannelMessage> = channelFlow.asSharedFlow()
 
+    /** Whether a connected device is allowed to see something of this phone; nothing is read on a timer for nobody. */
+    fun watched(allowed: (PeerPermissions) -> Boolean): Flow<Boolean> =
+        state.map { it.snapshot.peers.any { peer -> peer.paired && peer.online && allowed(peer.permissions) } }.distinctUntilChanged()
+
     suspend fun pumpEvents() = withContext(Dispatchers.IO) {
         pumping = true
         try {
             while (isActive && mutable.value.running) {
                 val since = mirrorRevision
-                val response = wireJson.parseToJsonElement(NativeBridge.awaitEvents(since, 30_000)).jsonObject
+                val response = wireJson.parseToJsonElement(NativeBridge.awaitEvents(since, 60_000)).jsonObject
                 if (response["error"] != null) {
                     if (!mutable.value.running) break
                     delay(500)
                     continue
                 }
                 val result = response.getValue("result").jsonObject
-                (result["messages"] as? JsonArray)?.forEach { element ->
-                    runCatching { wireJson.decodeFromJsonElement<ChannelMessage>(element) }.getOrNull()?.let(::onChannelMessage)
-                }
                 (result["mediaCommands"] as? JsonArray)?.forEach { element ->
                     runCatching { wireJson.decodeFromJsonElement<MediaCommand>(element) }.getOrNull()?.let(mediaCommandFlow::tryEmit)
                 }
@@ -154,6 +165,16 @@ object ConnectionRepository {
                 if (changed) {
                     mutable.update { it.withPairingSnapshot(batch.snapshot) }
                     staged.completeFrom(batch.snapshot.transfers)
+                }
+                // A revocation may arrive in the same batch as buffered input.
+                // Evaluate actions only after committing this batch's grants.
+                (result["messages"] as? JsonArray)?.forEach { element ->
+                    runCatching { wireJson.decodeFromJsonElement<ChannelMessage>(element) }.getOrNull()?.let(::onChannelMessage)
+                }
+                (result["lockRequests"] as? JsonArray)?.forEach { peer -> requestFlow.tryEmit(PhoneRequest(peer.jsonPrimitive.content, "lock")) }
+                (result["openRequests"] as? JsonArray)?.forEach { link ->
+                    val request = link.jsonObject
+                    requestFlow.tryEmit(PhoneRequest(request.getValue("peerId").jsonPrimitive.content, "open", request.getValue("url").jsonPrimitive.content))
                 }
             }
         } finally {
@@ -189,6 +210,8 @@ object ConnectionRepository {
             if (!mutable.value.running || !connectLifecycle.isOwnedBy(serviceOwner)) return@transaction false
             try {
                 callLocked("updateBattery", mapOf("status" to (status?.let { wireJson.encodeToJsonElement(it) } ?: JsonNull)))
+                // The pump delivers the change; a full snapshot every heartbeat is wasted work.
+                if (pumping) return@transaction true
                 val snapshot = wireJson.decodeFromJsonElement<Snapshot>(callLocked("snapshot"))
                 mutable.update { it.withPairingSnapshot(snapshot) }
                 staged.completeFrom(snapshot.transfers)
@@ -253,16 +276,27 @@ object ConnectionRepository {
         runCatching { nativeGate.transaction { callLocked("channelSend", mapOf("peerId" to JsonPrimitive(peerId), "channel" to JsonPrimitive(channel), "key" to JsonPrimitive(key), "body" to body)) } }.isSuccess
     }
 
+    /** What this phone can do only while its helper runs, such as locking the screen. */
+    suspend fun setFeatures(features: List<String>): Boolean = withContext(Dispatchers.IO) {
+        if (!mutable.value.running) return@withContext false
+        runCatching { nativeGate.transaction { callLocked("setFeatures", mapOf("features" to JsonArray(features.map(::JsonPrimitive)))) } }.isSuccess
+    }
+
+    /** Tells a device its lock or open request was done, or why it wasn't. */
+    suspend fun finishAction(peerId: String, kind: String, error: String?) = withContext(Dispatchers.IO) {
+        if (mutable.value.running) runCatching { nativeGate.transaction { callLocked("finishAction", mapOf("peerId" to JsonPrimitive(peerId), "kind" to JsonPrimitive(kind), "error" to JsonPrimitive(error))) } }
+    }
+
     /** Whether Bluetooth stays connected beside Wi‑Fi to take over at once (BluetoothLink). */
     suspend fun setDualLinks(on: Boolean) = withContext(Dispatchers.IO) {
         if (mutable.value.running) runCatching { nativeGate.transaction { callLocked("setDualLinks", mapOf("on" to JsonPrimitive(on))) } }
     }
 
     /** A loopback port and token for handing a Bluetooth connection to the engine (BluetoothLink). */
-    suspend fun bluetoothBridge(dialed: Boolean): Pair<Int, String>? = withContext(Dispatchers.IO) {
+    suspend fun bluetoothBridge(dialed: Boolean, attempt: String?): Pair<Int, String>? = withContext(Dispatchers.IO) {
         if (!mutable.value.running) return@withContext null
         runCatching {
-            val reply = nativeGate.transaction { callLocked("bluetoothBridge", mapOf("dialed" to JsonPrimitive(dialed))) }.jsonObject
+            val reply = nativeGate.transaction { callLocked("bluetoothBridge", mapOf("dialed" to JsonPrimitive(dialed), "attempt" to JsonPrimitive(attempt))) }.jsonObject
             reply.getValue("port").jsonPrimitive.int to reply.getValue("token").jsonPrimitive.content
         }.getOrNull()
     }
@@ -285,10 +319,10 @@ object ConnectionRepository {
                     commitConfirmedStop(NativeBridge.transact(buildJsonObject { put("action", "stop"); put("reason", reason) }.toString())) {
                         fileQueue.cancel()
                         staged.engineStopped()
-                        OutgoingTrees.clearKnown()
                         connectLifecycle.engineStopped {
                             mutable.update { it.copy(running = false, outgoingConnection = null, incomingPairing = null,
-                                snapshot = it.snapshot.copy(discoveryRunning = false, localBattery = null, peers = it.snapshot.peers.map { peer -> peer.copy(online = false, battery = null) })) }
+                                snapshot = it.snapshot.copy(discoveryRunning = false, localBattery = null, guestUntil = null, fileOffers = emptyList(),
+                                    peers = it.snapshot.peers.map { peer -> peer.copy(online = false, battery = null) })) }
                         }
                     }
                     true
@@ -523,7 +557,8 @@ object ConnectionRepository {
 
     /** SAF providers may not expose a path. Keep one staged source, with bounded, throttled preparation progress. */
     private suspend fun prepareAndDispatch(context: Context, peerId: String, uri: Uri,
-        progress: (FilePreparation) -> Unit, onDispatched: (String) -> Unit, expiresAt: Long = SystemClock.elapsedRealtime() + FILE_QUEUE_LIFETIME_MS) {
+        progress: (FilePreparation) -> Unit, onDispatched: (String) -> Unit, expiresAt: Long = SystemClock.elapsedRealtime() + FILE_QUEUE_LIFETIME_MS,
+        durable: Boolean = false) {
         withContext(Dispatchers.IO) {
             progress(FilePreparation("", status = "waiting"))
             waitForOutgoingCapacity(peerId, expiresAt) { progress(FilePreparation("", status = it)) }
@@ -537,7 +572,9 @@ object ConnectionRepository {
             }
             displayName = safeFileName(displayName)
             progress(FilePreparation(displayName, totalBytes = size))
-            val directory = File(context.cacheDir, "outgoing").apply { mkdirs() }
+            // Automatic photo/library responses stay ephemeral. Only the person's
+            // own queued copies may survive a process restart.
+            val directory = (if (durable) OutgoingTrees.durableRoot(context) else File(context.cacheDir, "outgoing")).apply { mkdirs() }
             val reserve = 32L * 1024 * 1024
             ensure(size == null || size!! <= directory.usableSpace - reserve, R.string.phone_no_space_to_prepare)
             ensure(size == null || size!! <= 10L * 1024 * 1024 * 1024, R.string.phone_file_too_large)
@@ -609,16 +646,30 @@ object ConnectionRepository {
 
     /** A whole folder, with its structure, to a device that takes folders. */
     suspend fun sendFolder(context: Context, peerId: String, tree: Uri) = execute {
-        val copy = withContext(Dispatchers.IO) { OutgoingTrees.stageFolder(context, tree) }
-        call("sendFolder", mapOf("peerId" to JsonPrimitive(peerId), "path" to JsonPrimitive(copy.path)))
+        dispatchCopy("sendFolder", "peerId", peerId) { OutgoingTrees.stageFolder(context, tree) }
     }
 
     /** One file to a device that isn't paired but is open to guests (guest.rs). */
     suspend fun sendAsGuest(context: Context, address: String, uri: Uri) = execute {
-        val copy = withContext(Dispatchers.IO) { OutgoingTrees.stageFile(context, uri) }
-        call("sendAsGuest", mapOf("address" to JsonPrimitive(address), "path" to JsonPrimitive(copy.path)))
+        val copy = dispatchCopy("sendAsGuest", "address", address) { OutgoingTrees.stageFile(context, uri) }
         mutable.update { it.copy(notice = uiText(R.string.guest_sent, copy.name)) }
     }
+
+    private suspend fun dispatchCopy(action: String, field: String, target: String, stage: suspend () -> File): File =
+        withContext(Dispatchers.IO) {
+            val copy = stage()
+            try {
+                nativeGate.transaction {
+                    val id = callLocked(action, mapOf(field to JsonPrimitive(target), "path" to JsonPrimitive(copy.path))).jsonPrimitive.content
+                    staged.accept(id, copy)
+                }
+            } catch (error: Throwable) {
+                OutgoingFileStore.removeTree(copy.toPath())
+                copy.parentFile?.delete()
+                throw error
+            }
+            copy
+        }
 
     private suspend fun execute(publishErrorIf: () -> Boolean = { true }, operation: suspend () -> Unit) {
         synchronized(operationLock) {

@@ -167,7 +167,7 @@ object XiaomiIsland {
             .put("enableFloat", false).put("islandFirstFloat", false).put("filterWhenNoPermission", false)
             .put("ticker", title.take(30)).put("aodTitle", title.take(30)).put("param_island", island)
             .put("baseInfo", JSONObject().put("type", 2).put("title", title.take(40)).put("content", text))
-        if (progress != null) params.put("progressInfo", JSONObject().put("progress", progress.coerceIn(0, 100)).put("colorProgress", "#5FE0CD").put("colorProgressEnd", "#CEF780"))
+        if (progress != null) params.put("progressInfo", JSONObject().put("progress", progress.coerceIn(0, 100)).put("colorProgress", "#EDEDED").put("colorProgressEnd", "#A6A6A6"))
         val actions = Bundle()
         notification.actions?.take(3)?.let { buttons ->
             val descriptors = org.json.JSONArray()

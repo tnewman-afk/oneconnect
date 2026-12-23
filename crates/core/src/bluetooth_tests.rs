@@ -40,7 +40,16 @@ fn a_bluetooth_stream_pairs_talks_and_holds_back_large_files() {
     let phone_id = phone.snapshot().local_device.id;
     let (pc_end, phone_end) = tokio::io::duplex(64 * 1024);
     phone.attach_bluetooth(phone_end, false);
-    pc.attach_bluetooth(pc_end, true);
+    let attempt = uuid::Uuid::new_v4();
+    pc.attach_bluetooth_attempt(pc_end, true, Some(attempt));
+    until(|| {
+        !pc.snapshot().pairing_requests.is_empty() && !phone.snapshot().pairing_requests.is_empty()
+    });
+    assert_eq!(
+        pc.snapshot().pairing_requests[0].bluetooth_attempt,
+        Some(attempt.to_string())
+    );
+    assert_eq!(phone.snapshot().pairing_requests[0].bluetooth_attempt, None);
     pair_over(&pc, &phone);
     let seen = pc
         .snapshot()
@@ -212,6 +221,53 @@ fn bluetooth_stands_by_beside_wi_fi_and_takes_over_when_wi_fi_drops() {
                 .iter()
                 .any(|m| m.text == "and back")
     });
+    pc.stop();
+    phone.stop();
+}
+
+#[test]
+fn bluetooth_survives_when_one_side_notices_lost_wi_fi_first() {
+    let root = tempfile::tempdir().unwrap();
+    let (pc, phone) = (engine(root.path(), "PC"), engine(root.path(), "Phone"));
+    let (pc_id, phone_id) = (
+        pc.snapshot().local_device.id,
+        phone.snapshot().local_device.id,
+    );
+    pc.connect(&format!("127.0.0.1:{}", phone.snapshot().local_device.port))
+        .unwrap();
+    pair_over(&pc, &phone);
+    let (pc_end, phone_end) = tokio::io::duplex(64 * 1024);
+    phone.attach_bluetooth(phone_end, false);
+    pc.attach_bluetooth(pc_end, true);
+    until(|| {
+        lock(&pc.state).standby.contains_key(&phone_id)
+            && lock(&phone.state).standby.contains_key(&pc_id)
+    });
+    let bluetooth = lock(&phone.state).standby[&pc_id].clone();
+    // Only the PC has given Wi‑Fi up: it introduces itself over Bluetooth
+    // while the phone still counts on Wi‑Fi.
+    let wifi = lock(&pc.state).sessions[&phone_id].id.clone();
+    pc.disconnect_session(&wifi);
+    pc.send_text(&phone_id, "already on Bluetooth", "text")
+        .unwrap();
+    until(|| !phone.snapshot().received_messages().is_empty());
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!bluetooth.reader_done.load(Ordering::SeqCst));
+    assert!(phone
+        .snapshot()
+        .peers
+        .iter()
+        .any(|p| p.id == pc_id && p.online));
+    // Forgetting reaches the phone on whichever link the PC uses, and ends both.
+    pc.unpair(&phone_id).unwrap();
+    until(|| {
+        phone
+            .snapshot()
+            .peers
+            .iter()
+            .all(|p| !p.online && !p.paired)
+    });
+    assert!(lock(&phone.state).sessions.is_empty() && lock(&phone.state).standby.is_empty());
     pc.stop();
     phone.stop();
 }

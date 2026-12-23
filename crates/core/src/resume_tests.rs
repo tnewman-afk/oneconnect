@@ -244,6 +244,47 @@ fn a_send_outlasts_a_sender_restart_and_finishes_from_what_arrived() {
 }
 
 #[test]
+fn a_waiting_send_survives_a_link_replaced_before_features_are_known() {
+    let root = tempfile::tempdir().unwrap();
+    let port = ports();
+    let (a, b, _aid, bid) = pair_for_files(root.path(), port);
+    let source = generated(root.path(), 48 * 1024 * 1024);
+    let id = a.send_file(&bid, &source).unwrap();
+    until(Duration::from_secs(20), || {
+        transfer(&b, &id).is_some_and(|t| t.transferred_bytes > 0)
+    });
+    b.stop();
+    until(Duration::from_secs(5), || {
+        transfer(&a, &id).is_some_and(|t| t.status == "queued")
+    });
+    let known = {
+        let mut state = lock(&a.state);
+        let peer = state.snapshot.peers.iter_mut().find(|p| p.id == bid);
+        let known = peer.unwrap().capabilities.take();
+        // The link it came back on is replaced before it listed anything.
+        Engine::close_replaced(&mut state, &bid);
+        known
+    };
+    assert_eq!(transfer(&a, &id).unwrap().status, "queued");
+    assert!(!a.features_known(&bid));
+    lock(&a.state)
+        .snapshot
+        .peers
+        .iter_mut()
+        .find(|p| p.id == bid)
+        .unwrap()
+        .capabilities = known;
+    let b = Engine::start(config(root.path(), "B", port + 1)).unwrap();
+    // Every link it has from now on knows what the device can do.
+    until(Duration::from_secs(30), || {
+        assert!(a.features_known(&bid));
+        transfer(&a, &id).is_some_and(|t| t.status == "complete")
+    });
+    a.stop();
+    b.stop();
+}
+
+#[test]
 fn a_restored_send_waits_for_an_offline_device_and_can_be_cancelled() {
     let root = tempfile::tempdir().unwrap();
     let port = ports();
@@ -272,6 +313,11 @@ fn a_restored_send_waits_for_an_offline_device_and_can_be_cancelled() {
     a.stop();
     let a = Engine::start(config(root.path(), "A", port)).unwrap();
     a.cancel_transfer(&second).unwrap();
+    assert!(
+        !sends_file(root.path(), "A").exists(),
+        "cancel must be durable before it returns"
+    );
+    assert!(a.pending_send_sources().is_empty());
     let b = Engine::start(config(root.path(), "B", port + 1)).unwrap();
     until(Duration::from_secs(5), || {
         b.snapshot().peers.iter().any(|p| p.id == aid && p.online)

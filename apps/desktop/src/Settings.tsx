@@ -4,6 +4,7 @@ import ConnectionAddresses from './ConnectionAddresses';
 import Library from './Library';
 import PcActions from './PcActions';
 import BluetoothSetting from './BluetoothSetting';
+import { usePcSettings } from './use-pc-settings';
 import { DeviceIcon } from './components';
 import { FEATURES, PERMISSION_FIELD, nameProblem } from './model';
 import type { Feature, Peer, Snapshot } from './model';
@@ -46,6 +47,7 @@ function HostSwitch({ label, description, checked, disabled, onChange }: { label
 /** The same sections, in the same order, as the Android app (plan §6.9). */
 export default function Settings({ data, available, service, preferences, onPreferences, host, onHost, hostError, onCopy, onOpenReceived, onOpenDevice, onHelp, onShortcuts, onQuit }: Props) {
   const [draft, setDraft] = useState<string>();
+  const pc = usePcSettings(available);
   const localName = data?.localDevice.name ?? '';
   const value = draft ?? localName;
   const problem = draft !== undefined ? nameProblem(draft) : '';
@@ -75,12 +77,14 @@ export default function Settings({ data, available, service, preferences, onPref
       <div className="setting-row"><div><strong>{t('settings.saveTo')}</strong><p><code>{data?.receiveDirectory ?? t('settings.desktopOnly')}</code></p></div><button className="button small secondary" disabled={!available || !data?.receiveDirectory} onClick={onOpenReceived}><FolderOpen size={15} />{t('action.openFolder')}</button></div>
     </section>
 
-    {available && <section className="settings-section" aria-labelledby="settings-bluetooth"><h2 id="settings-bluetooth">{t('bluetooth.section')}</h2><BluetoothSetting /></section>}
+    {available && pc.failed && <div className="setting-row" role="alert"><p className="error-text">{t('settings.pcLoadError')}</p><button className="button small secondary" onClick={pc.retry}>{t('action.retry')}</button></div>}
+    {available && pc.editor && <section className="settings-section" aria-labelledby="settings-bluetooth"><h2 id="settings-bluetooth">{t('bluetooth.section')}</h2><BluetoothSetting {...pc.editor} /></section>}
 
     <section className="settings-section" aria-labelledby="settings-guests"><h2 id="settings-guests">{t('guest.title')}</h2>
       <div className="setting-row"><div><p>{t('guest.help')}</p></div>
-        {data?.guestUntil ? <button className="button small secondary" disabled={!available} onClick={() => void service.run({ action: 'close_guest_window' })}>{t('guest.stop')}</button>
-          : <button className="button small secondary" disabled={!available} onClick={() => void service.run({ action: 'open_guest_window' })}>{t('guest.open')}</button>}</div>
+        {data?.guestUntil ? <button className="button small secondary" disabled={!available || service.pending('close_guest_window')} onClick={() => void service.run({ action: 'close_guest_window' })}>{t('guest.stop')}</button>
+          : <button className="button small secondary" disabled={!available || service.pending('open_guest_window')} onClick={() => void service.run({ action: 'open_guest_window' })}>{t('guest.open')}</button>}</div>
+      {service.errorFor('open_guest_window') && <p className="error-text inline" role="alert">{service.errorFor('open_guest_window')}</p>}
     </section>
 
     <section className="settings-section" aria-labelledby="settings-history"><h2 id="settings-history">{t('settings.history')}</h2>
@@ -99,10 +103,10 @@ export default function Settings({ data, available, service, preferences, onPref
       {data ? <Library photos={false} data={data} available={available} service={service} /> : <p className="small-muted">{t('settings.desktopOnly')}</p>}
     </section>
 
-    {available && <PcActions />}
+    {available && pc.editor && <PcActions {...pc.editor} />}
 
     <section className="settings-section" aria-labelledby="settings-appearance"><h2 id="settings-appearance">{t('settings.appearance')}</h2>
-      <Choice<ThemeChoice> legend={t('settings.theme')} name="theme" value={preferences.theme} options={[['system', t('choice.matchSystem')], ['light', t('choice.light')], ['dark', t('choice.dark')]]} onChange={(theme) => onPreferences({ theme })} />
+      <Choice<ThemeChoice> legend={t('settings.theme')} name="theme" value={preferences.theme} options={[['dark', t('choice.dark')], ['light', t('choice.light')], ['system', t('choice.matchSystem')]]} onChange={(theme) => onPreferences({ theme })} />
       <Choice<MotionChoice> legend={t('settings.motion')} name="motion" value={preferences.motion} options={[['system', t('choice.matchSystem')], ['reduced', t('choice.reduced')], ['full', t('choice.full')]]} onChange={(motion) => onPreferences({ motion })} />
       <Choice<number> legend={t('settings.textSize')} name="text-size" value={preferences.textSize} options={TEXT_SIZES.map((size) => [size, t('settings.percent', { value: size })])} onChange={(textSize) => onPreferences({ textSize })} />
       <Choice<Density> legend={t('settings.density')} name="density" value={preferences.density} options={[['comfortable', t('choice.comfortable')], ['compact', t('choice.compact')]]} onChange={(density) => onPreferences({ density })} />

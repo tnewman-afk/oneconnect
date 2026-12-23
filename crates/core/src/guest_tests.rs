@@ -140,6 +140,52 @@ fn a_guest_may_only_offer_files_and_closing_the_window_ends_it() {
 }
 
 #[test]
+fn empty_guest_files_are_verified_and_cancelling_withdraws_the_question() {
+    let root = tempfile::tempdir().unwrap();
+    let (guest, host) = (engine(root.path(), "Guest"), engine(root.path(), "Host"));
+    host.open_guest_window().unwrap();
+    let source = root.path().join("empty.txt");
+    std::fs::write(&source, []).unwrap();
+    let id = guest.send_as_guest(&address(&host), &source).unwrap();
+    until(|| row(&guest, &id).status == "waiting");
+    host.answer_file_offer(&id, true).unwrap();
+    until(|| row(&guest, &id).status == "complete");
+    assert_eq!(
+        std::fs::metadata(root.path().join("Host/received/empty.txt"))
+            .unwrap()
+            .len(),
+        0
+    );
+    until(|| lock(&host.state).sessions.is_empty());
+    let second = guest.send_as_guest(&address(&host), &source).unwrap();
+    until(|| row(&guest, &second).status == "waiting");
+    guest.cancel_transfer(&second).unwrap();
+    until(|| host.snapshot().file_offers.is_empty());
+    assert!(host.answer_file_offer(&second, true).is_err());
+    assert_eq!(row(&guest, &second).status, "cancelled");
+    guest.stop();
+    host.stop();
+}
+
+#[test]
+fn expired_guest_consent_cannot_be_used_before_housekeeping() {
+    let root = tempfile::tempdir().unwrap();
+    let (guest, host) = (engine(root.path(), "Guest"), engine(root.path(), "Host"));
+    host.open_guest_window().unwrap();
+    let id = guest
+        .send_as_guest(&address(&host), &note(root.path()))
+        .unwrap();
+    until(|| row(&guest, &id).status == "waiting");
+    lock(&host.state).guest_until = Some(Instant::now());
+    assert!(host.answer_file_offer(&id, true).is_err());
+    assert!(lock(&host.state).accepted_offers.is_empty());
+    host.expire_guest_window();
+    assert!(!root.path().join("Host/received/note.txt").exists());
+    guest.stop();
+    host.stop();
+}
+
+#[test]
 fn a_paired_device_cannot_come_in_as_a_guest() {
     let root = tempfile::tempdir().unwrap();
     let (a, b) = (engine(root.path(), "A"), engine(root.path(), "B"));

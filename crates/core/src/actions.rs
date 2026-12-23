@@ -161,10 +161,7 @@ impl Engine {
             return self.send_action_state(session, kind, false, Some("Not supported here"));
         }
         let mut state = lock(&self.state);
-        ensure!(
-            state.sessions.get(peer).is_some_and(|s| s.id == session.id),
-            "Stale device session"
-        );
+        ensure!(state.carries(peer, session), "Stale device session");
         let allowed = state
             .trusted
             .get(peer)
@@ -196,7 +193,8 @@ impl Engine {
                 );
             };
             if state.open_requests.len() < 8 {
-                state.quiet().open_requests.push((peer.into(), url));
+                // Not quiet: a platform waiting on state changes (the Android pump) wakes for it.
+                state.open_requests.push((peer.into(), url));
             }
             drop(state);
             self.actions_ready.notify_one();
@@ -204,7 +202,7 @@ impl Engine {
         }
         if !lasting(kind) {
             if state.lock_requests.len() < 8 && !state.lock_requests.iter().any(|p| p == peer) {
-                state.quiet().lock_requests.push(peer.into());
+                state.lock_requests.push(peer.into());
             }
             drop(state);
             self.actions_ready.notify_one();

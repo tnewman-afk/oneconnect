@@ -72,7 +72,7 @@ tests/                        Cross-device, fault, security and benchmark scenar
 
 ## Interface and experience
 
-The accepted visual direction is charcoal/light surfaces, mint and lime accents, strong typography and generous spacing, with animated device artwork, spring feedback, page/modal transitions and live progress. Product copy must use plain English without AI slogans or jargon. Support light/dark themes, compact desktop density, keyboard navigation, screen readers, high contrast and reduced motion from the foundation. See [DESIGN.md](DESIGN.md) for the implemented design.
+(Replaced in December 2026 by the neutral look in [DESIGN.md](DESIGN.md).) The accepted visual direction was charcoal/light surfaces, mint and lime accents, strong typography and generous spacing, with animated device artwork, spring feedback, page/modal transitions and live progress. Product copy must use plain English without AI slogans or jargon. Support light/dark themes, compact desktop density, keyboard navigation, screen readers, high contrast and reduced motion from the foundation. See [DESIGN.md](DESIGN.md) for the implemented design.
 
 Desktop navigation: Devices, Files, Photos, Clipboard, Notifications and Activity, with Settings secondary. A device page shows connection health and the actions available now. Android uses a simpler bottom navigation and prominent Send/Receive actions. Both use the same names, icons and permission explanations.
 

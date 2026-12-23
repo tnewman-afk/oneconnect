@@ -141,13 +141,14 @@ fn attach(
     mut writer: impl Write + Send + 'static,
     handle: tokio::runtime::Handle,
     dialed: bool,
+    attempt: Option<uuid::Uuid>,
 ) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     busy(address, true);
     // Only OneConnect answers on its service UUID.
     remember(address);
     let (ours, theirs) = tokio::io::duplex(64 * 1024);
-    engine.attach_bluetooth(ours, dialed);
+    engine.attach_bluetooth_attempt(ours, dialed, attempt);
     let (mut from_engine, mut to_engine) = tokio::io::split(theirs);
     let inbound = handle.clone();
     std::thread::spawn(move || {
@@ -205,13 +206,14 @@ pub fn connect_now(
     engine: &Arc<Engine>,
     handle: &tokio::runtime::Handle,
     address: &str,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<String> {
     anyhow::ensure!(
         enabled(),
         "Bluetooth is off in OneConnect's settings on this PC"
     );
     let address = parse_address(address).ok_or_else(|| anyhow::anyhow!("Unknown device"))?;
     anyhow::ensure!(busy(address, true), "Already connected or connecting");
+    let attempt = uuid::Uuid::new_v4();
     set_state(address, Some(State::Connecting));
     let engine = Arc::downgrade(engine);
     let inner = handle.clone();
@@ -219,7 +221,7 @@ pub fn connect_now(
         match platform::dial(address).await {
             Some((reader, writer)) => match engine.upgrade() {
                 Some(engine) => {
-                    attach(&engine, address, reader, writer, inner, true);
+                    attach(&engine, address, reader, writer, inner, true, Some(attempt));
                     set_state(address, Some(State::Connected));
                 }
                 None => {
@@ -238,7 +240,7 @@ pub fn connect_now(
             }
         }
     });
-    Ok(())
+    Ok(attempt.to_string())
 }
 
 pub async fn monitor(engine: Weak<Engine>) {
@@ -279,7 +281,7 @@ pub async fn monitor(engine: Weak<Engine>) {
             let handle = tokio::runtime::Handle::current();
             match platform::dial(device.address).await {
                 Some((reader, writer)) => {
-                    attach(&engine, device.address, reader, writer, handle, true)
+                    attach(&engine, device.address, reader, writer, handle, true, None)
                 }
                 None => {
                     busy(device.address, false);
@@ -543,6 +545,7 @@ mod platform {
                             Owner(Socket(c)),
                             handle.clone(),
                             false,
+                            None,
                         );
                     }
                 }
@@ -605,7 +608,7 @@ mod platform {
             let address = address_of(&device).unwrap_or_default();
             let file = File::from(fd);
             if let Ok(reader) = file.try_clone() {
-                super::attach(&engine, address, reader, file, handle.clone(), false);
+                super::attach(&engine, address, reader, file, handle.clone(), false, None);
             }
         }
         fn request_disconnection(&self, _device: ObjectPath<'_>) {}

@@ -97,6 +97,8 @@ const BATTERY_FRESHNESS: Duration = Duration::from_secs(120);
 const LOCAL_BATTERY_FRESHNESS: Duration = Duration::from_secs(90);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 const PAIRING_TIMEOUT: Duration = Duration::from_secs(120);
+/// How long an ended session may take to deliver its last word.
+const LAST_WORD_TIMEOUT: Duration = Duration::from_secs(1);
 fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -137,6 +139,18 @@ fn lock<L: Lockable>(m: &L) -> L::Guard<'_> {
 struct StateLock {
     inner: Mutex<State>,
     changes: tokio::sync::watch::Sender<u64>,
+}
+impl State {
+    /// Whether this session is one of the device's links: the one in use, or the
+    /// one standing by. The two devices never notice a lost link at the same
+    /// moment, so one may already be talking on the link the other still holds
+    /// in reserve. Anything else is a replaced session.
+    fn carries(&self, peer: &str, session: &Session) -> bool {
+        [self.sessions.get(peer), self.standby.get(peer)]
+            .into_iter()
+            .flatten()
+            .any(|link| link.id == session.id)
+    }
 }
 impl StateLock {
     fn new(state: State) -> Self {
@@ -220,8 +234,10 @@ pub fn validate_device_name(name: &str) -> Result<String> {
 #[derive(Debug, Clone, Copy)]
 enum Link {
     Ip(SocketAddr),
+    /// Dialed on our own to reach a paired device again (sync.rs).
+    Redial(SocketAddr),
     /// An RFCOMM stream the platform opened (bluetooth.rs).
-    Bluetooth,
+    Bluetooth(Option<uuid::Uuid>),
     /// An in-process byte stream, standing in for non-IP transports in tests.
     #[cfg(test)]
     Memory,
@@ -229,19 +245,23 @@ enum Link {
 impl Link {
     fn address(self) -> Option<SocketAddr> {
         match self {
-            Link::Ip(address) => Some(address),
-            Link::Bluetooth => None,
+            Link::Ip(address) | Link::Redial(address) => Some(address),
+            Link::Bluetooth(_) => None,
             #[cfg(test)]
             Link::Memory => None,
         }
     }
     fn via(self) -> &'static str {
         match self {
-            Link::Ip(address) => path_name(address.ip()),
-            Link::Bluetooth => "bluetooth",
+            Link::Ip(address) | Link::Redial(address) => path_name(address.ip()),
+            Link::Bluetooth(_) => "bluetooth",
             #[cfg(test)]
             Link::Memory => "memory",
         }
+    }
+    /// Nobody asked for this dial, so it may never bring up a pairing prompt.
+    fn unattended(self) -> bool {
+        matches!(self, Link::Redial(_) | Link::Bluetooth(None))
     }
 }
 /// The byte stream under a session's TLS: TCP today, any reliable stream later.
@@ -277,6 +297,14 @@ fn liveness_interval(local: &str, peer: &str) -> Duration {
     } else {
         Duration::from_secs(5)
     }
+}
+/// A phone leaves proving the link to the computer it is connected to, whose
+/// pings it answers anyway. It still sends every fourth of its own, to know the
+/// response time, and all of them once the computer goes quiet.
+const QUIET_PINGS: u32 = 3;
+fn answers_only(local: &str, peer: &str) -> bool {
+    let mobile = |kind: &str| ["phone", "tablet"].contains(&kind);
+    mobile(local) && !mobile(peer)
 }
 /// Feature ids exchanged in grants, one per local permission switch.
 const GRANT_FEATURES: [&str; 15] = [
@@ -349,6 +377,7 @@ struct Session {
     local_approved: AtomicBool,
     remote_approved: AtomicBool,
     abort: Mutex<Vec<AbortHandle>>,
+    ended: AtomicBool,
     incoming_changed: tokio::sync::Notify,
     // Notify coalesces provider events without retaining battery values in the
     // transfer queue. The writer reads the current persisted grant at dispatch.
@@ -359,10 +388,16 @@ struct Session {
     interval: Duration,
     pings: Mutex<HashMap<u64, Instant>>,
     ping_now: tokio::sync::Notify,
+    /// See `answers_only`; and when the device last sent anything.
+    answers_only: AtomicBool,
+    heard: Mutex<Instant>,
     /// Set by a goodbye, so the device can show why it went away.
     bye_reason: Mutex<Option<String>>,
     /// Our own goodbye reached the socket, or nothing more will be written.
     bye_written: AtomicBool,
+    /// The person ended this session: only this is still written, then it closes.
+    last_word: Mutex<Option<Control>>,
+    closing: tokio::sync::Notify,
     /// The reader ended: the other device closed its side, or this one stopped reading.
     reader_done: AtomicBool,
     /// A device that isn't paired sending files here (guest.rs).
@@ -386,18 +421,34 @@ impl Session {
             local_approved: AtomicBool::new(false),
             remote_approved: AtomicBool::new(false),
             abort: Mutex::new(vec![]),
+            ended: AtomicBool::new(false),
             incoming_changed: tokio::sync::Notify::new(),
             battery_changed: tokio::sync::Notify::new(),
             dialed_locally,
             interval,
             pings: Mutex::new(HashMap::new()),
             ping_now: tokio::sync::Notify::new(),
+            answers_only: AtomicBool::new(false),
+            heard: Mutex::new(Instant::now()),
             bye_reason: Mutex::new(None),
             bye_written: AtomicBool::new(false),
+            last_word: Mutex::new(None),
+            closing: tokio::sync::Notify::new(),
             reader_done: AtomicBool::new(false),
             guest: AtomicBool::new(false),
             bluetooth: AtomicBool::new(false),
         }
+    }
+    /// Stops everything the session runs. It is listed a moment before its tasks
+    /// exist, so run_session looks at `ended` once it has started them.
+    fn end(&self) {
+        self.ended.store(true, Ordering::SeqCst);
+        for handle in lock(&self.abort).drain(..) {
+            handle.abort();
+        }
+    }
+    fn is_closing(&self) -> bool {
+        lock(&self.last_word).is_some()
     }
 }
 /// Before receipt delivery the caller owns this task. Dropping the caller or
@@ -429,9 +480,7 @@ struct SessionCleanup {
 }
 impl Drop for SessionCleanup {
     fn drop(&mut self) {
-        for handle in lock(&self.session.abort).drain(..) {
-            handle.abort();
-        }
+        self.session.end();
         self.engine.disconnect_session(&self.session.id);
     }
 }
@@ -536,6 +585,8 @@ struct State {
     media_commands: Vec<MediaCommand>,
     /// Devices that asked to lock this computer, and links to open; see actions.rs.
     lock_requests: Vec<String>,
+    /// Features the platform turned on while running (set_optional_features).
+    optional_features: Vec<String>,
     open_requests: Vec<(String, String)>,
     /// Monotonic across restarts: receivers ignore an older profile.
     profile_revision: u64,
@@ -571,6 +622,8 @@ pub struct Engine {
     mdns: Mutex<Option<mdns_sd::ServiceDaemon>>,
     // Shared with background tasks, which hold only a weak engine reference.
     reconnect_now: Arc<tokio::sync::Notify>,
+    /// Look at who is offline again, keeping each device's backoff.
+    reconnect_check: Arc<tokio::sync::Notify>,
     beacon_now: Arc<tokio::sync::Notify>,
     media_commands_ready: Arc<tokio::sync::Notify>,
     actions_ready: Arc<tokio::sync::Notify>,
@@ -705,6 +758,7 @@ impl Engine {
                 channel_inbox: vec![],
                 media_commands: vec![],
                 lock_requests: vec![],
+                optional_features: vec![],
                 open_requests: vec![],
                 profile_revision: now_millis(),
                 revision: 0,
@@ -725,6 +779,7 @@ impl Engine {
             dual_links: AtomicBool::new(true),
             mdns: Mutex::new(None),
             reconnect_now: Arc::new(tokio::sync::Notify::new()),
+            reconnect_check: Arc::new(tokio::sync::Notify::new()),
             beacon_now: Arc::new(tokio::sync::Notify::new()),
             media_commands_ready: Arc::new(tokio::sync::Notify::new()),
             actions_ready: Arc::new(tokio::sync::Notify::new()),
@@ -1087,7 +1142,7 @@ impl Engine {
         let stream = self
             .dial_until(address, expected_peer.as_deref(), deadline)
             .await?;
-        self.register_connection(stream, address, deadline, None)
+        self.register_connection(stream, Link::Ip(address), deadline, None)
             .await
     }
     async fn dial_until(
@@ -1128,7 +1183,7 @@ impl Engine {
     async fn register_connection(
         self: Arc<Self>,
         stream: tokio_rustls::client::TlsStream<TcpStream>,
-        address: SocketAddr,
+        link: Link,
         deadline: tokio::time::Instant,
         invitation: Option<invitation::InvitationClaim>,
     ) -> Result<ConnectReceipt> {
@@ -1136,13 +1191,8 @@ impl Engine {
         let task = self.runtime.spawn({
             let e = self.clone();
             async move {
-                e.run_session(
-                    TlsStream::Client(stream),
-                    Link::Ip(address),
-                    Some(ready),
-                    invitation,
-                )
-                .await
+                e.run_session(TlsStream::Client(stream), link, Some(ready), invitation)
+                    .await
             }
         });
         self.track_task(task.abort_handle());
@@ -1276,58 +1326,81 @@ impl Engine {
                 .filter(|session| session.id == r.id)
                 .cloned()
                 .context("Device disconnected")?;
+            *lock(&session.last_word) = Some(Control::PairReject {
+                session: session.id.clone(),
+            });
             Self::invalidate_pairing(&mut s, &r.peer_id, &session);
             session
         };
-        let _ = session.tx.try_send(Frame::Control(Control::PairReject {
-            session: session.id.clone(),
-        }));
-        for h in lock(&session.abort).drain(..) {
-            h.abort();
-        }
-        self.disconnect_session(&session.id);
+        self.close_after_last_word(&session);
         Ok(())
     }
     pub fn unpair(&self, peer: &str) -> Result<()> {
         let (session, persisted) = {
             let mut s = lock(&self.state);
             if let Some(standby) = s.standby.remove(peer) {
-                for h in lock(&standby.abort).drain(..) {
-                    h.abort();
-                }
+                standby.end();
             }
             let session = s.sessions.get(peer).cloned();
             if let Some(session) = &session {
+                *lock(&session.last_word) = Some(Control::Unpair);
                 Self::invalidate_pairing(&mut s, peer, session);
             }
-            s.trusted.remove(peer);
-            if let Some(p) = s.snapshot.peers.iter_mut().find(|p| p.id == peer) {
-                p.paired = false;
-                p.battery = None;
-                p.permissions.reset_consent();
-            }
-            s.battery_received.remove(peer);
-            // Forgetting a device drops what was waiting for it.
-            s.outbox.retain(|item| item.peer != peer);
-            s.pending_offers.retain(|_, offer| offer.peer != peer);
-            s.accepted_offers.retain(|_, offer| offer.peer != peer);
-            s.folders_in.retain(|_, folder| folder.peer != peer);
-            s.snapshot.file_offers.retain(|offer| offer.peer_id != peer);
-            let outbox = s.outbox.clone();
-            self.save_outbox(&outbox);
-            (session, self.save_trust(&s))
+            (session, self.drop_trust(&mut s, peer))
         };
         self.remove_partials(Some(peer));
-        self.forget_sends_to(peer);
         self.leave_groups(peer);
         if let Some(session) = session {
-            let _ = session.tx.try_send(Frame::Control(Control::Unpair));
-            for h in lock(&session.abort).drain(..) {
-                h.abort();
-            }
-            self.disconnect_session(&session.id);
+            self.close_after_last_word(&session);
         }
         persisted
+    }
+    /// The pairing is over, whichever side ended it.
+    fn drop_trust(&self, state: &mut State, peer: &str) -> Result<()> {
+        state.trusted.remove(peer);
+        self.discard_queued_for(state, peer);
+        if let Some(p) = state.snapshot.peers.iter_mut().find(|p| p.id == peer) {
+            p.paired = false;
+            p.battery = None;
+            p.permissions.reset_consent();
+        }
+        state.snapshot.statuses.retain(|m| m.peer_id != peer);
+        state.snapshot.channels.retain(|m| m.peer_id != peer);
+        state.battery_received.remove(peer);
+        self.save_trust(state)
+    }
+    /// The session is gone for this device at once. Its connection stays just
+    /// long enough for `last_word` to be read: closing right after queueing it
+    /// lost it, so the other device went on believing it was paired.
+    fn close_after_last_word(&self, session: &Arc<Session>) {
+        session.closing.notify_one();
+        session.incoming_changed.notify_one();
+        let closing = session.clone();
+        self.runtime.spawn(async move {
+            let deadline = Instant::now() + LAST_WORD_TIMEOUT;
+            while Instant::now() < deadline && !closing.reader_done.load(Ordering::SeqCst) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            closing.end();
+        });
+        self.disconnect_session(&session.id);
+    }
+    /// A new pairing must not inherit the previous pairing's unfinished work.
+    fn discard_queued_for(&self, state: &mut State, peer: &str) {
+        state.outbox.retain(|item| item.peer != peer);
+        for message in &mut state.snapshot.messages {
+            if message.peer_id == peer && message.delivery.as_deref() == Some("queued") {
+                message.delivery = Some("expired".into());
+            }
+        }
+        self.save_outbox(&state.outbox);
+        self.forget_sends_to(state, peer);
+        Self::clear_offers(state, peer);
+        state.folders_in.retain(|_, folder| folder.peer != peer);
+        if let Some(standby) = state.standby.remove(peer) {
+            standby.authorized.store(false, Ordering::SeqCst);
+            standby.end();
+        }
     }
     /// Persist before applying a grant. A failed write leaves the old grant and
     /// active transfers unchanged; callers receive an error and may retry.
@@ -1395,6 +1468,16 @@ impl Engine {
             }
             let mut cancelled = vec![];
             if permission == "files" && !allowed {
+                cancelled.extend(
+                    state
+                        .snapshot
+                        .file_offers
+                        .iter()
+                        .filter(|o| o.peer_id == peer)
+                        .map(|o| o.id.clone()),
+                );
+                Self::clear_offers(&mut state, peer);
+                state.folders_in.retain(|_, folder| folder.peer != peer);
                 for transfer in &mut state.snapshot.transfers {
                     if transfer.peer_id == peer
                         && transfer.direction == "receive"
@@ -1653,9 +1736,16 @@ impl Engine {
                 "Transfer already finished"
             );
             t.status = "cancelled".into();
-            t.peer_id.clone()
+            let peer = t.peer_id.clone();
+            self.forget_send_locked(&mut s, id);
+            Self::forget_offer(&mut s, &peer, id);
+            if s.folders_in.get(id).is_some_and(|f| f.peer == peer) {
+                s.folders_in.remove(id);
+            }
+            peer
         };
         if let Some(s) = lock(&self.state).sessions.get(&peer) {
+            s.incoming_changed.notify_one();
             let _ =
                 s.tx.try_send(Frame::Control(Control::Cancel { id: id.into() }));
         }
@@ -1677,9 +1767,7 @@ impl Engine {
         {
             let state = lock(&self.state);
             for session in state.sessions.values().chain(state.standby.values()) {
-                for h in lock(&session.abort).drain(..) {
-                    h.abort();
-                }
+                session.end();
             }
         }
         for h in lock(&self.tasks).drain(..) {
@@ -1701,6 +1789,11 @@ impl Engine {
         state.snapshot.libraries.clear();
         state.snapshot.discovery_running = false;
         state.snapshot.pairing_requests.clear();
+        state.snapshot.file_offers.clear();
+        state.pending_offers.clear();
+        state.accepted_offers.clear();
+        state.guest_until = None;
+        state.snapshot.guest_until = None;
         state.snapshot.local_battery = None;
         state.local_battery_received = None;
         state.battery_received.clear();
@@ -1979,6 +2072,8 @@ impl Engine {
                 self.mark_trust_dirty();
             }
             Self::close_replaced(&mut s, &peer);
+            // Dial again now; the loop may otherwise sleep for half a minute.
+            self.reconnect_check.notify_one();
         }
         None
     }
@@ -1998,6 +2093,7 @@ impl Engine {
     }
     /// Transfers on a link that ended: resumable sends wait, the rest fail.
     fn requeue_transfers(s: &mut State, peer: &str) {
+        Self::clear_offers(s, peer);
         // Sends to a device that can resume wait for it instead of failing.
         let resumes = s.snapshot.peers.iter().any(|p| {
             p.id == peer
@@ -2009,7 +2105,10 @@ impl Engine {
             if t.peer_id == peer
                 && !["complete", "failed", "cancelled"].contains(&t.status.as_str())
             {
-                if resumes && t.direction == "send" {
+                // A remembered send is resumable by definition, also right after a
+                // restart when the device hasn't listed its features yet.
+                let remembered = s.sends.iter().any(|send| send.id == t.id);
+                if (resumes || remembered) && t.direction == "send" {
                     t.status = "queued".into();
                     t.error = None;
                 } else {
@@ -2170,6 +2269,14 @@ impl Engine {
                 && port != 0,
             "Invalid device identity"
         );
+        // It forgot this device while we were apart. Asking to pair again is a
+        // person's decision, not something a reconnect should bring up.
+        if trusted && !paired && !accepts_invitation && link.unattended() {
+            self.drop_trust(&mut lock(&self.state), &peer_id)?;
+            self.remove_partials(Some(&peer_id));
+            self.leave_groups(&peer_id);
+            bail!("Device removed pairing");
+        }
         // A guest (guest.rs) may only dial in while the window is open and
         // never as a paired device or with an invitation.
         let guest_deadline = if guest {
@@ -2225,11 +2332,19 @@ impl Engine {
                 "Too many device sessions"
             );
             ensure!(
-                !guest || !state.sessions.contains_key(&peer_id),
+                !guest
+                    || (!paired
+                        && !state.sessions.contains_key(&peer_id)
+                        && !state.trusted.contains_key(&peer_id)
+                        && Self::guest_deadline(&state) == guest_deadline),
                 "Device is busy"
             );
             session.guest.store(guest, Ordering::SeqCst);
-            let bluetooth = matches!(link, Link::Bluetooth);
+            session.answers_only.store(
+                answers_only(&local.device_type, &device_type),
+                Ordering::SeqCst,
+            );
+            let bluetooth = matches!(link, Link::Bluetooth(_));
             session.bluetooth.store(bluetooth, Ordering::SeqCst);
             if let Some(existing) = state.sessions.get(&peer_id).cloned() {
                 // Both devices may dial. Each side keeps the connection dialed by
@@ -2268,9 +2383,7 @@ impl Engine {
             if standby {
                 session.authorized.store(true, Ordering::SeqCst);
                 if let Some(old) = state.standby.insert(peer_id.clone(), session.clone()) {
-                    for handle in lock(&old.abort).drain(..) {
-                        handle.abort();
-                    }
+                    old.end();
                 }
             } else if !duplicate {
                 ensure!(
@@ -2286,6 +2399,7 @@ impl Engine {
                     .store(trusted && paired, Ordering::SeqCst);
                 if trusted && !paired {
                     state.trusted.remove(&peer_id);
+                    self.discard_queued_for(&mut state, &peer_id);
                     self.save_trust(&state)?;
                 }
                 let mut permissions = state
@@ -2313,6 +2427,16 @@ impl Engine {
                 peer.presence = Presence::Connected;
                 peer.last_seen = now();
                 peer.permissions = permissions;
+                // Known until the device lists them again a moment from now. A second
+                // link replacing the first must not look like an older build.
+                if trusted && paired {
+                    peer.capabilities = state
+                        .snapshot
+                        .peers
+                        .iter()
+                        .find(|p| p.id == peer_id)
+                        .and_then(|p| p.capabilities.clone());
+                }
                 peer.via = Some(if guest { "guest" } else { link.via() }.into());
                 // The identity exchange is authenticated by the pinned certificate.
                 // Keep the saved record current so a restart shows the new name
@@ -2352,6 +2476,10 @@ impl Engine {
                         verification_code: code,
                         approved_locally: false,
                         from_code: invitation_id.is_some() || expected_invitation.is_some(),
+                        bluetooth_attempt: match link {
+                            Link::Bluetooth(Some(attempt)) => Some(attempt.to_string()),
+                            _ => None,
+                        },
                     });
                 }
                 state.sessions.insert(peer_id.clone(), session.clone());
@@ -2383,9 +2511,7 @@ impl Engine {
             let _ = old.tx.try_send(Frame::Control(Control::Bye {
                 reason: "duplicate".into(),
             }));
-            for handle in lock(&old.abort).drain(..) {
-                handle.abort();
-            }
+            old.end();
         }
         if session.authorized.load(Ordering::SeqCst) && !standby {
             self.announce_to(&peer_id, &session);
@@ -2426,12 +2552,13 @@ impl Engine {
         let writer_engine = Arc::downgrade(&self);
         let writer_peer = peer_id.clone();
         let writer_session = session.clone();
-        let writer = tokio::spawn(async move {
+        let mut writer = tokio::spawn(async move {
             let mut battery = BatteryDispatch::default();
             let mut battery_due = Instant::now();
             loop {
                 let frame = tokio::select! {
                     frame = rx.recv() => match frame { Some(frame) => Some(frame), None => break },
+                    _ = writer_session.closing.notified() => None,
                     _ = writer_session.battery_changed.notified() => {
                         battery_due = Instant::now();
                         None
@@ -2454,7 +2581,10 @@ impl Engine {
                         frame
                     }
                 };
-                let Some(mut frame) = frame else { continue };
+                let last_word = || lock(&writer_session.last_word).clone().map(Frame::Control);
+                let Some(mut frame) = frame.or_else(last_word) else {
+                    continue;
+                };
                 if let Some(engine) = writer_engine.upgrade() {
                     let state = lock(&engine.state);
                     if matches!(&frame, Frame::Control(Control::Media { .. }))
@@ -2474,7 +2604,11 @@ impl Engine {
                         continue;
                     }
                 }
-                let goodbye = matches!(&frame, Frame::Control(Control::Bye { .. }));
+                // Checked last: nothing queued before the end may still reach the device.
+                let ended = last_word();
+                let closing = ended.is_some();
+                frame = ended.unwrap_or(frame);
+                let goodbye = closing || matches!(&frame, Frame::Control(Control::Bye { .. }));
                 if protocol::write_frame(&mut write, frame).await.is_err() {
                     break;
                 }
@@ -2489,11 +2623,21 @@ impl Engine {
         });
         let ping_session = session.clone();
         let heartbeat = tokio::spawn(async move {
+            let mut skipped = 0;
             loop {
-                tokio::select! {
-                    _ = tokio::time::sleep(ping_session.interval) => {}
-                    _ = ping_session.ping_now.notified() => {}
+                let asked = tokio::select! {
+                    _ = tokio::time::sleep(ping_session.interval) => false,
+                    _ = ping_session.ping_now.notified() => true,
+                };
+                if !asked
+                    && skipped < QUIET_PINGS
+                    && ping_session.answers_only.load(Ordering::SeqCst)
+                    && lock(&ping_session.heard).elapsed() < ping_session.interval * 2
+                {
+                    skipped += 1;
+                    continue;
                 }
+                skipped = 0;
                 let nonce = u64::from_le_bytes(
                     uuid::Uuid::new_v4().as_bytes()[..8]
                         .try_into()
@@ -2523,6 +2667,10 @@ impl Engine {
             writer.abort_handle(),
             heartbeat.abort_handle(),
         ]);
+        ensure!(
+            !session.ended.load(Ordering::SeqCst),
+            "Device session ended"
+        );
         if readiness.is_some() {
             let state = lock(&self.state);
             ensure!(
@@ -2537,6 +2685,9 @@ impl Engine {
                 .map_err(|_| anyhow::anyhow!("Connection attempt was cancelled"))?;
         }
         let outcome = reader.await;
+        if session.is_closing() && !session.bye_written.load(Ordering::SeqCst) {
+            let _ = tokio::time::timeout(LAST_WORD_TIMEOUT, &mut writer).await;
+        }
         session.reader_done.store(true, Ordering::SeqCst);
         writer.abort();
         heartbeat.abort();
@@ -2560,9 +2711,11 @@ impl Engine {
             // then until the device closes. Exiting before bye_written would
             // abort that writer and lose the reason. stop_with_reason bounds
             // this drain before aborting the session.
-            let draining = self.stopped.load(Ordering::SeqCst);
+            // The same goes for the last word of a session the person ended.
+            let draining = self.stopped.load(Ordering::SeqCst) || session.is_closing();
             ensure!(
-                session.authorized.load(Ordering::SeqCst)
+                session.is_closing()
+                    || session.authorized.load(Ordering::SeqCst)
                     || Instant::now() < session.pairing_deadline,
                 "Pairing expired"
             );
@@ -2579,14 +2732,14 @@ impl Engine {
             let frame = loop {
                 tokio::select! {
                     result=&mut pending=>break result.context("Device timed out")??,
-                    _=session.incoming_changed.notified()=>{incoming.retain(|id,_|self.transfer_status(id)!="cancelled");}
-                    _=&mut pairing_expiry, if !session.authorized.load(Ordering::SeqCst)=>{
+                    _=session.incoming_changed.notified()=>{incoming.retain(|id,_|!session.is_closing()&&self.transfer_status(id)!="cancelled");}
+                    _=&mut pairing_expiry, if !session.authorized.load(Ordering::SeqCst) && !session.is_closing()=>{
                         // Consent may have completed while this read was waiting.
                         ensure!(session.authorized.load(Ordering::SeqCst), "Pairing expired");
                     }
                 }
             };
-            if draining || self.stopped.load(Ordering::SeqCst) {
+            if draining || self.stopped.load(Ordering::SeqCst) || session.is_closing() {
                 continue;
             }
             // A frame and expiry can become ready together. Check again before
@@ -2596,6 +2749,14 @@ impl Engine {
                     || Instant::now() < session.pairing_deadline,
                 "Pairing expired"
             );
+            if guest {
+                ensure!(
+                    Self::current_guest(&lock(&self.state), peer, &session)
+                        && Self::guest_frame(&frame),
+                    "Guest session ended"
+                );
+            }
+            *lock(&session.heard) = Instant::now();
             // Last-seen is persisted on disconnect; ticking it is not news.
             if let Some(p) = lock(&self.state)
                 .quiet()
@@ -2654,27 +2815,26 @@ impl Engine {
                 }
                 Frame::Control(Control::Unpair) => {
                     let mut s = lock(&self.state);
-                    ensure!(
-                        s.sessions
-                            .get(peer)
-                            .is_some_and(|current| current.id == session.id),
-                        "Stale device session"
-                    );
+                    ensure!(s.carries(peer, &session), "Stale device session");
                     Self::invalidate_pairing(&mut s, peer, &session);
-                    s.trusted.remove(peer);
-                    if let Some(p) = s.snapshot.peers.iter_mut().find(|p| p.id == peer) {
-                        p.paired = false;
-                        p.battery = None;
-                        p.permissions.share_battery = false;
-                        p.permissions.sync_clipboard = false;
-                        p.permissions.share_library = false;
-                        p.permissions.share_media = false;
-                        p.permissions.share_status = false;
+                    // It may come over the standby link; the other one ends as well.
+                    let other = s
+                        .sessions
+                        .get(peer)
+                        .filter(|current| current.id != session.id)
+                        .cloned();
+                    if let Some(other) = &other {
+                        other.authorized.store(false, Ordering::SeqCst);
                     }
-                    s.snapshot.statuses.retain(|m| m.peer_id != peer);
-                    s.snapshot.channels.retain(|m| m.peer_id != peer);
-                    s.battery_received.remove(peer);
-                    self.save_trust(&s)?;
+                    let saved = self.drop_trust(&mut s, peer);
+                    drop(s);
+                    if let Some(other) = other {
+                        other.end();
+                        self.disconnect_session(&other.id);
+                    }
+                    saved?;
+                    self.remove_partials(Some(peer));
+                    self.leave_groups(peer);
                     bail!("Device removed pairing");
                 }
                 Frame::Control(Control::Hello { .. } | Control::InvitationAccepted { .. }) => {
@@ -2703,6 +2863,15 @@ impl Engine {
                     )?;
                 }
                 frame => {
+                    // Both people approved, and the other device finished first: finish
+                    // here as well. This repeats every check on the request, so one
+                    // that was withdrawn or expired still ends the session.
+                    if !session.authorized.load(Ordering::SeqCst)
+                        && session.local_approved.load(Ordering::SeqCst)
+                        && session.remote_approved.load(Ordering::SeqCst)
+                    {
+                        self.complete_pairing(peer, &session)?;
+                    }
                     // A guest may only offer files (guest.rs); nothing else.
                     ensure!(
                         (session.authorized.load(Ordering::SeqCst)
@@ -2976,6 +3145,14 @@ impl Engine {
                             let permit = session.tx.reserve().await?;
                             let accepted = (|| -> Result<Option<Incoming>> {
                                 let mut state = lock(&self.state);
+                                ensure!(
+                                    state
+                                        .sessions
+                                        .get(peer)
+                                        .is_some_and(|s| Arc::ptr_eq(s, &session))
+                                        && (!guest || Self::current_guest(&state, peer, &session)),
+                                    "Device disconnected"
+                                );
                                 if matches!(placement, folders::Placement::Refused) {
                                     permit.send(Frame::Control(Control::FileResult {
                                         id: id.clone(),
@@ -3217,38 +3394,7 @@ impl Engine {
                                 incoming.remove(&id);
                                 continue;
                             }
-                            if !incoming.contains_key(&id) {
-                                let accepted = {
-                                    let mut state = lock(&self.state);
-                                    match state.accepted_offers.get(&id) {
-                                        Some(offer) if offer.peer == peer => {
-                                            state.accepted_offers.remove(&id)
-                                        }
-                                        _ => None,
-                                    }
-                                };
-                                if let Some(offer) = accepted {
-                                    ensure!(incoming.len() < 4, "Too many incoming files");
-                                    let partial = resume::partial_path(
-                                        &self.config.receive_dir,
-                                        peer,
-                                        &offer.sha256,
-                                        offer.size,
-                                    );
-                                    let resumable = self.peer_lists(peer, "files.resume")
-                                        && !incoming.values().any(|f| f.temp == partial);
-                                    incoming.insert(
-                                        id.clone(),
-                                        self.open_incoming(
-                                            resumable.then_some(peer),
-                                            false,
-                                            &offer.name,
-                                            offer.size,
-                                            &offer.sha256,
-                                        )?,
-                                    );
-                                }
-                            }
+                            self.begin_accepted(peer, &session, &id, &mut incoming)?;
                             let file = incoming
                                 .get_mut(&id)
                                 .context("Chunk has no accepted file")?;
@@ -3272,6 +3418,7 @@ impl Engine {
                                 incoming.remove(&id);
                                 continue;
                             }
+                            self.begin_accepted(peer, &session, &id, &mut incoming)?;
                             let mut file =
                                 incoming.remove(&id).context("Unexpected file completion")?;
                             file.file.flush().await?;
@@ -3285,7 +3432,8 @@ impl Engine {
                             let mut error = None;
                             let published = if valid {
                                 file.file.sync_all().await?;
-                                let published = self.publish_incoming(peer, &id, &file)?;
+                                let published =
+                                    self.publish_incoming(peer, &session, &id, &file)?;
                                 if !published {
                                     error = Some(FILE_PERMISSION_DENIED.into());
                                 }
@@ -3349,6 +3497,7 @@ impl Engine {
                                 None,
                                 error,
                             );
+                            self.forget_send(&id);
                         }
                         Frame::Control(Control::Cancel { id }) => {
                             incoming.remove(&id);
@@ -3364,6 +3513,7 @@ impl Engine {
                                         .contains(&t.status.as_str())
                             }) {
                                 t.status = "cancelled".into();
+                                self.forget_send_locked(&mut state, &id);
                             }
                         }
                         _ => bail!("Unexpected protocol message"),
@@ -3400,13 +3550,7 @@ impl Engine {
         };
         times.push_back(instant);
         let mut state = lock(&self.state);
-        ensure!(
-            state
-                .sessions
-                .get(peer)
-                .is_some_and(|current| current.id == session.id),
-            "Stale device session"
-        );
+        ensure!(state.carries(peer, session), "Stale device session");
         if let Some(p) = state.snapshot.peers.iter_mut().find(|p| p.id == peer) {
             p.name.clone_from(&name);
             p.device_type.clone_from(&device_type);
@@ -3431,16 +3575,24 @@ impl Engine {
         }
         Ok(())
     }
-    fn publish_incoming(&self, peer: &str, id: &str, file: &Incoming) -> Result<bool> {
+    fn publish_incoming(
+        &self,
+        peer: &str,
+        session: &Arc<Session>,
+        id: &str,
+        file: &Incoming,
+    ) -> Result<bool> {
         let mut state = lock(&self.state);
-        let allowed = state
-            .trusted
-            .get(peer)
-            .is_some_and(|p| p.permissions.receive_files)
-            || state
-                .sessions
-                .get(peer)
-                .is_some_and(|s| s.guest.load(Ordering::SeqCst));
+        let allowed = Self::current_guest(&state, peer, session)
+            || (session.authorized.load(Ordering::SeqCst)
+                && state
+                    .sessions
+                    .get(peer)
+                    .is_some_and(|s| Arc::ptr_eq(s, session))
+                && state
+                    .trusted
+                    .get(peer)
+                    .is_some_and(|p| p.permissions.receive_files));
         let active = state.snapshot.transfers.iter().any(|t| {
             t.id == id && t.peer_id == peer && t.direction == "receive" && t.status == "receiving"
         });
@@ -3626,6 +3778,10 @@ impl Engine {
             );
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
+        ensure!(
+            self.transfer_status(&id_text) == "complete",
+            "File was not confirmed"
+        );
         Ok(())
     }
     fn start_discovery(self: &Arc<Self>) {

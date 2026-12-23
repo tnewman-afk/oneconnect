@@ -25,7 +25,7 @@ async function findFile(suffix) {
 }
 const readJson = async suffix => JSON.parse(await readFile(await findFile(suffix), 'utf8'));
 const ui = await readJson('android-ui/result.json');
-assert.equal(ui.passed, true); assert.equal(ui.tests, 26); assert.equal(ui.screenshots.length, 2);
+assert.equal(ui.passed, true); assert(Number.isInteger(ui.tests) && ui.tests >= 30); assert.equal(ui.screenshots.length, 2);
 const instrumentation = await readFile(await findFile('android-ui/instrumentation.txt'), 'utf8');
 assert.match(instrumentation, new RegExp(`\\bOK \\(${ui.tests} tests\\)`));
 assert.doesNotMatch(instrumentation, /FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed/i);
@@ -42,6 +42,7 @@ const generated = Buffer.from(Array.from({ length: 256 * 1024 }, (_, index) => i
 const expectedHash = hash(generated);
 const rounds = [];
 const identities = new Set();
+const platforms = new Set();
 for (let attempt = 1; attempt <= 3; attempt++) {
   const report = await readJson(`android-integration/repeat-${attempt}/result.json`);
   for (const flag of ['passed', 'matchingCodes', 'mutualApproval', 'androidSafQueueVerified', 'androidCollisionPreserved',
@@ -57,6 +58,8 @@ for (let attempt = 1; attempt <= 3; attempt++) {
     assert.equal(android[flag], true, `${flag} round ${attempt}`);
   }
   identities.add(android.peerId);
+  assert(['linux', 'win32'].includes(report.platform));
+  platforms.add(report.platform === 'win32' ? 'Windows' : 'Linux');
   assert.equal(android.outboundStatus, 'complete');
   assert.equal(android.outboundSha256, expectedHash); assert.equal(android.inboundSha256, expectedHash);
   assert.equal(android.inboundBytes, generated.length); assert.equal(android.outboundBytes, generated.length);
@@ -74,6 +77,6 @@ assert.equal(identities.size, 3, 'Each round must use a fresh desktop identity.'
 const summary = { passed: true, sourceRevision, uiTests: ui.tests, screenshots: ui.screenshots, rounds,
   freshPairings: 3, independentDesktopIdentities: identities.size, sha256VerifiedFiles: 9, bytesPerFile: generated.length,
   totalFileBytes: generated.length * 9, checkedAtUtc: new Date().toISOString(),
-  limitations: 'API 36 x86_64 emulator decoder/claim flow and Linux daemon; no physical camera or screen-scanning claim.' };
+  limitations: `Generated QR decoder and claim flow with the ${[...platforms].join(' and ')} daemon. Physical camera scanning was not tested.` };
 await writeFile(path.join(directory, 'verified-qr-receipts.json'), JSON.stringify(summary, null, 2) + '\n');
 console.log(`ONECONNECT_QR_VERIFIED_RECEIPT ${JSON.stringify(summary)}`);

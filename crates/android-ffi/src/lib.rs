@@ -49,6 +49,19 @@ fn group_members(request: &Value) -> Result<Vec<String>> {
         .collect()
 }
 
+/// What only some phones can do: lock the screen or open a link while another
+/// app is in front, which Android allows with the person's Shizuku helper.
+fn optional_features(request: &Value) -> Vec<String> {
+    request["features"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|f| ["lock", "open"].contains(f))
+        .map(str::to_owned)
+        .collect()
+}
+
 fn dispatch(
     engine: &mut Option<Arc<Engine>>,
     request: &Value,
@@ -254,6 +267,23 @@ fn dispatch(
             engine.stop_action(string(request, "peerId")?, string(request, "kind")?);
             Ok(Value::Null)
         }
+        "setFeatures" => {
+            engine.set_optional_features(optional_features(request));
+            Ok(Value::Null)
+        }
+        // The app locked the screen or opened a link for a device, or couldn't.
+        "finishAction" => {
+            let (peer, error) = (
+                string(request, "peerId")?,
+                request["error"].as_str().map(str::to_owned),
+            );
+            match string(request, "kind")? {
+                "lock" => engine.finish_lock(peer, error),
+                "open" => engine.finish_open(peer, error),
+                _ => bail!("Unknown action"),
+            }
+            Ok(Value::Null)
+        }
         "mediaCommand" => {
             engine.send_media_command(
                 string(request, "peerId")?,
@@ -281,6 +311,7 @@ fn dispatch(
             engine.download_shared_file(string(request, "peerId")?, string(request, "itemId")?)?;
             Ok(Value::Null)
         }
+        "pendingSendSources" => Ok(json!(engine.pending_send_sources())),
         "sendFile" => Ok(json!(engine.send_file(
             string(request, "peerId")?,
             &PathBuf::from(string(request, "path")?)
@@ -354,8 +385,9 @@ fn dispatch(
         }
         // A Bluetooth connection the app accepted: a one-time loopback port and token to hand it over.
         "bluetoothBridge" => {
-            let (port, token) =
-                engine.bluetooth_bridge(request["dialed"].as_bool().unwrap_or(false))?;
+            let attempt = request["attempt"].as_str().map(str::parse).transpose()?;
+            let (port, token) = engine
+                .bluetooth_bridge_attempt(request["dialed"].as_bool().unwrap_or(false), attempt)?;
             Ok(json!({ "port": port, "token": token }))
         }
         _ => bail!("Unknown action"),
@@ -425,6 +457,24 @@ fn await_events(since: i64, timeout_ms: i64) -> Result<Value> {
         .collect();
     if !commands.is_empty() {
         response["mediaCommands"] = serde_json::to_value(commands)?;
+    }
+    // Single requests to lock this phone or open a link, still allowed now.
+    let locks: Vec<_> = engine
+        .take_lock_requests()
+        .into_iter()
+        .filter(|peer| engine.action_allowed(peer, "lock"))
+        .collect();
+    if !locks.is_empty() {
+        response["lockRequests"] = json!(locks);
+    }
+    let links: Vec<_> = engine
+        .take_open_requests()
+        .into_iter()
+        .filter(|(peer, _)| engine.action_allowed(peer, "open"))
+        .map(|(peer, url)| json!({"peerId": peer, "url": url}))
+        .collect();
+    if !links.is_empty() {
+        response["openRequests"] = json!(links);
     }
     *delivered = Some((revision, snapshot));
     Ok(response)
@@ -547,6 +597,15 @@ mod tests {
             serde_json::from_str::<Value>(&transact(&"x".repeat(129 * 1024))).unwrap()["error"]
                 .is_string()
         );
+    }
+    #[test]
+    fn only_known_optional_features_can_be_turned_on_by_the_app() {
+        assert_eq!(
+            optional_features(&json!({"features":["lock","open","awake","commands",7]})),
+            ["lock", "open"]
+        );
+        assert!(optional_features(&json!({})).is_empty());
+        assert!(optional_features(&json!({"features":"lock"})).is_empty());
     }
     #[test]
     fn stopped_engine_cannot_dispatch_privileged_actions() {

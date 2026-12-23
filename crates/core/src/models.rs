@@ -266,6 +266,9 @@ pub struct PairingRequest {
     /// once, by name.
     #[serde(default)]
     pub from_code: bool,
+    /// Local dial correlation only. Never supplied by a peer or advertised on the wire.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bluetooth_attempt: Option<String>,
 }
 /// The validated live session created by one outgoing connection attempt.
 /// Pairing dialogs must use this request, rather than an unrelated discovery

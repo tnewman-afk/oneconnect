@@ -21,15 +21,15 @@ export interface Preferences {
 const KEY = 'oneconnect.ui.v3';
 const LEGACY_THEME = 'oneconnect.ui.v2.theme';
 export const TEXT_SIZES = [90, 100, 110, 125, 150] as const;
-export const defaults: Preferences = { theme: 'system', motion: 'system', textSize: 100, density: 'comfortable', nicknames: {}, lastViewed: {} };
+export const defaults: Preferences = { theme: 'dark', motion: 'system', textSize: 100, density: 'comfortable', nicknames: {}, lastViewed: {} };
 
 function read(): Preferences {
   try {
     const stored = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<Preferences> | null;
     const legacy = localStorage.getItem(LEGACY_THEME);
-    const theme = stored?.theme ?? (legacy === 'light' || legacy === 'dark' ? legacy : 'system');
+    const theme = stored?.theme ?? (legacy === 'light' || legacy === 'dark' ? legacy : 'dark');
     return {
-      theme: ['system', 'light', 'dark'].includes(theme) ? theme : 'system',
+      theme: ['system', 'light', 'dark'].includes(theme) ? theme : 'dark',
       motion: stored?.motion && ['system', 'reduced', 'full'].includes(stored.motion) ? stored.motion : 'system',
       textSize: TEXT_SIZES.includes(stored?.textSize as typeof TEXT_SIZES[number]) ? stored!.textSize! : 100,
       density: stored?.density === 'compact' ? 'compact' : 'comfortable',

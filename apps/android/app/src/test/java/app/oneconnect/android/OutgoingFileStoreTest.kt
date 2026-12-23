@@ -7,6 +7,28 @@ import java.nio.file.Files
 import java.util.UUID
 
 class OutgoingFileStoreTest {
+    @Test fun restartKeepsOnlyDispatchedCopiesAndReleasesThemOnCompletion() {
+        val root = Files.createTempDirectory("oneconnect-recovery").toFile()
+        try {
+            fun stage() = File(root, UUID.randomUUID().toString()).apply { mkdirs() }
+            val photo = File(stage(), "photo.jpg").apply { writeText("image") }
+            val folder = File(stage(), "Trip").apply { mkdirs() }
+            val inside = File(folder, "beach.jpg").apply { writeText("photo") }
+            val abandoned = File(stage(), "incomplete.zip").apply { writeText("partial") }
+            val unrelated = File(root, "other-cache").apply { writeText("keep") }
+            val store = OutgoingFileStore()
+            store.recover(root, mapOf("one" to photo.path, "two" to folder.path, "bad" to unrelated.path))
+            assertFalse(abandoned.exists())
+            assertTrue(photo.exists() && inside.exists())
+            store.completeFrom(listOf(Transfer("one", "p", "photo.jpg", status = "complete")))
+            assertFalse(photo.exists())
+            assertTrue(inside.exists())
+            store.engineStopped()
+            assertFalse(folder.exists())
+            assertTrue(unrelated.exists())
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun anOlderSnapshotCannotDeleteANewlyDispatchedSource() {
         val root = Files.createTempDirectory("oneconnect-outgoing").toFile()
         try {

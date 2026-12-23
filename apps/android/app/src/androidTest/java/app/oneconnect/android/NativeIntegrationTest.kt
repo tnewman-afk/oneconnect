@@ -132,6 +132,13 @@ class NativeIntegrationTest {
             val queue = waitForRepository(120_000) {
                 ConnectionRepository.state.value.sendQueue.takeIf { it.files.size == selected.size && !it.active }
             }
+            // The fixture starts with an empty app data directory. A completed
+            // picker batch must leave neither resumable entries nor staged files.
+            waitForRepository(10_000) {
+                val staged = OutgoingTrees.durableRoot(context)
+                true.takeIf { rpc("pendingSendSources").jsonObject.isEmpty() &&
+                    staged.isDirectory && staged.listFiles()?.isEmpty() == true }
+            }
             val sentFiles = queue.files.map { file ->
                 assertEquals("Generated queued file failed: ${file.error ?: "no error supplied"}", "complete", file.status)
                 snapshot().transfers.first { it.id == file.transferId }.also { sent ->

@@ -2,6 +2,19 @@
 
 For the next agent picking up this work. Read the latest follow-up first, then `plan.md` → phase progress (§14). Earlier sections retain the history of their own verification.
 
+## 23 December 2026 (branch `production-ready`)
+
+Read the [release review](docs/RELEASE_READINESS.md) first: what was fixed, what was checked and what is open. In short: reconnecting, forgetting, waiting sends and the Wi-Fi to Bluetooth hand-over fixed in the engine, event-driven Android background work, [Shizuku](docs/SHIZUKU.md) setup and features, and one neutral [interface](docs/DESIGN.md).
+
+- `crates/core/examples/peer.rs` is a bare device for testing a phone without touching this computer's clipboard, input or running app.
+- `apps/desktop/preview.html` shows the desktop interface over sample devices (development only, not in the build).
+- `ShowcaseTest` draws the Android screens. The Android UI suite has 32 tests.
+- Next: a real HyperOS phone (autostart, battery policy, Bluetooth), then signing.
+
+## 11 December 2026
+
+See the [release review](docs/RELEASE_READINESS.md) for changes since the October build, verification and open hardware and distribution checks. Dispatched Android sends now have startup recovery. The remaining picker queue is still tied to the process.
+
 ## 29 October, night: Phase 4 built (branch `phase-4b`)
 
 Every Phase 4 item is built; `plan.md` → Phase 4 table has each one's scope, tests and what is left. What still stands between Phase 4 and its gate:

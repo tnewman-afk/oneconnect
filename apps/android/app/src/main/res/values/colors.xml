@@ -1,1 +1,5 @@
-<resources><color name="icon_background">#101416</color></resources>
+<resources>
+    <!-- The "bg" token: the app opens dark, so nothing flashes before the first frame. -->
+    <color name="window_background">#0A0A0A</color>
+    <color name="icon_background">#0A0A0A</color>
+</resources>

@@ -32,23 +32,24 @@ import androidx.compose.ui.unit.dp
     var text by rememberSaveable(peer.id) { mutableStateOf("") }
     val link = isLink(text)
     val label = stringResource(R.string.composer_label, peer.name)
-    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(Tokens.Radius.card), color = MaterialTheme.colorScheme.surface, tonalElevation = 3.dp, shadowElevation = 3.dp) {
-        Row(Modifier.padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.Bottom) {
-            IconButton(onClick = { Haptics.play(Haptics.Kind.TAP); onFiles() }, enabled = enabled && !filesBusy) { Icon(Icons.Outlined.AttachFile, stringResource(R.string.composer_attach)) }
-            IconButton(onClick = {
-                val pasted = onPaste()
-                if (pasted.isNotBlank()) text = if (text.isBlank()) pasted else "${text.trimEnd()}\n$pasted"
-            }, enabled = enabled) { Icon(Icons.Outlined.ContentPaste, stringResource(R.string.action_paste)) }
+    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(Tokens.Radius.sheet), color = MaterialTheme.colorScheme.surfaceContainerHigh, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+        Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.Bottom) {
+            IconButton(onClick = { Haptics.play(Haptics.Kind.TAP); onFiles() }, enabled = enabled && !filesBusy, modifier = Modifier.padding(bottom = 4.dp)) { Icon(Icons.Outlined.AttachFile, stringResource(R.string.composer_attach)) }
             TextField(
                 value = text, onValueChange = { text = it }, enabled = enabled, maxLines = 5,
-                placeholder = { Text(if (enabled) stringResource(R.string.phone_composer_placeholder) else stringResource(R.string.composer_placeholder_offline, peer.name)) },
-                colors = TextFieldDefaults.colors(focusedContainerColor = MaterialTheme.colorScheme.surface, unfocusedContainerColor = MaterialTheme.colorScheme.surface, disabledContainerColor = MaterialTheme.colorScheme.surface),
+                placeholder = { Text(if (enabled) stringResource(R.string.phone_composer_placeholder) else stringResource(R.string.composer_placeholder_offline, peer.name), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                colors = androidx.compose.ui.graphics.Color.Transparent.let { clear -> TextFieldDefaults.colors(focusedContainerColor = clear, unfocusedContainerColor = clear, disabledContainerColor = clear, focusedIndicatorColor = clear, unfocusedIndicatorColor = clear, disabledIndicatorColor = clear) },
                 modifier = Modifier.weight(1f).semantics { contentDescription = label },
             )
-            if (link && onOpen != null) IconButton(onClick = { onOpen(text.trim()); text = "" }, enabled = enabled) {
+            // Paste makes way for the message once there is one.
+            if (text.isEmpty()) IconButton(onClick = {
+                val pasted = onPaste()
+                if (pasted.isNotBlank()) text = pasted
+            }, enabled = enabled, modifier = Modifier.padding(bottom = 4.dp)) { Icon(Icons.Outlined.ContentPaste, stringResource(R.string.action_paste)) }
+            if (link && onOpen != null) IconButton(onClick = { onOpen(text.trim()); text = "" }, enabled = enabled, modifier = Modifier.padding(bottom = 4.dp)) {
                 Icon(Icons.AutoMirrored.Outlined.OpenInNew, stringResource(R.string.action_open_on, peer.name))
             }
-            FilledIconButton(onClick = { onSend(text.trim(), if (link) "link" else "text"); text = "" }, enabled = enabled && shareableText(text), modifier = Modifier.padding(start = 4.dp, end = 4.dp)) {
+            FilledIconButton(onClick = { onSend(text.trim(), if (link) "link" else "text"); text = "" }, enabled = enabled && shareableText(text), modifier = Modifier.padding(start = 2.dp, end = 2.dp, bottom = 4.dp).size(48.dp)) {
                 Icon(if (link) Icons.Outlined.Link else Icons.AutoMirrored.Outlined.Send, stringResource(if (link) R.string.action_send_link else R.string.action_send))
             }
         }

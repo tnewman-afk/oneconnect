@@ -1,6 +1,6 @@
 # Validation record
 
-Development began 11 October 2026; verification continued through 28 October. This record distinguishes implemented checks from pending hardware/CI evidence. Exact final results are updated after builds finish.
+See the [December release review](RELEASE_READINESS.md) for the latest local checks. The historical record below starts in October 2026. This record distinguishes implemented checks from pending hardware/CI evidence. Exact final results are updated after builds finish.
 
 ## Phase 2 manual-check waiver, 28 October
 

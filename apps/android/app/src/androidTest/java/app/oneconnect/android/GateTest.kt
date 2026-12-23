@@ -76,7 +76,7 @@ class GateTest {
     @Test fun openingAReceivedFileTakesTwoTapsInTheApp() {
         val record = show(AppState(snapshot = Snapshot(peers = listOf(pc, laptop), transfers = listOf(received)), running = true))
         compose.onNodeWithText("Work PC").tap()
-        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("scan.pdf"))
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Open"))
         compose.onNodeWithText("Open").tap()
         assertEquals(listOf("got"), record.opened)
         assertTrue("$taps taps", taps <= 2)
@@ -149,6 +149,8 @@ class GateTest {
         compose.onAllNodes(isRoot()).tryPerformAccessibilityChecks()
         compose.onNode(hasText("Devices") and hasClickAction()).performClick()
         compose.onNode(hasText("Add device") or hasContentDescription("Add device")).performClick()
+        // The sheet scrolls; a control cut off by its lower edge would be measured by what shows of it.
+        compose.onNodeWithText("Other ways").performScrollTo()
         compose.onAllNodes(isRoot()).tryPerformAccessibilityChecks()
     }
 }

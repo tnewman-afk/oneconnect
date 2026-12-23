@@ -41,10 +41,18 @@ class PhoneListener : NotificationListenerService() {
 
     override fun onListenerConnected() {
         instance = this
+        // Off, and the phone restarted: Android connected this by itself. Let go again.
+        if (StartOnBoot.paused(this)) { release(); PowerOff.leaveWhenUnused(applicationContext); return }
         shareAll()
+        // Android brings this listener back after many kinds of stop, also without Shizuku.
+        if (!ConnectionRepository.state.value.running && StartOnBoot.shouldStart(this))
+            runCatching { startForegroundService(android.content.Intent(this, ConnectionService::class.java)) }
         runCatching { getSystemService(MediaSessionManager::class.java).addOnActiveSessionsChangedListener(sessions, component(this), main) }
         watchMedia()
     }
+
+    /** Keeps the permission, but stops hearing of notifications until [reconnect]. */
+    fun release() { runCatching { requestUnbind() } }
 
     override fun onListenerDisconnected() {
         if (instance === this) instance = null
@@ -178,6 +186,8 @@ class PhoneListener : NotificationListenerService() {
         private const val MUTED = "muted_notification_apps"
         fun component(context: Context) = ComponentName(context, PhoneListener::class.java)
         fun hasAccess(context: Context) = context.packageName in NotificationManagerCompat.getEnabledListenerPackages(context)
+        /** Asks Android to connect the listener when it is allowed but not connected. */
+        fun reconnect(context: Context) { if (instance == null && hasAccess(context)) runCatching { requestRebind(component(context)) } }
         fun mutedApps(context: Context): Set<String> = context.getSharedPreferences("oneconnect", Context.MODE_PRIVATE).getStringSet(MUTED, emptySet()).orEmpty()
         /** Stop (or start again) sharing one app's notifications. */
         fun setMuted(context: Context, app: String, muted: Boolean) {

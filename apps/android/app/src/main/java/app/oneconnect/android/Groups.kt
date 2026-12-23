@@ -35,25 +35,18 @@ fun groupSelection(id: String) = "group:$id"
 
 /** Groups under the devices: one card each, and New group. */
 internal fun LazyListScope.groupsSection(state: AppState, selectedId: String?, onSelect: (String) -> Unit, onNew: () -> Unit) {
-    item {
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.nav_groups), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
-            TextButton(onClick = onNew, enabled = state.running && state.snapshot.peers.any { it.paired }) {
-                Icon(Icons.Outlined.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.group_new))
-            }
-        }
-    }
-    items(state.snapshot.groups, key = { "group-${it.id}" }) { group ->
-        val selected = selectedId == groupSelection(group.id)
-        Surface(shape = RoundedCornerShape(Tokens.Radius.card), color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
-            modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { onSelect(groupSelection(group.id)) }.testTag("group-${group.id}")) {
-            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Groups, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                    Text(group.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(pluralStringResource(R.plurals.group_member_count, group.members.size, group.members.size), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    item(key = "groups") {
+        Column {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                GroupTitle(stringResource(R.string.nav_groups), Modifier.weight(1f))
+                TextButton(onClick = onNew, enabled = state.running && state.snapshot.peers.any { it.paired }) {
+                    Icon(Icons.Outlined.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.group_new))
                 }
             }
+            Group(null, rows = state.snapshot.groups.map { group -> { shape ->
+                GroupRow(shape, group.name, help = pluralStringResource(R.plurals.group_member_count, group.members.size, group.members.size), icon = Icons.Outlined.Groups,
+                    modifier = Modifier.testTag("group-${group.id}"), onClick = { onSelect(groupSelection(group.id)) })
+            } })
         }
     }
 }
@@ -65,7 +58,7 @@ internal fun LazyListScope.groupsSection(state: AppState, selectedId: String?, o
     AlertDialog(onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.group_name_field)) },
         text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(stringResource(R.string.group_name_field)) }, isError = name.isNotEmpty() && !valid) },
-        confirmButton = { Button(onClick = { onConfirm(name.trim()) }, enabled = valid) { Text(confirm) } },
+        confirmButton = { Button(shape = ControlShape, onClick = { onConfirm(name.trim()) }, enabled = valid) { Text(confirm) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } })
 }
 
@@ -118,6 +111,6 @@ internal fun LazyListScope.groupsSection(state: AppState, selectedId: String?, o
     }
     if (deleting) AlertDialog(onDismissRequest = { deleting = false },
         title = { Text(stringResource(R.string.group_delete_confirm, group.name)) },
-        confirmButton = { Button(onClick = { deleting = false; onGroup("deleteGroup", mapOf("groupId" to JsonPrimitive(group.id))) }) { Text(stringResource(R.string.group_delete)) } },
+        confirmButton = { Button(shape = ControlShape, onClick = { deleting = false; onGroup("deleteGroup", mapOf("groupId" to JsonPrimitive(group.id))) }) { Text(stringResource(R.string.group_delete)) } },
         dismissButton = { TextButton(onClick = { deleting = false }) { Text(stringResource(R.string.action_cancel)) } })
 }

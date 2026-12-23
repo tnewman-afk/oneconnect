@@ -23,13 +23,21 @@ impl Engine {
             "OneConnect is stopped"
         );
         let mut state = lock(&self.state);
+        if Self::guest_deadline(&state).is_some() {
+            return Ok(());
+        }
+        if state.guest_until.is_some() {
+            Self::close_guests(&mut state);
+        }
         state.guest_until = Some(Instant::now() + GUEST_WINDOW);
         state.snapshot.guest_until = Some(now() + GUEST_WINDOW.as_secs());
         Ok(())
     }
     /// Ends the window and every guest session, with what guests offered.
     pub fn close_guest_window(&self) {
-        let mut state = lock(&self.state);
+        Self::close_guests(&mut lock(&self.state));
+    }
+    fn close_guests(state: &mut State) {
         state.guest_until = None;
         state.snapshot.guest_until = None;
         let guests: Vec<(String, Arc<Session>)> = state
@@ -39,12 +47,8 @@ impl Engine {
             .map(|(id, s)| (id.clone(), s.clone()))
             .collect();
         for (peer, session) in guests {
-            state.pending_offers.retain(|_, o| o.peer != peer);
-            state.accepted_offers.retain(|_, o| o.peer != peer);
-            state.snapshot.file_offers.retain(|o| o.peer_id != peer);
-            for h in lock(&session.abort).drain(..) {
-                h.abort();
-            }
+            Self::clear_offers(state, &peer);
+            session.end();
         }
     }
     pub(crate) fn guest_deadline(state: &State) -> Option<Instant> {
@@ -52,12 +56,21 @@ impl Engine {
     }
     /// Housekeeping: a window that ran out closes like one the person closed.
     pub(crate) fn expire_guest_window(&self) {
-        let expired = lock(&self.state)
+        let mut state = lock(&self.state);
+        if state
             .guest_until
-            .is_some_and(|until| until <= Instant::now());
-        if expired {
-            self.close_guest_window();
+            .is_some_and(|until| until <= Instant::now())
+        {
+            Self::close_guests(&mut state);
         }
+    }
+    pub(crate) fn current_guest(state: &State, peer: &str, session: &Arc<Session>) -> bool {
+        session.guest.load(Ordering::SeqCst)
+            && Self::guest_deadline(state) == Some(session.pairing_deadline)
+            && state
+                .sessions
+                .get(peer)
+                .is_some_and(|s| Arc::ptr_eq(s, session))
     }
     /// What a guest session may send once connected.
     pub(crate) fn guest_frame(frame: &Frame) -> bool {
@@ -65,7 +78,12 @@ impl Engine {
             frame,
             Frame::Chunk { .. }
                 | Frame::Control(
-                    Control::FileOffer { .. } | Control::FileEnd { .. } | Control::Cancel { .. }
+                    Control::FileOffer { .. }
+                        | Control::FileEnd { .. }
+                        | Control::Cancel { .. }
+                        | Control::Ping { .. }
+                        | Control::Pong { .. }
+                        | Control::Bye { .. }
                 )
         )
     }
@@ -105,10 +123,20 @@ impl Engine {
         let path = path.to_path_buf();
         let size = metadata.len();
         let task = self.runtime.spawn(async move {
-            if let Err(err) = e.guest_send(address, id, &path, &name, size).await {
-                if e.transfer_status(&id.to_string()) != "failed" {
-                    e.update_transfer(&id.to_string(), "failed", None, Some(err.to_string()));
-                }
+            // This connection is separate from paired sessions. Dropping it
+            // also withdraws an offer while the other person is deciding.
+            let id_text = id.to_string();
+            let mut changes = e.state.changes.subscribe();
+            let cancelled = async {
+                while e.transfer_status(&id_text) != "cancelled" && changes.changed().await.is_ok() {}
+            };
+            let result = tokio::select! {
+                _ = cancelled => return,
+                result = tokio::time::timeout(GUEST_WINDOW, e.guest_send(address, id, &path, &name, size)) =>
+                    result.context("Guest transfer timed out").and_then(|result| result),
+            };
+            if let Err(err) = result {
+                e.update_transfer(&id_text, "failed", None, Some(err.to_string()));
             }
         });
         self.track_task(task.abort_handle());
@@ -212,7 +240,10 @@ impl Engine {
                 Frame::Control(Control::FileResult { id, error, .. }) if id == id_text => {
                     bail!(
                         "{}",
-                        error.unwrap_or_else(|| offers::OFFER_DECLINED.to_owned())
+                        match error.as_deref() {
+                            Some(offers::OFFER_UNANSWERED) => offers::OFFER_UNANSWERED,
+                            _ => offers::OFFER_DECLINED,
+                        }
                     );
                 }
                 _ => {}
@@ -261,14 +292,8 @@ impl Engine {
                     protocol::write_frame(&mut stream, Frame::Control(Control::Pong { nonce }))
                         .await?;
                 }
-                Frame::Control(Control::FileResult { id, ok, error }) if id == id_text => {
-                    ensure!(
-                        ok,
-                        "{}",
-                        error.unwrap_or_else(|| {
-                            "Receiving device could not verify or save the file".into()
-                        })
-                    );
+                Frame::Control(Control::FileResult { id, ok, .. }) if id == id_text => {
+                    ensure!(ok, "Receiving device could not verify or save the file");
                     break;
                 }
                 _ => {}

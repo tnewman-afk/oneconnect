@@ -125,6 +125,44 @@ fn lock_is_queued_once_for_the_platform_and_keep_awake_ends_when_the_device_leav
 }
 
 #[test]
+fn a_phone_offers_its_lock_only_while_its_helper_runs() {
+    let root = tempfile::tempdir().unwrap();
+    let phone = engine(root.path(), "Phone", &["ring"]);
+    let pc = engine(root.path(), "PC", &["ring"]);
+    let (phone_id, pc_id) = pair(&phone, &pc);
+    let offers = |feature: &str| {
+        pc.snapshot().peers.iter().any(|p| {
+            p.id == phone_id
+                && p.capabilities
+                    .as_ref()
+                    .is_some_and(|c| c.contains_key(feature))
+        })
+    };
+    until(|| offers("ring"));
+    phone.set_permission(&pc_id, "lock", "allow").unwrap();
+    until(|| grants(&pc, &phone_id).iter().any(|g| g == "lock"));
+    assert!(!offers("lock") && pc.request_action(&phone_id, "lock", true).is_err());
+
+    phone.set_optional_features(vec!["lock".into()]);
+    until(|| offers("lock"));
+    let before = phone.revision();
+    pc.request_action(&phone_id, "lock", true).unwrap();
+    // A waiting platform wakes for the request instead of polling for it.
+    assert!(phone.wait_for_change(before, Duration::from_secs(5)) > before);
+    let mut locks = vec![];
+    until(|| {
+        locks.extend(phone.take_lock_requests());
+        !locks.is_empty()
+    });
+    assert_eq!(locks, [pc_id]);
+
+    phone.set_optional_features(vec![]);
+    until(|| !offers("lock") && offers("ring"));
+    phone.stop();
+    pc.stop();
+}
+
+#[test]
 fn older_builds_are_never_sent_actions_or_asked_for_them() {
     let root = tempfile::tempdir().unwrap();
     let phone = engine(root.path(), "Phone", &["ring"]);

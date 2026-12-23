@@ -84,6 +84,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        ShizukuLink.attach(this)
         fileRecipient = savedInstanceState?.getString("file_recipient")
         fileToSave = savedInstanceState?.getString("file_to_save")?.let { value ->
             File(value).canonicalFile.takeIf { it.parentFile == File(filesDir, "received").canonicalFile && it.isFile }
@@ -101,12 +102,14 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by ConnectionRepository.state.collectAsStateWithLifecycle()
             val prefs = remember { getSharedPreferences("oneconnect", Context.MODE_PRIVATE) }
-            // Match system by default. The old switch saved a value on every
-            // start, so only an explicit choice in the new setting is kept.
+            // Dark by default. The old switch saved a value on every start, so
+            // only an explicit choice in the new setting is kept.
             var theme by remember { mutableStateOf(ThemeChoice.from(prefs.getString("theme", null))) }
             val dark = theme.isDark(androidx.compose.foundation.isSystemInDarkTheme())
             var notificationOptions by remember { mutableStateOf(NotificationOptions.load(this@MainActivity)) }
             var motion by remember { mutableStateOf(prefs.getBoolean("motion", true)) }
+            val setup = rememberSetupController()
+            var welcomed by remember { mutableStateOf(PhoneSetup.welcomed(this@MainActivity)) }
             var keepPrivate by remember { mutableStateOf(ReceivedFiles.keepPrivate(this@MainActivity)) }
             // Direct Share is an explicit recipient choice; paired offline devices queue too.
             LaunchedEffect(pendingShare, state.snapshot.peers, state.running, state.sendQueue.active) {
@@ -158,6 +161,12 @@ class MainActivity : ComponentActivity() {
                     onKeepPrivate = { keepPrivate = it; ReceivedFiles.setKeepPrivate(this, it) },
                     initialDevice = openDevice,
                     openAddDevice = openAddDevice,
+                    // Handled once, so the same notification or shortcut works again next time.
+                    onNavigated = { openDevice = null; openAddDevice = false },
+                    setup = setup,
+                    // Someone who already uses OneConnect gets the card on the device list, not the introduction.
+                    showWelcome = !welcomed && !paired && pendingShare == null,
+                    onWelcomed = { PhoneSetup.setWelcomed(this); welcomed = true; if (!localNetworkAllowed) localNetworkPermission.launch(LocalNetworkAccess.PERMISSION) },
                     onSaveReceivedFile = { transfer ->
                         runCatching {
                             fileToSave = receivedFile(state.snapshot, transfer)
@@ -185,14 +194,22 @@ class MainActivity : ComponentActivity() {
         }
         // Android 17: ask for local network access before the first connection.
         localNetworkAllowed = LocalNetworkAccess.granted(this)
-        if (!localNetworkAllowed) localNetworkPermission.launch(LocalNetworkAccess.PERMISSION)
-        else if (!ConnectionRepository.state.value.running) startConnections()
+        // A first start asks from the setup screen instead, with the reason next to it.
+        if (!localNetworkAllowed) { if (PhoneSetup.welcomed(this)) localNetworkPermission.launch(LocalNetworkAccess.PERMISSION) }
+        // Off stays off until the person turns it on, here or with the tile.
+        else if (!ConnectionRepository.state.value.running && !StartOnBoot.paused(this)) startConnections()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) PowerOff.leaveWhenUnused(applicationContext)
     }
 
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener { if (hasWindowFocus()) shareClipboard() }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         // Back from system settings: pick up a changed answer.
+        if (hasFocus) ShizukuLink.refresh()
         if (hasFocus && !localNetworkAllowed && LocalNetworkAccess.granted(this)) { localNetworkAllowed = true; startConnections() }
         if (hasFocus) shareClipboard()
     }
@@ -238,7 +255,7 @@ class MainActivity : ComponentActivity() {
     private fun readNavigation(intent: Intent?) {
         intent?.getStringExtra(EXTRA_DEVICE)?.let { openDevice = it }
         if (intent?.action == ADD_DEVICE) openAddDevice = true
-        // The Pause tile resumes through here; a first launch starts connections anyway.
+        // The tile turns OneConnect on through here where Android won't let it do so itself.
         if (intent?.action == RESUME && !ConnectionRepository.state.value.running && LocalNetworkAccess.granted(this)) startConnections()
     }
 

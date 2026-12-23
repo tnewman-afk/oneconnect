@@ -16,7 +16,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** Registered and closed by the service on the main thread, only while its native owner is running. */
 internal class BatteryObserver(private val context: Context, private val scope: CoroutineScope, private val owner: String) {
-    private data class Reading(val status: BatteryStatus?)
+    private data class Reading(val status: BatteryStatus?, val fresh: Boolean = false)
     private val readings = Channel<Reading>(Channel.CONFLATED)
     private val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
     private var registered = false
@@ -37,13 +37,15 @@ internal class BatteryObserver(private val context: Context, private val scope: 
         }.getOrNull()
         readings.trySend(Reading(initial.readBattery()))
         worker = scope.launch {
+            var watched = false
+            launch { ConnectionRepository.watched { it.shareBattery }.collect { watched = it; if (it) readings.trySend(Reading(readCurrentBattery(), fresh = true)) } }
             var previous: BatteryStatus? = null
             var sent = false
             var nextHeartbeat = SystemClock.elapsedRealtime()
             while (isActive) {
                 val remaining = (nextHeartbeat - SystemClock.elapsedRealtime()).coerceAtLeast(1)
-                val event = withTimeoutOrNull(remaining) { readings.receive() }
-                val heartbeat = event == null
+                val event = if (watched) withTimeoutOrNull(remaining) { readings.receive() } else readings.receive()
+                val heartbeat = event == null || event.fresh
                 val status = if (event == null) readCurrentBattery() else event.status
                 if (heartbeat || !sent || status != previous) {
                     val accepted = try { ConnectionRepository.updateLocalBattery(status, owner) }

@@ -1,6 +1,12 @@
 package app.oneconnect.android
 
 import android.Manifest
+import android.bluetooth.BluetoothAdapter
+import android.content.BroadcastReceiver
+import android.content.Intent
+import android.content.IntentFilter
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.withTimeoutOrNull
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothServerSocket
@@ -47,10 +53,25 @@ internal class BluetoothLink(private val context: Context, private val scope: Co
                     val listening = server ?: adapter.listenUsingRfcommWithServiceRecord(SERVICE_NAME, UUID.fromString(SERVICE_UUID)).also { server = it }
                     listening.accept()
                 }.getOrNull()
-                if (socket == null) { server?.let { runCatching { it.close() } }; server = null; delay(10_000); continue }
+                if (socket == null) { server?.let { runCatching { it.close() } }; server = null; awaitBluetooth(adapter); continue }
                 launch { bridge(socket, dialed = false) }
             }
         }
+    }
+
+    /** Bluetooth is off: sleep until Android says it is on, rather than trying again and again. */
+    private suspend fun awaitBluetooth(adapter: BluetoothAdapter) {
+        val on = Channel<Unit>(Channel.CONFLATED)
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.getIntExtra(BluetoothAdapter.EXTRA_STATE, 0) == BluetoothAdapter.STATE_ON) on.trySend(Unit)
+            }
+        }
+        val registered = runCatching { context.registerReceiver(receiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)) }.isSuccess
+        try {
+            // On already, so something else went wrong: one more try in a while.
+            if (!registered || adapter.isEnabled) withTimeoutOrNull(RETRY_MS) { on.receive() } else on.receive()
+        } finally { if (registered) runCatching { context.unregisterReceiver(receiver) } }
     }
 
     fun close() {
@@ -67,6 +88,7 @@ internal class BluetoothLink(private val context: Context, private val scope: Co
         /** The engine's BLUETOOTH_UUID; the same in every OneConnect build. */
         const val SERVICE_UUID = "4f6e6543-6f6e-6e65-6374-000000000b7e" // not interface text
         private const val SERVICE_NAME = "OneConnect" // not interface text: SDP record name
+        private const val RETRY_MS = 60_000L
         private const val PREF = "bluetooth_link" // not interface text
         private const val DUAL = "bluetooth_dual_links" // not interface text
         private val pumps = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -74,8 +96,10 @@ internal class BluetoothLink(private val context: Context, private val scope: Co
         private val LOOPBACK: InetAddress = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
 
         /** The listener of the running connection service, so turning the option on starts it at once. */
-        @Volatile var running: BluetoothLink? = null
-            private set
+        @Volatile private var listener: java.lang.ref.WeakReference<BluetoothLink>? = null
+        private var running: BluetoothLink?
+            get() = listener?.get()
+            set(value) { listener = value?.let { java.lang.ref.WeakReference(it) } }
 
         fun hex(text: String): ByteArray = ByteArray(text.length / 2) { text.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
         fun enabled(context: Context) = context.getSharedPreferences("oneconnect", Context.MODE_PRIVATE).getBoolean(PREF, true)
@@ -104,31 +128,38 @@ internal class BluetoothLink(private val context: Context, private val scope: Co
                 .sortedBy { it.name.lowercase() }
         }
 
-        /** Dials a PC's OneConnect service and hands the connection to the engine; false when it doesn't answer. */
+        fun matchRequest(requests: List<PairingRequest>, attempt: String) =
+            requests.singleOrNull { it.bluetoothAttempt == attempt }
+
+        /** Only a request for this local dial may open its code screen automatically. */
         @SuppressLint("MissingPermission") // allowed() checks it first
-        suspend fun dial(context: Context, address: String): Boolean = withContext(Dispatchers.IO) {
-            if (!allowed(context)) return@withContext false
-            val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return@withContext false
+        suspend fun dial(context: Context, address: String): String? = withContext(Dispatchers.IO) {
+            if (!allowed(context) || !enabled(context)) return@withContext null
+            val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return@withContext null
             val socket = runCatching {
                 runCatching { adapter.cancelDiscovery() }
-                adapter.getRemoteDevice(address).createRfcommSocketToServiceRecord(UUID.fromString(SERVICE_UUID)).also { it.connect() }
-            }.getOrNull() ?: return@withContext false
-            pumps.launch { bridge(socket, dialed = true) }
-            true
+                adapter.getRemoteDevice(address).createRfcommSocketToServiceRecord(UUID.fromString(SERVICE_UUID))
+            }.getOrNull() ?: return@withContext null
+            if (runCatching { socket.connect() }.isFailure || !enabled(context)) {
+                runCatching { socket.close() }
+                return@withContext null
+            }
+            val attempt = UUID.randomUUID().toString()
+            pumps.launch { bridge(socket, dialed = true, attempt = attempt) }
+            attempt
         }
 
-        private suspend fun bridge(socket: BluetoothSocket, dialed: Boolean) {
+        private suspend fun bridge(socket: BluetoothSocket, dialed: Boolean, attempt: String? = null) {
             val local = runCatching {
-                val reply = ConnectionRepository.bluetoothBridge(dialed) ?: error("engine not running") // not interface text
+                val reply = ConnectionRepository.bluetoothBridge(dialed, attempt) ?: error("engine not running") // not interface text
                 Socket(LOOPBACK, reply.first).apply { getOutputStream().write(hex(reply.second)); getOutputStream().flush() }
             }.getOrElse { error ->
                 android.util.Log.w("OneConnect", "Bluetooth hand-off to the engine failed", error) // not interface text
                 runCatching { socket.close() }; return
             }
             val done = { runCatching { socket.close() }; runCatching { local.close() }; Unit }
-            pumps.launch { pump(socket.inputStream, local.getOutputStream()); done() }
-            pump(local.getInputStream(), socket.outputStream)
-            done()
+            pumps.launch { try { pump(socket.inputStream, local.getOutputStream()) } catch (_: java.io.IOException) { /* closed */ } finally { done() } }
+            try { pump(local.getInputStream(), socket.outputStream) } catch (_: java.io.IOException) { /* closed */ } finally { done() }
         }
 
         private fun pump(from: InputStream, to: OutputStream) = runCatching {

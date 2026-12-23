@@ -398,8 +398,11 @@ export interface StringParams {
   "bluetooth.pcHelp": undefined;
   "bluetooth.over": undefined;
   "bluetooth.offHere": undefined;
+  "bluetooth.offPhone": undefined;
   "bluetooth.none": undefined;
-  "bluetooth.help": undefined;
+  "bluetooth.pairHelp": undefined;
+  "bluetooth.unavailable": undefined;
+  "settings.pcLoadError": undefined;
   "bluetooth.paired": undefined;
   "bluetooth.connecting": undefined;
   "bluetooth.connected": undefined;
@@ -409,6 +412,7 @@ export interface StringParams {
   "bluetooth.pairNew": undefined;
   "bluetooth.needPermission": undefined;
   "bluetooth.allow": undefined;
+  "bluetooth.help": undefined;
   "pen.title": undefined;
   "pen.help": { "device": string | number };
   "pen.area": { "device": string | number };
@@ -427,6 +431,7 @@ export interface StringParams {
   "youCan.typeOn": undefined;
   "keyboard.name": undefined;
   "keyboard.ready": undefined;
+  "keyboard.privateField": undefined;
   "keyboard.switch": undefined;
   "keyboard.setup": undefined;
   "keyboard.setupHelp": undefined;
@@ -746,6 +751,7 @@ export interface StringParams {
   "notify.offer": { "device": string | number; "file": string | number };
   "notify.offerBody": undefined;
   "offer.title": { "device": string | number; "file": string | number };
+  "offer.folder": { "count": number };
   "offer.size": { "size": string | number };
   "offer.accept": undefined;
   "offer.decline": undefined;
@@ -906,6 +912,9 @@ export interface StringParams {
   "phone.saveFailed": undefined;
   "phone.openFailed": undefined;
   "phone.folderUnreadable": undefined;
+  "phone.duplicateFolderName": undefined;
+  "phone.folderTooDeep": undefined;
+  "phone.folderTooMany": undefined;
   "phone.fileGone": undefined;
   "phone.downloadsUnavailable": undefined;
   "phone.identityDamaged": undefined;
@@ -915,6 +924,93 @@ export interface StringParams {
   "phone.tilePaused": undefined;
   "media.position": { "position": string | number; "duration": string | number };
   "battery.full": undefined;
+  "phoneSetup.title": undefined;
+  "phoneSetup.ready": undefined;
+  "phoneSetup.readyHelp": undefined;
+  "phoneSetup.left": { "count": number };
+  "phoneSetup.leftHelp": undefined;
+  "phoneSetup.essentials": undefined;
+  "phoneSetup.features": undefined;
+  "phoneSetup.on": undefined;
+  "phoneSetup.turnOn": undefined;
+  "phoneSetup.turnOnNamed": { "name": string | number };
+  "phoneSetup.confirm": undefined;
+  "phoneSetup.checkHelp": undefined;
+  "phoneSetup.include": { "name": string | number };
+  "phoneSetup.notifications": undefined;
+  "phoneSetup.notificationsHelp": undefined;
+  "phoneSetup.nearby": undefined;
+  "phoneSetup.nearbyHelp": undefined;
+  "phoneSetup.battery": undefined;
+  "phoneSetup.batteryHelp": undefined;
+  "phoneSetup.autostart": undefined;
+  "phoneSetup.autostartHelp": undefined;
+  "phoneSetup.listener": undefined;
+  "phoneSetup.listenerHelp": undefined;
+  "phoneSetup.photos": undefined;
+  "phoneSetup.photosHelp": undefined;
+  "phoneSetup.contacts": undefined;
+  "phoneSetup.contactsHelp": undefined;
+  "phoneSetup.camera": undefined;
+  "phoneSetup.cameraHelp": undefined;
+  "phoneSetup.keyboard": undefined;
+  "phoneSetup.keyboardHelp": undefined;
+  "phoneSetup.remote": undefined;
+  "phoneSetup.remoteHelp": undefined;
+  "phoneSetup.later": undefined;
+  "phoneSetup.continue": undefined;
+  "phoneSetup.addDevice": undefined;
+  "phoneSetup.homeAction": undefined;
+  "welcome.title": undefined;
+  "welcome.body": undefined;
+  "welcome.start": undefined;
+  "shizuku.title": undefined;
+  "shizuku.name": undefined;
+  "shizuku.help": undefined;
+  "shizuku.run": undefined;
+  "shizuku.runAgain": undefined;
+  "shizuku.working": { "name": string | number };
+  "shizuku.allow": undefined;
+  "shizuku.refused": undefined;
+  "shizuku.stopped": undefined;
+  "shizuku.missing": undefined;
+  "shizuku.open": undefined;
+  "shizuku.get": undefined;
+  "shizuku.active": undefined;
+  "shizuku.extras": undefined;
+  "shizuku.extraClipboard": undefined;
+  "shizuku.extraLock": undefined;
+  "shizuku.extraKeyboard": undefined;
+  "shizuku.clipboardTitle": undefined;
+  "shizuku.clipboardHelp": undefined;
+  "phone.helperUnavailable": undefined;
+  "phone.startOnBoot": undefined;
+  "phone.startOnBootHelp": undefined;
+  "phone.thisPhoneNamed": { "name": string | number };
+  "phone.moreActions": undefined;
+  "phone.lastActivity": undefined;
+  "phone.latency": { "ms": string | number };
+  "grant.lockPhone": undefined;
+  "grant.openLinksPhone": undefined;
+  "type.autoReady": { "device": string | number };
+  "stat.response": undefined;
+  "stat.tailscale": undefined;
+  "stat.onBattery": undefined;
+  "stat.storageFree": undefined;
+  "stat.storageOf": { "total": string | number };
+  "stat.ringer": undefined;
+  "tab.control": undefined;
+  "device.overview": { "device": string | number };
+  "shizuku.extraKeep": undefined;
+  "shizuku.keepTitle": undefined;
+  "shizuku.keepHelp": undefined;
+  "phone.turnOn": undefined;
+  "phone.turnOff": undefined;
+  "phone.tileOff": undefined;
+  "phone.tileAdd": undefined;
+  "phone.tileAddXiaomi": undefined;
+  "phone.tileHelp": undefined;
+  "phone.tileManual": undefined;
 }
 export type StringKey = keyof StringParams;
 export const messages: Record<StringKey, readonly MessagePart[]> = {
@@ -2619,7 +2715,7 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
     "OneConnect remote control"
   ],
   "remote.serviceDescription": [
-    "Lets PCs you allow to type on this phone also press Back, Home and Recents, move between items, use media keys and point and tap. Nothing on screen is read or sent anywhere."
+    "Lets devices you allow to type here navigate, tap and control media while this device is unlocked. Remote typing requires the OneConnect keyboard."
   ],
   "remote.setup": [
     "Turn on remote control"
@@ -2636,7 +2732,7 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
     "Turn on remote control?"
   ],
   "remote.disclosureBody": [
-    "OneConnect uses Android’s accessibility service to press Back, Home and Recents, move between items, play media and tap on this phone, only for devices you let type here and only while you are connected. It does not read what is on the screen or collect anything. You can turn it off in Accessibility settings at any time."
+    "While this device is unlocked, connected devices with input permission can tap, navigate between apps and control media. On Android 12 and earlier, OneConnect uses the layout of controls to move focus. It doesn’t send screen content to the other device. Typing requires the OneConnect keyboard. You can turn remote control off in Accessibility settings."
   ],
   "remote.disclosureAgree": [
     "Open settings"
@@ -2762,11 +2858,20 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   "bluetooth.offHere": [
     "Bluetooth is off in Settings on this PC."
   ],
+  "bluetooth.offPhone": [
+    "Turn on Bluetooth in OneConnect settings to connect without Wi‑Fi."
+  ],
   "bluetooth.none": [
     "No paired Bluetooth devices yet. Pair the other device in this device’s Bluetooth settings first, then it shows here."
   ],
-  "bluetooth.help": [
-    "PCs paired with this phone in Bluetooth settings can reach it without a network. Large files wait for Wi‑Fi. Starts with the next connection."
+  "bluetooth.pairHelp": [
+    "Works without Wi‑Fi. Open OneConnect on the other device and turn on Bluetooth."
+  ],
+  "bluetooth.unavailable": [
+    "Couldn’t refresh Bluetooth devices. Check Bluetooth and try again."
+  ],
+  "settings.pcLoadError": [
+    "Couldn’t load Bluetooth, quick actions or shared folders."
   ],
   "bluetooth.paired": [
     "Paired in Bluetooth settings"
@@ -2804,6 +2909,9 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "bluetooth.allow": [
     "Allow"
+  ],
+  "bluetooth.help": [
+    "PCs paired with this phone in Bluetooth settings can connect without Wi‑Fi. Use Wi‑Fi for files larger than 32 MB."
   ],
   "pen.title": [
     "Drawing tablet"
@@ -2884,6 +2992,9 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   "keyboard.ready": [
     "Ready for typing from your PC"
   ],
+  "keyboard.privateField": [
+    "Remote typing is off for this field. Switch keyboards to type here."
+  ],
   "keyboard.switch": [
     "Switch keyboard"
   ],
@@ -2934,7 +3045,7 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
     "Receive from anyone nearby"
   ],
   "guest.help": [
-    "For 10 minutes, devices you haven’t paired can send you files. You accept or decline each one; they get no other access."
+    "For 10 minutes, unpaired devices can offer files. You accept or decline each file. Guests get no other access."
   ],
   "guest.open": [
     "Open for 10 minutes"
@@ -2987,7 +3098,7 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
     }
   ],
   "type.area": [
-    "Select here and type. Keys go to the field selected on the other device."
+    "Select here to type. Press Tab to leave."
   ],
   "type.help": [
     "Typing goes to the field selected on ",
@@ -2998,12 +3109,12 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
     "."
   ],
   "type.notReady": [
-    "Choose the OneConnect keyboard on ",
+    "To type on ",
     {
       "type": "arg",
       "name": "device"
     },
-    " to type there."
+    ", choose the OneConnect keyboard and tap a text field. Password fields are blocked."
   ],
   "type.failed": [
     "Couldn’t type on ",
@@ -3994,7 +4105,7 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
     "Your devices"
   ],
   "phone.paused": [
-    "Connections are paused"
+    "OneConnect is off"
   ],
   "phone.connectedCount": [
     {
@@ -4297,6 +4408,29 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
       "name": "file"
     }
   ],
+  "offer.folder": [
+    "Folder with ",
+    {
+      "type": "plural",
+      "name": "count",
+      "branches": {
+        "one": [
+          {
+            "type": "count",
+            "name": "count"
+          },
+          " file"
+        ],
+        "other": [
+          {
+            "type": "count",
+            "name": "count"
+          },
+          " files"
+        ]
+      }
+    }
+  ],
   "offer.size": [
     {
       "type": "arg",
@@ -4365,7 +4499,7 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
     "OneConnect may keep connections while the phone is idle."
   ],
   "phone.servicePaused": [
-    "Connections are paused. Resume them to reach your devices."
+    "OneConnect is off. Turn it on to reach your devices."
   ],
   "pick.title": [
     {
@@ -4639,10 +4773,10 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
     "Unavailable"
   ],
   "phone.pauseConnections": [
-    "Pause connections"
+    "Turn off OneConnect"
   ],
   "phone.pauseHelp": [
-    "Stop finding and connecting to your devices until you resume"
+    "Nothing runs and no battery is used until you turn it on again, even after a restart."
   ],
   "phone.animations": [
     "Animations"
@@ -4892,6 +5026,15 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   "phone.folderUnreadable": [
     "This folder couldn’t be opened."
   ],
+  "phone.duplicateFolderName": [
+    "Two items would share the same name. Rename one and try again."
+  ],
+  "phone.folderTooDeep": [
+    "Choose a folder with at most 16 levels."
+  ],
+  "phone.folderTooMany": [
+    "Choose a folder with at most 10,000 files."
+  ],
   "phone.fileGone": [
     "This file is no longer available."
   ],
@@ -4908,7 +5051,7 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
     "Couldn’t create a device identity for this phone."
   ],
   "phone.tileOn": [
-    "Connections on"
+    "On"
   ],
   "phone.tilePaused": [
     "Paused"
@@ -4926,5 +5069,319 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "battery.full": [
     "Full"
+  ],
+  "phoneSetup.title": [
+    "Phone setup"
+  ],
+  "phoneSetup.ready": [
+    "This phone is set up"
+  ],
+  "phoneSetup.readyHelp": [
+    "OneConnect can stay connected with the screen off."
+  ],
+  "phoneSetup.left": [
+    {
+      "type": "plural",
+      "name": "count",
+      "branches": {
+        "one": [
+          {
+            "type": "count",
+            "name": "count"
+          },
+          " thing left to set up"
+        ],
+        "other": [
+          {
+            "type": "count",
+            "name": "count"
+          },
+          " things left to set up"
+        ]
+      }
+    }
+  ],
+  "phoneSetup.leftHelp": [
+    "Until then your phone may drop the connection when the screen is off."
+  ],
+  "phoneSetup.essentials": [
+    "Stay connected"
+  ],
+  "phoneSetup.features": [
+    "Features"
+  ],
+  "phoneSetup.on": [
+    "On"
+  ],
+  "phoneSetup.turnOn": [
+    "Turn on"
+  ],
+  "phoneSetup.turnOnNamed": [
+    "Turn on ",
+    {
+      "type": "arg",
+      "name": "name"
+    }
+  ],
+  "phoneSetup.confirm": [
+    "It’s on"
+  ],
+  "phoneSetup.checkHelp": [
+    "Your phone doesn’t tell apps whether this is on. Open it, turn OneConnect on, then come back."
+  ],
+  "phoneSetup.include": [
+    "Include ",
+    {
+      "type": "arg",
+      "name": "name"
+    }
+  ],
+  "phoneSetup.notifications": [
+    "Notifications"
+  ],
+  "phoneSetup.notificationsHelp": [
+    "Tells you when a file or message arrives."
+  ],
+  "phoneSetup.nearby": [
+    "Nearby devices"
+  ],
+  "phoneSetup.nearbyHelp": [
+    "Finds your devices on Wi‑Fi and Bluetooth."
+  ],
+  "phoneSetup.battery": [
+    "Run in the background"
+  ],
+  "phoneSetup.batteryHelp": [
+    "Stops the battery saver closing OneConnect."
+  ],
+  "phoneSetup.autostart": [
+    "Autostart"
+  ],
+  "phoneSetup.autostartHelp": [
+    "Your phone’s maker stops apps that don’t have this. It also reconnects after a restart."
+  ],
+  "phoneSetup.listener": [
+    "Share notifications"
+  ],
+  "phoneSetup.listenerHelp": [
+    "Shows calls, messages and what’s playing on devices you allow."
+  ],
+  "phoneSetup.photos": [
+    "Photos and screenshots"
+  ],
+  "phoneSetup.photosHelp": [
+    "Lets devices you allow see recent photos."
+  ],
+  "phoneSetup.contacts": [
+    "Contact names"
+  ],
+  "phoneSetup.contactsHelp": [
+    "Shows a name instead of a number for calls."
+  ],
+  "phoneSetup.camera": [
+    "Camera"
+  ],
+  "phoneSetup.cameraHelp": [
+    "Scans the code on your PC. Used only while you scan."
+  ],
+  "phoneSetup.keyboard": [
+    "OneConnect keyboard"
+  ],
+  "phoneSetup.keyboardHelp": [
+    "Lets a PC you allow type on this phone."
+  ],
+  "phoneSetup.remote": [
+    "Remote control"
+  ],
+  "phoneSetup.remoteHelp": [
+    "Lets a PC you allow tap and swipe on this phone."
+  ],
+  "phoneSetup.later": [
+    "Not now"
+  ],
+  "phoneSetup.continue": [
+    "Continue"
+  ],
+  "phoneSetup.addDevice": [
+    "Add your first device"
+  ],
+  "phoneSetup.homeAction": [
+    "Finish setup"
+  ],
+  "welcome.title": [
+    "Your phone and PC, working as one"
+  ],
+  "welcome.body": [
+    "Move files, copy on one device and paste on the other, answer from your PC and find a lost phone. Everything goes straight between your devices, encrypted."
+  ],
+  "welcome.start": [
+    "Get started"
+  ],
+  "shizuku.title": [
+    "Set up in one tap"
+  ],
+  "shizuku.name": [
+    "Shizuku"
+  ],
+  "shizuku.help": [
+    "With Shizuku, OneConnect turns all of this on itself. No trips through Android’s settings."
+  ],
+  "shizuku.run": [
+    "Set up everything"
+  ],
+  "shizuku.runAgain": [
+    "Set up what’s missing"
+  ],
+  "shizuku.working": [
+    "Setting up ",
+    {
+      "type": "arg",
+      "name": "name"
+    },
+    "…"
+  ],
+  "shizuku.allow": [
+    "Allow and set up"
+  ],
+  "shizuku.refused": [
+    "OneConnect is turned off in Shizuku. Turn it on under Authorized applications, then come back."
+  ],
+  "shizuku.stopped": [
+    "Shizuku is installed but not running. Start it, then come back."
+  ],
+  "shizuku.missing": [
+    "Shizuku is a free app that isn’t on this phone yet. You can also turn things on one by one below."
+  ],
+  "shizuku.open": [
+    "Open Shizuku"
+  ],
+  "shizuku.get": [
+    "Get Shizuku"
+  ],
+  "shizuku.active": [
+    "Shizuku is on"
+  ],
+  "shizuku.extras": [
+    "While it runs you also get"
+  ],
+  "shizuku.extraClipboard": [
+    "Copy in any app and paste on your PC"
+  ],
+  "shizuku.extraLock": [
+    "Lock this phone or open links on it from your PC"
+  ],
+  "shizuku.extraKeyboard": [
+    "The keyboard switches by itself when your PC types"
+  ],
+  "shizuku.clipboardTitle": [
+    "Copy from any app"
+  ],
+  "shizuku.clipboardHelp": [
+    "Sends what you copy to devices with shared clipboard, even with OneConnect closed. Android says “Shell pasted from your clipboard” when it does. Copies marked private, such as passwords, are skipped."
+  ],
+  "phone.helperUnavailable": [
+    "Shizuku isn’t running on the phone"
+  ],
+  "phone.startOnBoot": [
+    "Connect after a restart"
+  ],
+  "phone.startOnBootHelp": [
+    "Starts OneConnect when your phone does."
+  ],
+  "phone.thisPhoneNamed": [
+    "This phone · ",
+    {
+      "type": "arg",
+      "name": "name"
+    }
+  ],
+  "phone.moreActions": [
+    "Controls"
+  ],
+  "phone.lastActivity": [
+    "Recent"
+  ],
+  "phone.latency": [
+    {
+      "type": "arg",
+      "name": "ms"
+    },
+    " ms"
+  ],
+  "grant.lockPhone": [
+    "Lock this phone"
+  ],
+  "grant.openLinksPhone": [
+    "Open links on this phone"
+  ],
+  "type.autoReady": [
+    "Your keys go to the field selected on ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    ". It switches to the OneConnect keyboard by itself."
+  ],
+  "stat.response": [
+    "Response"
+  ],
+  "stat.tailscale": [
+    "Tailscale"
+  ],
+  "stat.onBattery": [
+    "On battery"
+  ],
+  "stat.storageFree": [
+    "Storage free"
+  ],
+  "stat.storageOf": [
+    "of ",
+    {
+      "type": "arg",
+      "name": "total"
+    }
+  ],
+  "stat.ringer": [
+    "Ringer"
+  ],
+  "tab.control": [
+    "Control"
+  ],
+  "device.overview": [
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " overview"
+  ],
+  "shizuku.extraKeep": [
+    "Stays connected when you close the app"
+  ],
+  "shizuku.keepTitle": [
+    "Stay connected when closed"
+  ],
+  "shizuku.keepHelp": [
+    "Reconnects if you swipe OneConnect away or force stop it. Turn off OneConnect to stop."
+  ],
+  "phone.turnOn": [
+    "Turn on"
+  ],
+  "phone.turnOff": [
+    "Turn off"
+  ],
+  "phone.tileOff": [
+    "Off"
+  ],
+  "phone.tileAdd": [
+    "Add to Quick Settings"
+  ],
+  "phone.tileAddXiaomi": [
+    "Add to Control Center"
+  ],
+  "phone.tileHelp": [
+    "Turn OneConnect on and off without opening it."
+  ],
+  "phone.tileManual": [
+    "Your phone won’t add it for you. Edit the panel and drag OneConnect in."
   ]
 };

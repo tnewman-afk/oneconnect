@@ -18,7 +18,7 @@ export function serviceMock() {
     nativeAvailable: true,
     subscribe: vi.fn(() => () => {}),
     snapshot: vi.fn(),
-    perform: vi.fn(),
+    perform: vi.fn(async (): Promise<ServiceResponse> => ({ ok: true })),
     selectFiles: vi.fn(),
     selectFolder: vi.fn(),
     selectFilesForGroup: vi.fn(),

@@ -38,7 +38,7 @@ import kotlinx.coroutines.withContext
         }
         if (local) {
             Text(stringResource(R.string.phone_library_help), style = MaterialTheme.typography.bodySmall)
-            Button(onClick = { onPublish(photos) }, enabled = state.running && !state.busy) { Text(if (photos) stringResource(R.string.phone_add_photos) else stringResource(R.string.library_add)) }
+            Button(shape = ControlShape, onClick = { onPublish(photos) }, enabled = state.running && !state.busy) { Text(if (photos) stringResource(R.string.phone_add_photos) else stringResource(R.string.library_add)) }
         } else {
             Text(stringResource(R.string.phone_remote_help), style = MaterialTheme.typography.bodySmall)
             Row {
@@ -66,7 +66,7 @@ import kotlinx.coroutines.withContext
                         }.getOrNull()
                     } else null
                 }
-                Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface) {
+                Surface(shape = RoundedCornerShape(Tokens.Radius.card), color = MaterialTheme.colorScheme.surface, border = hairline()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (photos) {
                             if (thumbnail != null) Image(thumbnail!!, item.name, Modifier.fillMaxWidth().height(120.dp), contentScale = ContentScale.Crop)
@@ -90,36 +90,46 @@ import kotlinx.coroutines.withContext
     fun command(action: String, position: Long = 0) {
         if (status != null) onCommand("mediaCommand", listOf("peerId" to peer.id, "sessionId" to status.sessionId, "command" to action, "positionMs" to position.toString()))
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        PageHeading(stringResource(R.string.tab_media), stringResource(R.string.media_subtitle, peer.name))
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
         if (status == null || !peer.online) {
             EmptyCard(Icons.Outlined.PlayCircle, stringResource(R.string.media_no_player), stringResource(R.string.media_no_player_help))
         } else {
-            Icon(Icons.Outlined.MusicNote, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.primary)
-            Text(status.title.ifBlank { stringResource(R.string.media_on_device, peer.name) }, style = MaterialTheme.typography.headlineSmall)
-            Text(status.artist, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(stringResource(if (status.playing) R.string.media_playing else R.string.media_paused))
+            Surface(shape = RoundedCornerShape(Tokens.Radius.card), color = MaterialTheme.colorScheme.surface, border = hairline(), modifier = Modifier.widthIn(max = 300.dp).fillMaxWidth().aspectRatio(1.3f)) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.MusicNote, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.outline) }
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(status.title.ifBlank { stringResource(R.string.media_on_device, peer.name) }, style = MaterialTheme.typography.headlineSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(status.artist.ifBlank { stringResource(if (status.playing) R.string.media_playing else R.string.media_paused) }, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             var position by remember(status.sessionId) { mutableFloatStateOf(status.positionMs.toFloat()) }
             var dragging by remember(status.sessionId) { mutableStateOf(false) }
-            LaunchedEffect(status.positionMs, dragging) { if (!dragging) position = status.positionMs.toFloat() }
-            if (status.durationMs > 0) {
+            // The PC reports every few seconds; in between, the time moves on here.
+            LaunchedEffect(status.positionMs, status.playing, dragging) {
+                if (dragging) return@LaunchedEffect
+                position = status.positionMs.toFloat()
+                while (status.playing) { kotlinx.coroutines.delay(500); position = (position + 500).coerceAtMost(status.durationMs.toFloat().coerceAtLeast(position)) }
+            }
+            if (status.durationMs > 0) Column(Modifier.fillMaxWidth()) {
                 Slider(value = position.coerceIn(0f, status.durationMs.toFloat()), onValueChange = { dragging = true; position = it },
                     onValueChangeFinished = { command("seek", position.toLong()); dragging = false }, valueRange = 0f..status.durationMs.toFloat(), enabled = enabled && "seek" in status.actions)
-                Text(stringResource(R.string.media_position, mediaTime(position.toLong()), mediaTime(status.durationMs)))
+                Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(mediaTime(position.toLong()), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(mediaTime(status.durationMs), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                IconButton(onClick = { command("previous") }, enabled = enabled && "previous" in status.actions) { Icon(Icons.Outlined.SkipPrevious, stringResource(R.string.media_previous)) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { command("seek", (status.positionMs - 15000).coerceAtLeast(0)) }, enabled = enabled && "seek" in status.actions) { Icon(Icons.Outlined.FastRewind, stringResource(R.string.media_back15)) }
+                IconButton(onClick = { command("previous") }, enabled = enabled && "previous" in status.actions, modifier = Modifier.size(56.dp)) { Icon(Icons.Outlined.SkipPrevious, stringResource(R.string.media_previous), Modifier.size(32.dp)) }
                 val action = if (status.playing) "pause" else "play"
-                FilledIconButton(onClick = { command(action) }, enabled = enabled && action in status.actions) { Icon(if (status.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, stringResource(if (status.playing) R.string.media_pause else R.string.media_play)) }
+                FilledIconButton(onClick = { command(action) }, enabled = enabled && action in status.actions, modifier = Modifier.size(68.dp), shape = androidx.compose.foundation.shape.CircleShape) { Icon(if (status.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, stringResource(if (status.playing) R.string.media_pause else R.string.media_play), Modifier.size(38.dp)) }
+                IconButton(onClick = { command("next") }, enabled = enabled && "next" in status.actions, modifier = Modifier.size(56.dp)) { Icon(Icons.Outlined.SkipNext, stringResource(R.string.media_next), Modifier.size(32.dp)) }
                 IconButton(onClick = { command("seek", (status.positionMs + 15000).coerceAtMost(status.durationMs)) }, enabled = enabled && "seek" in status.actions) { Icon(Icons.Outlined.FastForward, stringResource(R.string.media_forward15)) }
-                IconButton(onClick = { command("next") }, enabled = enabled && "next" in status.actions) { Icon(Icons.Outlined.SkipNext, stringResource(R.string.media_next)) }
             }
             media.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
         // The volume shows even with nothing playing.
         if (peer.online) VolumeControl(peer, state, enabled)
-        Text(stringResource(R.string.media_notification_hint), style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(R.string.media_notification_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 private fun mediaTime(ms: Long) = "${ms / 60000}:${(ms / 1000 % 60).toString().padStart(2, '0')}"

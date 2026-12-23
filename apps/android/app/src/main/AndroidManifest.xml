@@ -21,8 +21,14 @@
     <!-- Android 17 (API 37+): local network access, asked in context before connecting. -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+    <!-- Connects again after a restart (StartOnBoot), and buzzes while a device rings this phone. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Tells an installed Shizuku from a missing one (ShizukuLink). -->
+    <queries><package android:name="moe.shizuku.privileged.api" /></queries>
     <application
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -64,18 +70,20 @@
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
-            <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="false" />
+            <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="true" />
         </service>
         <service
             android:name=".PauseTileService"
             android:exported="true"
             android:icon="@drawable/ic_notification"
-            android:label="@string/phone_pause_connections"
+            android:label="@string/app_name"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
             <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
+            <!-- Android asks for the state only after a change, so opening the panel starts nothing. -->
+            <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="true" />
         </service>
         <!-- Remote control (4.5): off until the person turns it on after the disclosure in device settings. -->
         <service
@@ -88,7 +96,25 @@
             </intent-filter>
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/remote_control" />
         </service>
-        <service android:name=".ConnectionService" android:exported="false" android:foregroundServiceType="connectedDevice" />
+        <receiver android:name=".StartOnBoot" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <!-- Receives Shizuku's connection. Only the system and Shizuku hold this permission. -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+        <!-- Exported only so the Shizuku helper, as Android's shell user, can start it again; other apps can't hold this permission. -->
+        <service
+            android:name=".ConnectionService"
+            android:exported="true"
+            android:foregroundServiceType="connectedDevice"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
         <!-- The OneConnect keyboard: types what a PC this phone allows sends (RemoteKeyboard.kt). -->
         <service
             android:name=".RemoteKeyboard"

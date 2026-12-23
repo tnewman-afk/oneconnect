@@ -38,6 +38,7 @@ export interface PairingRequest {
   approvedLocally: boolean;
   /** Made by scanning a code: one "Add …?" question replaces the comparison. */
   fromCode?: boolean;
+  bluetoothAttempt?: string | null;
 }
 export interface Transfer {
   id: string;

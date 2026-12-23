@@ -267,6 +267,10 @@ impl Engine {
             );
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
+        ensure!(
+            self.transfer_status(folder) == "complete",
+            "Folder was not confirmed"
+        );
         Ok(())
     }
     /// The row for one file of a folder; a file sent again after a disconnect
@@ -360,10 +364,9 @@ impl Engine {
             }
         }
         let shown = made.context("Too many folders with this name")?;
-        state
-            .snapshot
-            .transfers
-            .retain(|t| !(t.id == id && t.direction == "receive"));
+        state.snapshot.transfers.retain(|t| {
+            !(t.id == id && t.peer_id == peer && t.direction == "receive" && t.status == "failed")
+        });
         Self::add_transfer_locked(
             state,
             Transfer {

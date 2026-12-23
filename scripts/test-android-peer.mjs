@@ -19,10 +19,13 @@ const serial = option('--serial', process.env.ANDROID_SERIAL);
 assert(serial && !serial.startsWith('--') && !/\s/.test(serial), 'Pass --serial for a dedicated emulator or disposable test device.');
 assert(args.includes('--disposable-device'), 'This test clears app.oneconnect.android data. Pass --disposable-device only for a test device.');
 const adbArgs = ['-s', serial];
-const invitationEndpoint = option('--invitation-endpoint', serial.startsWith('emulator-') ? '10.0.2.2:45454' : undefined);
-assert(invitationEndpoint && /^\d{1,3}(\.\d{1,3}){3}:45454$/.test(invitationEndpoint), 'A physical test device needs --invitation-endpoint with this disposable desktop peer’s reachable IPv4 address and port 45454.');
-const fixtureBindAddress = serial.startsWith('emulator-') && invitationEndpoint === '10.0.2.2:45454'
-  ? '127.0.0.1' : invitationEndpoint.slice(0, -':45454'.length);
+// Let the OS assign the emulator fixture a free loopback port. The person's
+// regular daemon may already own 45454 on all interfaces.
+const explicitEndpoint = option('--invitation-endpoint');
+const automatic = serial.startsWith('emulator-') && !args.includes('--invitation-endpoint');
+assert(automatic || /^\d{1,3}(\.\d{1,3}){3}:45454$/.test(explicitEndpoint), 'A physical test device needs --invitation-endpoint with this disposable desktop peer’s reachable IPv4 address and port 45454.');
+const fixtureBindAddress = automatic || (serial.startsWith('emulator-') && explicitEndpoint === '10.0.2.2:45454')
+  ? '127.0.0.1' : explicitEndpoint.slice(0, -':45454'.length);
 const runAdb = (...parameters) => exec(adb, [...adbArgs, ...parameters], { timeout: 30_000, maxBuffer: 8 * 1024 * 1024, windowsHide: true });
 const apk = option('--apk', path.join(root, 'apps/android/app/build/outputs/apk/debug/app-debug.apk'));
 const testApk = option('--test-apk', path.join(root, 'apps/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk'));
@@ -97,7 +100,8 @@ async function foldersAndResumeChecks(peer) {
   }
   const androidPort = Number(peer.address?.split(':').pop());
   assert(androidPort > 0, `The phone’s listening address is known: ${peer.address}`);
-  const large = Buffer.from(Array.from({ length: 64 * 1024 * 1024 }, (_, i) => (i * 7) % 253));
+  const large = Buffer.alloc(64 * 1024 * 1024);
+  for (let i = 0; i < large.length; i++) large[i] = (i * 7) % 253;
   const source = path.join(fixture, 'resume.bin');
   await writeFile(source, large);
   const started = await rpc({ action: 'send_file', peerId: peer.id, path: source });
@@ -109,8 +113,9 @@ async function foldersAndResumeChecks(peer) {
   }, 60_000);
   // A second route to the phone: the desktop's new connection replaces the
   // phone's, as after a network change, cutting the transfer mid-file.
-  await runAdb('forward', 'tcp:46100', `tcp:${androidPort}`);
-  const reconnected = await rpc({ action: 'connect', address: '127.0.0.1:46100' });
+  forwardPort = (await runAdb('forward', 'tcp:0', `tcp:${androidPort}`)).stdout.trim();
+  assert(/^\d+$/.test(forwardPort));
+  const reconnected = await rpc({ action: 'connect', address: `127.0.0.1:${forwardPort}` });
   assert.equal(reconnected.ok, true, reconnected.error);
   // Watch closely: a resume waits, re-checks the file, then continues from
   // what the phone kept; a restart would fall back towards zero.
@@ -125,9 +130,9 @@ async function foldersAndResumeChecks(peer) {
     if (['complete', 'failed', 'cancelled'].includes(job?.status)) break;
     await delay(20);
   }
-  await runAdb('forward', '--remove', 'tcp:46100').catch(() => {});
   assert.equal(job?.status, 'complete', `Resumed file finished: ${job?.status} ${job?.error ?? ''}`);
   assert(sawWaiting, 'The sender waited for the phone instead of failing or carrying on');
+  assert(Number.isFinite(lowest) && before < large.length, 'The test must observe progress on either side of the interruption');
   assert(lowest >= before / 2, `The send continued from what arrived (${lowest} after ${before}), not from the start`);
   const final = await androidHashes('resume');
   const file = Object.entries(final).find(([name]) => /(^|\/)resume( \(\d+\))?\.bin$/.test(name));
@@ -162,6 +167,8 @@ async function waitFor(description, fn, timeout = 120_000) {
 }
 
 let daemon;
+let forwardPort;
+let reversed = false;
 let instrument;
 let instrumentOutput = '';
 let instrumentDone;
@@ -170,10 +177,13 @@ let instrumentExitCode;
 let instrumentSignal;
 let daemonLog = '';
 try {
-  daemon = spawn(daemonExe, ['--storage-dir', storage, '--receive-dir', inbox, '--name', 'Desktop integration fixture', '--bind-address', fixtureBindAddress, '--port', '45454'], { windowsHide: true });
+  daemon = spawn(daemonExe, ['--storage-dir', storage, '--receive-dir', inbox, '--name', 'Desktop integration fixture', '--bind-address', fixtureBindAddress, '--port', automatic ? '0' : '45454'], { windowsHide: true });
   daemon.on('error', error => { daemonLog += error.message; });
   daemon.stderr.on('data', bytes => { daemonLog += bytes; });
-  await waitFor('desktop fixture start', () => rpc({ action: 'snapshot' }), 30_000);
+  const initial = await waitFor('desktop fixture start', () => rpc({ action: 'snapshot' }), 30_000);
+  const port = initial.snapshot.localDevice.port;
+  assert(Number.isInteger(port) && port > 0 && port <= 65535);
+  const invitationEndpoint = automatic ? `10.0.2.2:${port}` : explicitEndpoint;
   console.log('Desktop fixture ready. Installing the debug app and test APK on the disposable device.');
   // A busy CI emulator can take well over 30 seconds to install the debug APK.
   for (const file of [apk, testApk]) {
@@ -186,7 +196,8 @@ try {
   const invitation = (await rpc({ action: 'create_invitation', endpoints: [invitationEndpoint] })).invitation;
   assert(invitation && invitation.payload && Array.isArray(invitation.modules));
   await writeFixtureMarker('test-pairing-invitation', JSON.stringify({ payload: invitation.payload, modules: invitation.modules }));
-  await runAdb('reverse', 'tcp:45454', 'tcp:45454');
+  await runAdb('reverse', '--no-rebind', 'tcp:45454', `tcp:${port}`);
+  reversed = true;
   await runAdb('logcat', '-c');
   instrument = spawn(adb, [...adbArgs, 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', 'app.oneconnect.android.NativeIntegrationTest#localPeerRoundTrip', '-e', 'peerAddress', '127.0.0.1:45454', '-e', 'bidirectional', 'true', 'app.oneconnect.android.test/androidx.test.runner.AndroidJUnitRunner'], { windowsHide: true });
   instrument.stdout.on('data', bytes => { instrumentOutput += bytes; });
@@ -283,7 +294,9 @@ try {
   // Keep Android's engine alive until the desktop has received its final ACK
   // and independently verified both generated files and exact text.
   await writeFixtureMarker('test-controller-complete', 'complete');
-  const instrumentCode = await Promise.race([instrumentDone, delay(30_000).then(() => { throw new Error('Instrumentation did not finish'); })]);
+  const instrumentCode = await Promise.race([instrumentDone, new Promise((_, reject) => {
+    setTimeout(() => reject(new Error('Instrumentation did not finish')), 30_000).unref();
+  })]);
   assert.equal(instrumentCode, 0);
   assert.match(instrumentOutput, /OK \(1 test\)/);
   const report = { passed: true, platform: process.platform, bytesPerFile: generated.length,
@@ -318,7 +331,8 @@ try {
 } finally {
   instrument?.kill();
   daemon?.kill();
-  await runAdb('reverse', '--remove', 'tcp:45454').catch(() => {});
+  if (reversed) await runAdb('reverse', '--remove', 'tcp:45454').catch(() => {});
+  if (forwardPort) await runAdb('forward', '--remove', `tcp:${forwardPort}`).catch(() => {});
   await runAdb('shell', 'am', 'force-stop', 'app.oneconnect.android').catch(() => {});
   await delay(500);
   if (process.platform !== 'win32') {

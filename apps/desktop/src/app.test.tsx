@@ -91,8 +91,8 @@ describe('device-first desktop shell', () => {
     const sharing = { ...phone, capabilities: { 'status.share': 1 }, grantsFromPeer: ['files', 'text', 'status'] };
     start({ ...data, peers: [sharing], statuses: [{ peerId: 'phone', updatedAt: now, status: { signal: 3, network: 'cellular', ringer: 'vibrate', storageFree: 12e9, storageTotal: 128e9 } }] });
     const view = render(<App />);
-    const line = await screen.findByLabelText(/^Pixel 9 status:/);
-    expect(line).toHaveTextContent('Mobile data·Signal 3 of 4·Vibrate·');
+    const line = await screen.findByLabelText('Pixel 9 status');
+    for (const part of ['Mobile data', 'Signal 3 of 4', 'Vibrate', 'Storage free']) expect(line).toHaveTextContent(part);
     view.unmount();
     start({ ...data, peers: [{ ...sharing, grantsFromPeer: ['files', 'text'] }] });
     render(<App />);
@@ -325,6 +325,7 @@ describe('device-first desktop shell', () => {
     start({ ...data, peers: [remote] });
     vi.mocked(service.perform).mockResolvedValue({ ok: true, revision: 2 });
     render(<App />);
+    await user.click(await screen.findByRole('tab', { name: 'Control' }));
     expect(await screen.findByText(/Turn on remote control on Pixel 9/)).toBeVisible();
     act(() => push({ type: 'snapshot', revision: 2, snapshot: { ...data, peers: [remote], channels: [{ id: 'phone/input/remote', peerId: 'phone', channel: 'input', key: 'remote', body: { ready: true }, updatedAt: now }] } }));
     await waitFor(() => expect(screen.queryByText(/Turn on remote control on Pixel 9/)).not.toBeInTheDocument());
@@ -359,13 +360,15 @@ describe('device-first desktop shell', () => {
     const user = userEvent.setup();
     const list = { available: true, enabled: true, devices: [{ address: 'AA:BB:CC:DD:EE:FF', name: 'Xiaomi 17 Pro Max', state: 'idle' }] };
     vi.mocked(service.perform).mockImplementation(async (action) => action.action === 'bluetooth_devices'
-      ? { ok: true, result: JSON.stringify(list) } : { ok: true, revision: 2 });
+      ? { ok: true, result: JSON.stringify(list) } : { ok: true, revision: 2, result: 'dial-1' });
     render(<App />);
     await user.click((await screen.findAllByRole('button', { name: 'Add device' }))[0]);
     await user.click(await screen.findByRole('button', { name: 'Connect to Xiaomi 17 Pro Max over Bluetooth' }));
     expect(service.perform).toHaveBeenCalledWith({ action: 'bluetooth_connect', address: 'AA:BB:CC:DD:EE:FF' });
-    // The phone answers over Bluetooth: its pairing request opens the code check.
-    act(() => push({ type: 'snapshot', revision: 2, snapshot: { ...data, pairingRequests: [{ id: 'r9', peerId: 'phone', peerName: 'Xiaomi 17 Pro Max', verificationCode: '482 913', approvedLocally: false }] } }));
+    const other = { id: 'r8', peerId: 'other', peerName: 'Xiaomi 17 Pro Max', verificationCode: '999 999', approvedLocally: false };
+    act(() => push({ type: 'snapshot', revision: 2, snapshot: { ...data, pairingRequests: [other] } }));
+    expect(screen.queryByText('999 999')).not.toBeInTheDocument();
+    act(() => push({ type: 'snapshot', revision: 3, snapshot: { ...data, pairingRequests: [other, { id: 'r9', peerId: 'phone', peerName: 'Xiaomi 17 Pro Max', verificationCode: '482 913', approvedLocally: false, bluetoothAttempt: 'dial-1' }] } }));
     expect(await screen.findByText('482 913')).toBeVisible();
   });
   it('turns Bluetooth off for this PC from Settings', async () => {
@@ -377,6 +380,21 @@ describe('device-first desktop shell', () => {
     const toggle = await screen.findByRole('switch', { name: /Bluetooth when there’s no Wi‑Fi/ });
     await user.click(toggle);
     expect(service.setPcSettings).toHaveBeenCalledWith({ commands: [], folders: [], bluetooth: false });
+    await user.type(screen.getByPlaceholderText('Action name'), 'Example');
+    await user.type(screen.getByPlaceholderText('Command'), 'example');
+    await user.click(screen.getByRole('button', { name: 'Add action' }));
+    const commands = [{ name: 'Example', command: 'example' }];
+    expect(service.setPcSettings).toHaveBeenLastCalledWith({ commands, folders: [], bluetooth: false });
+    await user.click(toggle);
+    expect(service.setPcSettings).toHaveBeenLastCalledWith({ commands, folders: [], bluetooth: true });
+  });
+  it('lets the person recover from a failed PC settings read', async () => {
+    const user = userEvent.setup();
+    vi.mocked(service.pcSettings).mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ commands: [], folders: [] });
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'Settings' }));
+    await user.click(await screen.findByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('switch', { name: /Bluetooth when/ })).toBeVisible();
   });
   it('keeps a nickname on this PC only', async () => {
     const user = userEvent.setup();
@@ -466,21 +484,34 @@ describe('device-first desktop shell', () => {
     const typing = { ...phone, capabilities: { 'input.share': 1 }, grantsFromPeer: ['files', 'text', 'input'] };
     start({ ...data, peers: [typing] });
     const second = render(<App />);
-    expect(await screen.findByText('Choose the OneConnect keyboard on Pixel 9 to type there.')).toBeVisible();
+    await user.click(await screen.findByRole('tab', { name: 'Control' }));
+    expect(await screen.findByText(/To type on Pixel 9, choose the OneConnect keyboard/)).toBeVisible();
+    expect(screen.queryByRole('textbox', { name: 'Type on Pixel 9' })).toBeNull();
     second.unmount();
     start({ ...data, peers: [typing], channels: [{ id: 'phone/input/keyboard', peerId: 'phone', channel: 'input', key: 'keyboard', body: { active: true }, updatedAt: now }] });
     vi.mocked(service.perform).mockResolvedValue({ ok: true, revision: 2 });
     render(<App />);
+    await user.click(await screen.findByRole('tab', { name: 'Control' }));
     const pad = await screen.findByRole('textbox', { name: 'Type on Pixel 9' });
     expect(screen.getByText('Typing goes to the field selected on Pixel 9.')).toBeVisible();
     pad.focus();
     await user.keyboard('hi{Enter}');
+    await user.tab();
+    expect(pad).not.toHaveFocus();
     await waitFor(() => expect(service.perform).toHaveBeenCalledTimes(3));
     expect(vi.mocked(service.perform).mock.calls.map(([action]) => action)).toEqual([
       { action: 'channel_send', peerId: 'phone', channel: 'input', key: 'text', body: { text: 'h' } },
       { action: 'channel_send', peerId: 'phone', channel: 'input', key: 'text', body: { text: 'i' } },
       { action: 'channel_send', peerId: 'phone', channel: 'input', key: 'key', body: { key: 'enter' } },
     ]);
+  });
+  it('types straight away on a phone whose Shizuku helper switches keyboards itself', async () => {
+    const user = userEvent.setup();
+    start({ ...data, peers: [{ ...phone, capabilities: { 'input.share': 1 }, grantsFromPeer: ['files', 'text', 'input'] }], channels: [{ id: 'phone/input/autoKeyboard', peerId: 'phone', channel: 'input', key: 'autoKeyboard', body: { ready: true }, updatedAt: now }] });
+    render(<App />);
+    await user.click(await screen.findByRole('tab', { name: 'Control' }));
+    expect(await screen.findByRole('textbox', { name: 'Type on Pixel 9' })).toBeEnabled();
+    expect(screen.getByText(/It switches to the OneConnect keyboard by itself/)).toBeVisible();
   });
   it('shows an open guest window with Stop, and names a guest that isn’t paired', async () => {
     const user = userEvent.setup();
@@ -544,12 +575,13 @@ describe('device-first desktop shell', () => {
     await user.type(screen.getByRole('textbox', { name: 'Name' }), ' 2{Enter}');
     expect(service.perform).toHaveBeenCalledWith({ action: 'rename_local', name: 'Studio 2' });
   });
-  it('matches the system theme until a theme is chosen, and changes motion and text size', async () => {
+  it('is dark until another theme is chosen, and changes motion and text size', async () => {
     const user = userEvent.setup();
     render(<App />);
     await user.click(await screen.findByRole('button', { name: 'Settings' }));
     expect(screen.getByRole('radio', { name: 'Light' }).closest('fieldset')).toHaveTextContent('Theme');
-    expect(screen.getAllByRole('radio', { name: 'Match system' })[0]).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Dark' })).toBeChecked();
+    expect(document.documentElement.dataset.theme).toBe('dark');
     await user.click(screen.getByRole('radio', { name: 'Light' }));
     expect(document.documentElement.dataset.theme).toBe('light');
     await user.click(screen.getByRole('radio', { name: 'Reduced' }));
@@ -630,6 +662,20 @@ describe('device-first desktop shell', () => {
     const dialog = screen.getByRole('dialog', { name: 'Send 2 files to…' });
     await user.click(within(dialog).getByRole('button', { name: /Pixel 9/ }));
     expect(service.sendDropped).toHaveBeenCalledWith('send-to-1', 'phone');
+  });
+  it('allows a folder decision directly in the narrow device list', async () => {
+    const user = userEvent.setup();
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({ matches: query.includes('max-width: 759px'), media: query, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;
+    try {
+      start({ ...data, peers: [phone], fileOffers: [{ id: 'folder-1', peerId: 'phone', fileName: 'Photos', files: 12, size: 2048, offeredAt: now }] });
+      vi.mocked(service.perform).mockResolvedValue({ ok: true, revision: 2 });
+      render(<App />);
+      expect(await screen.findByText(/Folder with 12 files/)).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Accept' })).toBeVisible();
+      await user.click(screen.getByRole('button', { name: 'Decline' }));
+      expect(service.perform).toHaveBeenCalledWith({ action: 'answer_file_offer', offerId: 'folder-1', accept: false });
+    } finally { window.matchMedia = original; }
   });
   it('uses one pane in a narrow window, with Back to the device list', async () => {
     const user = userEvent.setup();

@@ -30,7 +30,7 @@ class DeviceToolsTest {
         compose.onNodeWithText("No player available").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithContentDescription("Back").performClick()
-        compose.onNodeWithText("Your devices").assertExists()
+        compose.onNodeWithText("OneConnect").assertExists()
     }
 
     @Test fun mediaControlsUseTheExactPlayerAndSeekPosition() {

@@ -298,11 +298,13 @@ pub fn dispatch(engine: &Arc<Engine>, request: Value) -> Value {
                     &tokio::runtime::Handle::current(),
                 ))?))
             }
-            "bluetooth_connect" => bluetooth::connect_now(
-                engine,
-                &tokio::runtime::Handle::current(),
-                field(&request, "address")?,
-            )?,
+            "bluetooth_connect" => {
+                return Ok(Some(bluetooth::connect_now(
+                    engine,
+                    &tokio::runtime::Handle::current(),
+                    field(&request, "address")?,
+                )?))
+            }
             "set_pc_settings" => channels::save(
                 engine,
                 serde_json::from_value(
