@@ -161,10 +161,7 @@ impl Engine {
             return self.send_action_state(session, kind, false, Some("Not supported here"));
         }
         let mut state = lock(&self.state);
-        ensure!(
-            state.sessions.get(peer).is_some_and(|s| s.id == session.id),
-            "Stale device session"
-        );
+        ensure!(state.carries(peer, session), "Stale device session");
         let allowed = state
             .trusted
             .get(peer)

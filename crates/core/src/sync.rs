@@ -148,10 +148,7 @@ impl Engine {
             "Invalid grants"
         );
         let mut state = lock(&self.state);
-        ensure!(
-            state.sessions.get(peer).is_some_and(|s| s.id == session.id),
-            "Stale device session"
-        );
+        ensure!(state.carries(peer, session), "Stale device session");
         if state
             .peer_grants_revision
             .get(peer)
@@ -190,10 +187,7 @@ impl Engine {
             "Invalid capabilities"
         );
         let mut state = lock(&self.state);
-        ensure!(
-            state.sessions.get(peer).is_some_and(|s| s.id == session.id),
-            "Stale device session"
-        );
+        ensure!(state.carries(peer, session), "Stale device session");
         if let Some(p) = state.snapshot.peers.iter_mut().find(|p| p.id == peer) {
             p.capabilities = Some(features);
         }
@@ -241,10 +235,7 @@ impl Engine {
             return Ok(());
         }
         let mut state = lock(&self.state);
-        ensure!(
-            state.sessions.get(peer).is_some_and(|s| s.id == session.id),
-            "Stale device session"
-        );
+        ensure!(state.carries(peer, session), "Stale device session");
         let key = (peer.to_owned(), feature.to_owned());
         let allowed = state
             .trusted

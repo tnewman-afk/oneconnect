@@ -97,12 +97,23 @@ impl Engine {
             {
                 return None;
             }
-            if let Ok(session) = self.authorized_session(peer) {
-                return Some(session);
+            // Its features arrive just after the link: without them this send would
+            // be taken for one that can't resume, and fail if the link is replaced.
+            if self.features_known(peer) {
+                if let Ok(session) = self.authorized_session(peer) {
+                    return Some(session);
+                }
             }
             tokio::time::sleep(Duration::from_millis(500)).await;
         }
         None
+    }
+    pub(crate) fn features_known(&self, peer: &str) -> bool {
+        lock(&self.state)
+            .snapshot
+            .peers
+            .iter()
+            .any(|p| p.id == peer && p.capabilities.is_some())
     }
     /// Keeps a send to a device that can resume until it ends.
     pub(crate) fn remember_send(&self, send: PendingSend) {

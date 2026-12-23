@@ -140,6 +140,18 @@ struct StateLock {
     inner: Mutex<State>,
     changes: tokio::sync::watch::Sender<u64>,
 }
+impl State {
+    /// Whether this session is one of the device's links: the one in use, or the
+    /// one standing by. The two devices never notice a lost link at the same
+    /// moment, so one may already be talking on the link the other still holds
+    /// in reserve. Anything else is a replaced session.
+    fn carries(&self, peer: &str, session: &Session) -> bool {
+        [self.sessions.get(peer), self.standby.get(peer)]
+            .into_iter()
+            .flatten()
+            .any(|link| link.id == session.id)
+    }
+}
 impl StateLock {
     fn new(state: State) -> Self {
         let (changes, _) = tokio::sync::watch::channel(state.revision);
@@ -2080,7 +2092,10 @@ impl Engine {
             if t.peer_id == peer
                 && !["complete", "failed", "cancelled"].contains(&t.status.as_str())
             {
-                if resumes && t.direction == "send" {
+                // A remembered send is resumable by definition, also right after a
+                // restart when the device hasn't listed its features yet.
+                let remembered = s.sends.iter().any(|send| send.id == t.id);
+                if (resumes || remembered) && t.direction == "send" {
                     t.status = "queued".into();
                     t.error = None;
                 } else {
@@ -2397,6 +2412,16 @@ impl Engine {
                 peer.presence = Presence::Connected;
                 peer.last_seen = now();
                 peer.permissions = permissions;
+                // Known until the device lists them again a moment from now. A second
+                // link replacing the first must not look like an older build.
+                if trusted && paired {
+                    peer.capabilities = state
+                        .snapshot
+                        .peers
+                        .iter()
+                        .find(|p| p.id == peer_id)
+                        .and_then(|p| p.capabilities.clone());
+                }
                 peer.via = Some(if guest { "guest" } else { link.via() }.into());
                 // The identity exchange is authenticated by the pinned certificate.
                 // Keep the saved record current so a restart shows the new name
@@ -2762,15 +2787,26 @@ impl Engine {
                 }
                 Frame::Control(Control::Unpair) => {
                     let mut s = lock(&self.state);
-                    ensure!(
-                        s.sessions
-                            .get(peer)
-                            .is_some_and(|current| current.id == session.id),
-                        "Stale device session"
-                    );
+                    ensure!(s.carries(peer, &session), "Stale device session");
                     Self::invalidate_pairing(&mut s, peer, &session);
-                    self.drop_trust(&mut s, peer)?;
+                    // It may come over the standby link; the other one ends as well.
+                    let other = s
+                        .sessions
+                        .get(peer)
+                        .filter(|current| current.id != session.id)
+                        .cloned();
+                    if let Some(other) = &other {
+                        other.authorized.store(false, Ordering::SeqCst);
+                    }
+                    let saved = self.drop_trust(&mut s, peer);
                     drop(s);
+                    if let Some(other) = other {
+                        for handle in lock(&other.abort).drain(..) {
+                            handle.abort();
+                        }
+                        self.disconnect_session(&other.id);
+                    }
+                    saved?;
                     self.remove_partials(Some(peer));
                     self.leave_groups(peer);
                     bail!("Device removed pairing");
@@ -3479,13 +3515,7 @@ impl Engine {
         };
         times.push_back(instant);
         let mut state = lock(&self.state);
-        ensure!(
-            state
-                .sessions
-                .get(peer)
-                .is_some_and(|current| current.id == session.id),
-            "Stale device session"
-        );
+        ensure!(state.carries(peer, session), "Stale device session");
         if let Some(p) = state.snapshot.peers.iter_mut().find(|p| p.id == peer) {
             p.name.clone_from(&name);
             p.device_type.clone_from(&device_type);
