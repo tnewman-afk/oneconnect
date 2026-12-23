@@ -106,7 +106,7 @@ export default function Settings({ data, available, service, preferences, onPref
     {available && pc.editor && <PcActions {...pc.editor} />}
 
     <section className="settings-section" aria-labelledby="settings-appearance"><h2 id="settings-appearance">{t('settings.appearance')}</h2>
-      <Choice<ThemeChoice> legend={t('settings.theme')} name="theme" value={preferences.theme} options={[['system', t('choice.matchSystem')], ['light', t('choice.light')], ['dark', t('choice.dark')]]} onChange={(theme) => onPreferences({ theme })} />
+      <Choice<ThemeChoice> legend={t('settings.theme')} name="theme" value={preferences.theme} options={[['dark', t('choice.dark')], ['light', t('choice.light')], ['system', t('choice.matchSystem')]]} onChange={(theme) => onPreferences({ theme })} />
       <Choice<MotionChoice> legend={t('settings.motion')} name="motion" value={preferences.motion} options={[['system', t('choice.matchSystem')], ['reduced', t('choice.reduced')], ['full', t('choice.full')]]} onChange={(motion) => onPreferences({ motion })} />
       <Choice<number> legend={t('settings.textSize')} name="text-size" value={preferences.textSize} options={TEXT_SIZES.map((size) => [size, t('settings.percent', { value: size })])} onChange={(textSize) => onPreferences({ textSize })} />
       <Choice<Density> legend={t('settings.density')} name="density" value={preferences.density} options={[['comfortable', t('choice.comfortable')], ['compact', t('choice.compact')]]} onChange={(density) => onPreferences({ density })} />

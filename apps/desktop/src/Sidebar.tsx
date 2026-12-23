@@ -100,8 +100,8 @@ export default function Sidebar({ notices, data, available, view, nicknames, unr
           { label: t('device.settingsNamed', { device: name }), action: () => onSelect({ kind: 'device', id: peer.id, settings: true }) },
         ])}>
           <button className="device-row-main" aria-current={selectedId === peer.id ? 'page' : undefined} aria-label={deviceAccessibleName(peer, available, name, count)} onKeyDown={rove} onClick={() => onSelect({ kind: 'device', id: peer.id })}>
-            <span className={`device-icon ${presence}`}><DeviceIcon type={peer.deviceType} platform={peer.platform} size={19} /><StatusDot presence={presence} /></span>
-            <span className="device-row-text"><strong>{name}</strong><small>{deviceStatus(available, peer)}</small></span>
+            <span className={`device-icon ${presence}`}><DeviceIcon type={peer.deviceType} platform={peer.platform} size={20} /><StatusDot presence={presence} /></span>
+            <span className="device-row-text"><strong>{name}</strong><small>{presence === 'connected' ? t('status.connected') : deviceStatus(available, peer)}</small></span>
             <BatteryStatus peer={peer} available={available} compact />
             {count > 0 && <span className="unread-count" aria-hidden="true">{count}</span>}
           </button>

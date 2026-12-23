@@ -28,7 +28,9 @@ export default function TypePad({ peer, data, enabled }: { peer: Peer; data: Sna
   const queue = useRef(Promise.resolve());
   const keyboard = data.channels?.find((c) => c.peerId === peer.id && c.channel === 'input' && c.key === 'keyboard')?.body as { active?: boolean } | undefined;
   const phone = peer.platform === 'android';
-  const ready = !phone || keyboard?.active === true;
+  // With its Shizuku helper the phone switches to the OneConnect keyboard by itself.
+  const auto = phone && (data.channels?.find((c) => c.peerId === peer.id && c.channel === 'input' && c.key === 'autoKeyboard')?.body as { ready?: boolean } | undefined)?.ready === true;
+  const ready = !phone || keyboard?.active === true || auto;
   const active = enabled && ready;
   const owner = useRef(0);
   useEffect(() => {
@@ -70,7 +72,7 @@ export default function TypePad({ peer, data, enabled }: { peer: Peer; data: Sna
     <div className="type-pad-area" role="textbox" tabIndex={active ? 0 : -1} aria-disabled={!active || undefined} aria-label={t('type.title', { device: peer.name })} aria-describedby={`type-help-${peer.id}`} onKeyDown={keyDown} onPaste={paste}>
       {t('type.area')}
     </div>
-    <p id={`type-help-${peer.id}`} className="small-muted" role="status">{t('type.help', { device: peer.name })}</p>
+    <p id={`type-help-${peer.id}`} className="small-muted" role="status">{t(auto && keyboard?.active !== true ? 'type.autoReady' : 'type.help', { device: peer.name })}</p>
     {error && <p className="error-text inline" role="alert">{error}</p>}
   </section>;
 }

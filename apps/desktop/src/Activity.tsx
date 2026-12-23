@@ -104,7 +104,7 @@ function entryMenu(entry: ActivityEntry, handlers: ActivityHandlers): MenuEntry[
 }
 
 /** One timeline; consecutive clipboard syncs collapse into one line. */
-export function ActivityList({ entries, peers, showPeer = false, handlers, label }: { entries: ActivityEntry[]; peers: Peer[]; showPeer?: boolean; handlers: ActivityHandlers; label: string }) {
+export function ActivityList({ entries, peers, showPeer = false, chat = false, handlers, label }: { entries: ActivityEntry[]; peers: Peer[]; showPeer?: boolean; /** One device's own thread: what was sent sits on the right. */ chat?: boolean; handlers: ActivityHandlers; label: string }) {
   const name = (id: string) => peers.find((peer) => peer.id === id)?.name ?? t('device.fallbackName');
   const groups: Array<{ day: string; items: Array<{ entry: ActivityEntry; updates: number }> }> = [];
   const sync = (entry: ActivityEntry) => entry.kind === 'message' && entry.message.kind === 'clipboardSync';
@@ -116,7 +116,7 @@ export function ActivityList({ entries, peers, showPeer = false, handlers, label
     if (last && sync(entry) && sync(last.entry) && last.entry.peerId === entry.peerId && last.entry.incoming === entry.incoming) items[items.length - 1] = { entry, updates: last.updates + 1 };
     else items.push({ entry, updates: 1 });
   }
-  return <ol className="activity-list" aria-label={label}>{groups.map((group) => <li key={group.day} className="activity-day"><h3>{group.day}</h3><ol>
+  return <ol className={`activity-list ${chat ? 'chat' : ''}`} aria-label={label}>{groups.map((group) => <li key={group.day} className="activity-day"><h3>{group.day}</h3><ol>
     {group.items.map(({ entry, updates }) => <li key={`${entry.kind}:${entry.id}`} className={`activity-item ${entry.incoming ? 'incoming' : 'outgoing'}`} onContextMenu={contextMenu(() => entryMenu(entry, handlers))}>
       {entry.kind === 'transfer' ? <TransferItem transfer={entry.transfer} peerName={name(entry.peerId)} showPeer={showPeer} handlers={handlers} /> : <MessageItem message={entry.message} peerName={name(entry.peerId)} showPeer={showPeer} handlers={handlers} updates={updates} />}
       {known(entry.at) && <time className="activity-time" dateTime={new Date(entry.at).toISOString()}>{clock(entry.at)}</time>}

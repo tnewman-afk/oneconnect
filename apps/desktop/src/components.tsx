@@ -5,7 +5,18 @@ import type { DeviceType, Peer } from './model';
 import { t } from './i18n';
 
 export function Brand({ small = false }: { small?: boolean }) {
-  return <span className={`brand ${small ? 'small' : ''}`}><span className="brand-mark" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M12 29c-7-7 4-21 12-14l7 7m5-3c7 7-4 21-12 14l-7-7" /><path className="link" d="m18 30 12-12" /></svg></span>{!small && <span>{t('app.wordmark')}<span className="brand-dot">.</span></span>}</span>;
+  return <span className={`brand ${small ? 'small' : ''}`}><span className="brand-mark" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M12 29c-7-7 4-21 12-14l7 7m5-3c7 7-4 21-12 14l-7-7" /><path className="link" d="m18 30 12-12" /></svg></span>{!small && <span>{t('app.name')}</span>}</span>;
+}
+/** The same line drawings as the Android app; lit while the device is connected. Decorative. */
+export function DeviceArt({ type, platform = '', online, size = 56 }: { type?: DeviceType; platform?: string; online: boolean; size?: number }) {
+  const kind = type && type !== 'unknown' ? type : /android/i.test(platform) ? 'phone' : 'desktop';
+  return <svg className={`device-art ${online ? 'online' : ''}`} width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+    {kind === 'phone' && <><rect className="glass" x="14.5" y="5" width="19" height="38" rx="4" /><path d="M21.5 38.5h5" /></>}
+    {kind === 'tablet' && <rect className="glass" x="6" y="10.5" width="36" height="27" rx="3" />}
+    {kind === 'laptop' && <><rect className="glass" x="9.5" y="10.5" width="29" height="20" rx="2.2" /><path d="M5 36h38" /></>}
+    {kind === 'tv' && <><rect className="glass" x="4" y="9.5" width="40" height="24" rx="2" /><path d="M12.5 39h5M30.5 39h5" /></>}
+    {kind === 'desktop' && <><rect className="glass" x="6" y="7.5" width="36" height="24" rx="2.4" /><path d="M24 31.5v7M16.5 39h15" /></>}
+  </svg>;
 }
 /** Devices report their own type. Older peers fall back to their platform. */
 export function DeviceIcon({ type, platform = '', size = 24 }: { type?: DeviceType; platform?: string; size?: number }) {
@@ -53,4 +64,10 @@ export function PermissionSwitch({ label, description, allowed, disabled, pendin
 /** An action that stays visible when unavailable, and says why. */
 export function QuickAction({ icon, label, onClick, disabled = false, reason = '', pending = false, primary = false }: { icon: ReactNode; label: string; onClick: () => void; disabled?: boolean; reason?: string; pending?: boolean; primary?: boolean }) {
   return <button className={`quick-action ${primary ? 'primary' : ''}`} disabled={disabled} title={disabled ? reason : undefined} aria-description={disabled && reason ? reason : undefined} aria-busy={pending || undefined} onClick={() => { if (!pending) onClick(); }}>{icon}<span>{label}</span></button>;
+}
+/** A few numbers worth seeing first, in one card. */
+export function Stats({ items, label }: { items: Array<{ label: string; value: string; detail?: string } | null | undefined | false>; label: string }) {
+  const shown = items.filter((item): item is { label: string; value: string; detail?: string } => Boolean(item));
+  if (shown.length < 2) return null;
+  return <dl className="stats" aria-label={label}>{shown.map((item) => <div key={item.label}><dt>{item.label}</dt><dd><strong>{item.value}</strong>{item.detail && <span>{item.detail}</span>}</dd></div>)}</dl>;
 }

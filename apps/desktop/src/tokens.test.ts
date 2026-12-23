@@ -27,13 +27,22 @@ function contrast(a: string, b: string): number {
 const themes = { dark: tokens(':root'), light: { ...tokens(':root'), ...tokens(":root[data-theme='light']") } };
 
 describe.each(Object.entries(themes))('%s theme tokens', (_, theme) => {
-  const surfaces = ['bg', 'surface', 'sidebar', 'surface-soft'];
-  it.each(['text', 'muted', 'subtle', 'accent', 'lime', 'danger', 'warning'])('%s text meets 4.5:1 on every surface (1.4.3)', (role) => {
+  const surfaces = ['bg', 'surface', 'sidebar', 'surface-soft', 'surface-high'];
+  it.each(['text', 'muted', 'subtle', 'accent', 'online', 'danger', 'warning'])('%s text meets 4.5:1 on every surface (1.4.3)', (role) => {
     for (const surface of surfaces) expect(contrast(theme[role], theme[surface]), `${role} on ${surface}`).toBeGreaterThanOrEqual(4.5);
   });
   it('control borders meet 3:1 against the surfaces around them (1.4.11)', () => {
     for (const surface of surfaces) expect(contrast(theme['control-border'], theme[surface]), `control border on ${surface}`).toBeGreaterThanOrEqual(3);
   });
+});
+
+it('keeps the interface neutral: only a status has a colour', () => {
+  const status = new Set(['online', 'danger', 'warning', 'warning-dim']);
+  for (const [name, theme] of Object.entries(themes)) for (const [role, value] of Object.entries(theme)) {
+    if (status.has(role)) continue;
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(value.slice(i, i + 2), 16));
+    expect(Math.max(r, g, b) - Math.min(r, g, b), `${role} in ${name}`).toBeLessThanOrEqual(10);
+  }
 });
 
 it('sets no text smaller than 12 px', () => {

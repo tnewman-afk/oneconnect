@@ -240,7 +240,7 @@ export default function App() {
   return <div className={`app-shell ${narrow ? 'narrow' : ''}`}>
     {showContent && <a href="#main-content" className="skip-link">{t('nav.skip')}</a>}
     {showSidebar && <Sidebar notices={!showContent ? notices : undefined} data={data} available={available} view={view} nicknames={preferences.nicknames} unread={unread} filesBusy={fileQueue.busy} renamePending={pending(RENAME)} renameError={errorFor(RENAME)} onRename={rename} onClearRenameError={() => clearError(RENAME)} onSelect={setView} onAdd={(peer) => openPairing(undefined, peer)} onHelp={() => setDialog('help')} onSendFiles={(peer) => void sendFiles(peer)} onSendClipboard={(peer) => void sendClipboard(peer)} onCreateGroup={async (name) => { const response = await run({ action: 'create_group', name, members: [] }, 'group-create'); if (!response?.ok) { setToast(response?.error || t('setup.failed')); return undefined; } return response.result ?? undefined; }} />}
-    {showContent && <main id="main-content" className="content" tabIndex={-1}>
+    {showContent && <main id="main-content" className={`content ${selected && !deviceView?.settings ? 'fixed' : ''}`} tabIndex={-1}>
       {notices}
       {fileQueue.error && <p className="queue-error" role="alert">{fileQueue.error}</p>}
 

@@ -27,7 +27,7 @@ Files can be selected, dropped or sent from the tray/file manager to a paired of
 
 The background daemon reads system battery data every 30 seconds. Windows uses [GetSystemPowerStatus](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getsystempowerstatus); Linux uses the kernel's [power-supply ABI](https://github.com/torvalds/linux/blob/master/Documentation/ABI/testing/sysfs-class-power), excludes peripheral batteries, and combines system packs only when comparable energy capacities are available. Missing or invalid hardware data stays unknown. Closing the window keeps an enabled grant active in the daemon; turn it off in device details to stop sharing. Both endpoints require the v5 alpha protocol.
 
-Installers include the repository's GPL 3 license. The embedded assets include the Manrope font's OFL license and Lucide's ISC license under `public/licenses`. Production builds load their connection service from the installed application resources; only debug builds can fall back to a development checkout.
+Installers include the repository's GPL 3 license. The embedded assets include the Geist font's OFL license and Lucide's ISC license under `public/licenses`. Production builds load their connection service from the installed application resources; only debug builds can fall back to a development checkout.
 
 Windows upgrades and uninstallations use Restart Manager to stop the UI and background service at their exact installed paths before changing files. Development daemons and other installation directories are outside that check.
 

@@ -14,12 +14,12 @@
       {
         "label": "main",
         "title": "OneConnect",
-        "width": 1100,
-        "height": 720,
+        "width": 1180,
+        "height": 780,
         "minWidth": 560,
         "minHeight": 480,
         "center": true,
-        "backgroundColor": "#101416",
+        "backgroundColor": "#11110f",
         "create": false
       }
     ],

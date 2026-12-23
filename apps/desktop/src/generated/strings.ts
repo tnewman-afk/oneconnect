@@ -924,6 +924,83 @@ export interface StringParams {
   "phone.tilePaused": undefined;
   "media.position": { "position": string | number; "duration": string | number };
   "battery.full": undefined;
+  "phoneSetup.title": undefined;
+  "phoneSetup.ready": undefined;
+  "phoneSetup.readyHelp": undefined;
+  "phoneSetup.left": { "count": number };
+  "phoneSetup.leftHelp": undefined;
+  "phoneSetup.essentials": undefined;
+  "phoneSetup.features": undefined;
+  "phoneSetup.on": undefined;
+  "phoneSetup.turnOn": undefined;
+  "phoneSetup.turnOnNamed": { "name": string | number };
+  "phoneSetup.confirm": undefined;
+  "phoneSetup.checkHelp": undefined;
+  "phoneSetup.include": { "name": string | number };
+  "phoneSetup.notifications": undefined;
+  "phoneSetup.notificationsHelp": undefined;
+  "phoneSetup.nearby": undefined;
+  "phoneSetup.nearbyHelp": undefined;
+  "phoneSetup.battery": undefined;
+  "phoneSetup.batteryHelp": undefined;
+  "phoneSetup.autostart": undefined;
+  "phoneSetup.autostartHelp": undefined;
+  "phoneSetup.listener": undefined;
+  "phoneSetup.listenerHelp": undefined;
+  "phoneSetup.photos": undefined;
+  "phoneSetup.photosHelp": undefined;
+  "phoneSetup.contacts": undefined;
+  "phoneSetup.contactsHelp": undefined;
+  "phoneSetup.camera": undefined;
+  "phoneSetup.cameraHelp": undefined;
+  "phoneSetup.keyboard": undefined;
+  "phoneSetup.keyboardHelp": undefined;
+  "phoneSetup.remote": undefined;
+  "phoneSetup.remoteHelp": undefined;
+  "phoneSetup.later": undefined;
+  "phoneSetup.continue": undefined;
+  "phoneSetup.addDevice": undefined;
+  "phoneSetup.homeAction": undefined;
+  "welcome.title": undefined;
+  "welcome.body": undefined;
+  "welcome.start": undefined;
+  "shizuku.title": undefined;
+  "shizuku.name": undefined;
+  "shizuku.help": undefined;
+  "shizuku.run": undefined;
+  "shizuku.runAgain": undefined;
+  "shizuku.working": { "name": string | number };
+  "shizuku.allow": undefined;
+  "shizuku.refused": undefined;
+  "shizuku.stopped": undefined;
+  "shizuku.missing": undefined;
+  "shizuku.open": undefined;
+  "shizuku.get": undefined;
+  "shizuku.active": undefined;
+  "shizuku.extras": undefined;
+  "shizuku.extraClipboard": undefined;
+  "shizuku.extraLock": undefined;
+  "shizuku.extraKeyboard": undefined;
+  "shizuku.clipboardTitle": undefined;
+  "shizuku.clipboardHelp": undefined;
+  "phone.helperUnavailable": undefined;
+  "phone.startOnBoot": undefined;
+  "phone.startOnBootHelp": undefined;
+  "phone.thisPhoneNamed": { "name": string | number };
+  "phone.moreActions": undefined;
+  "phone.lastActivity": undefined;
+  "phone.latency": { "ms": string | number };
+  "grant.lockPhone": undefined;
+  "grant.openLinksPhone": undefined;
+  "type.autoReady": { "device": string | number };
+  "stat.response": undefined;
+  "stat.tailscale": undefined;
+  "stat.onBattery": undefined;
+  "stat.storageFree": undefined;
+  "stat.storageOf": { "total": string | number };
+  "stat.ringer": undefined;
+  "tab.control": undefined;
+  "device.overview": { "device": string | number };
 }
 export type StringKey = keyof StringParams;
 export const messages: Record<StringKey, readonly MessagePart[]> = {
@@ -4982,5 +5059,289 @@ export const messages: Record<StringKey, readonly MessagePart[]> = {
   ],
   "battery.full": [
     "Full"
+  ],
+  "phoneSetup.title": [
+    "Phone setup"
+  ],
+  "phoneSetup.ready": [
+    "This phone is set up"
+  ],
+  "phoneSetup.readyHelp": [
+    "OneConnect can stay connected with the screen off."
+  ],
+  "phoneSetup.left": [
+    {
+      "type": "plural",
+      "name": "count",
+      "branches": {
+        "one": [
+          {
+            "type": "count",
+            "name": "count"
+          },
+          " thing left to set up"
+        ],
+        "other": [
+          {
+            "type": "count",
+            "name": "count"
+          },
+          " things left to set up"
+        ]
+      }
+    }
+  ],
+  "phoneSetup.leftHelp": [
+    "Until then your phone may drop the connection when the screen is off."
+  ],
+  "phoneSetup.essentials": [
+    "Stay connected"
+  ],
+  "phoneSetup.features": [
+    "Features"
+  ],
+  "phoneSetup.on": [
+    "On"
+  ],
+  "phoneSetup.turnOn": [
+    "Turn on"
+  ],
+  "phoneSetup.turnOnNamed": [
+    "Turn on ",
+    {
+      "type": "arg",
+      "name": "name"
+    }
+  ],
+  "phoneSetup.confirm": [
+    "It’s on"
+  ],
+  "phoneSetup.checkHelp": [
+    "Your phone doesn’t tell apps whether this is on. Open it, turn OneConnect on, then come back."
+  ],
+  "phoneSetup.include": [
+    "Include ",
+    {
+      "type": "arg",
+      "name": "name"
+    }
+  ],
+  "phoneSetup.notifications": [
+    "Notifications"
+  ],
+  "phoneSetup.notificationsHelp": [
+    "Tells you when a file or message arrives."
+  ],
+  "phoneSetup.nearby": [
+    "Nearby devices"
+  ],
+  "phoneSetup.nearbyHelp": [
+    "Finds your devices on Wi‑Fi and Bluetooth."
+  ],
+  "phoneSetup.battery": [
+    "Run in the background"
+  ],
+  "phoneSetup.batteryHelp": [
+    "Stops the battery saver closing OneConnect."
+  ],
+  "phoneSetup.autostart": [
+    "Autostart"
+  ],
+  "phoneSetup.autostartHelp": [
+    "Your phone’s maker stops apps that don’t have this. It also reconnects after a restart."
+  ],
+  "phoneSetup.listener": [
+    "Share notifications"
+  ],
+  "phoneSetup.listenerHelp": [
+    "Shows calls, messages and what’s playing on devices you allow."
+  ],
+  "phoneSetup.photos": [
+    "Photos and screenshots"
+  ],
+  "phoneSetup.photosHelp": [
+    "Lets devices you allow see recent photos."
+  ],
+  "phoneSetup.contacts": [
+    "Contact names"
+  ],
+  "phoneSetup.contactsHelp": [
+    "Shows a name instead of a number for calls."
+  ],
+  "phoneSetup.camera": [
+    "Camera"
+  ],
+  "phoneSetup.cameraHelp": [
+    "Scans the code on your PC. Used only while you scan."
+  ],
+  "phoneSetup.keyboard": [
+    "OneConnect keyboard"
+  ],
+  "phoneSetup.keyboardHelp": [
+    "Lets a PC you allow type on this phone."
+  ],
+  "phoneSetup.remote": [
+    "Remote control"
+  ],
+  "phoneSetup.remoteHelp": [
+    "Lets a PC you allow tap and swipe on this phone."
+  ],
+  "phoneSetup.later": [
+    "Not now"
+  ],
+  "phoneSetup.continue": [
+    "Continue"
+  ],
+  "phoneSetup.addDevice": [
+    "Add your first device"
+  ],
+  "phoneSetup.homeAction": [
+    "Finish setup"
+  ],
+  "welcome.title": [
+    "Your phone and PC, working as one"
+  ],
+  "welcome.body": [
+    "Move files, copy on one device and paste on the other, answer from your PC and find a lost phone. Everything goes straight between your devices, encrypted."
+  ],
+  "welcome.start": [
+    "Get started"
+  ],
+  "shizuku.title": [
+    "Set up in one tap"
+  ],
+  "shizuku.name": [
+    "Shizuku"
+  ],
+  "shizuku.help": [
+    "With Shizuku, OneConnect turns all of this on itself. No trips through Android’s settings."
+  ],
+  "shizuku.run": [
+    "Set up everything"
+  ],
+  "shizuku.runAgain": [
+    "Set up what’s missing"
+  ],
+  "shizuku.working": [
+    "Setting up ",
+    {
+      "type": "arg",
+      "name": "name"
+    },
+    "…"
+  ],
+  "shizuku.allow": [
+    "Allow and set up"
+  ],
+  "shizuku.refused": [
+    "OneConnect is turned off in Shizuku. Turn it on under Authorized applications, then come back."
+  ],
+  "shizuku.stopped": [
+    "Shizuku is installed but not running. Start it, then come back."
+  ],
+  "shizuku.missing": [
+    "Shizuku is a free app that isn’t on this phone yet. You can also turn things on one by one below."
+  ],
+  "shizuku.open": [
+    "Open Shizuku"
+  ],
+  "shizuku.get": [
+    "Get Shizuku"
+  ],
+  "shizuku.active": [
+    "Shizuku is on"
+  ],
+  "shizuku.extras": [
+    "While it runs you also get"
+  ],
+  "shizuku.extraClipboard": [
+    "Copy in any app and paste on your PC"
+  ],
+  "shizuku.extraLock": [
+    "Lock this phone or open links on it from your PC"
+  ],
+  "shizuku.extraKeyboard": [
+    "The keyboard switches by itself when your PC types"
+  ],
+  "shizuku.clipboardTitle": [
+    "Copy from any app"
+  ],
+  "shizuku.clipboardHelp": [
+    "Sends what you copy to devices with shared clipboard, even with OneConnect closed. Android says “Shell pasted from your clipboard” when it does. Copies marked private, such as passwords, are skipped."
+  ],
+  "phone.helperUnavailable": [
+    "Shizuku isn’t running on the phone"
+  ],
+  "phone.startOnBoot": [
+    "Connect after a restart"
+  ],
+  "phone.startOnBootHelp": [
+    "Starts OneConnect when your phone does."
+  ],
+  "phone.thisPhoneNamed": [
+    "This phone · ",
+    {
+      "type": "arg",
+      "name": "name"
+    }
+  ],
+  "phone.moreActions": [
+    "Controls"
+  ],
+  "phone.lastActivity": [
+    "Recent"
+  ],
+  "phone.latency": [
+    {
+      "type": "arg",
+      "name": "ms"
+    },
+    " ms"
+  ],
+  "grant.lockPhone": [
+    "Lock this phone"
+  ],
+  "grant.openLinksPhone": [
+    "Open links on this phone"
+  ],
+  "type.autoReady": [
+    "Your keys go to the field selected on ",
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    ". It switches to the OneConnect keyboard by itself."
+  ],
+  "stat.response": [
+    "Response"
+  ],
+  "stat.tailscale": [
+    "Tailscale"
+  ],
+  "stat.onBattery": [
+    "On battery"
+  ],
+  "stat.storageFree": [
+    "Storage free"
+  ],
+  "stat.storageOf": [
+    "of ",
+    {
+      "type": "arg",
+      "name": "total"
+    }
+  ],
+  "stat.ringer": [
+    "Ringer"
+  ],
+  "tab.control": [
+    "Control"
+  ],
+  "device.overview": [
+    {
+      "type": "arg",
+      "name": "device"
+    },
+    " overview"
   ]
 };
