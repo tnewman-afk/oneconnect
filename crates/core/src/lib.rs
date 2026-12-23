@@ -369,6 +369,7 @@ struct Session {
     local_approved: AtomicBool,
     remote_approved: AtomicBool,
     abort: Mutex<Vec<AbortHandle>>,
+    ended: AtomicBool,
     incoming_changed: tokio::sync::Notify,
     // Notify coalesces provider events without retaining battery values in the
     // transfer queue. The writer reads the current persisted grant at dispatch.
@@ -409,6 +410,7 @@ impl Session {
             local_approved: AtomicBool::new(false),
             remote_approved: AtomicBool::new(false),
             abort: Mutex::new(vec![]),
+            ended: AtomicBool::new(false),
             incoming_changed: tokio::sync::Notify::new(),
             battery_changed: tokio::sync::Notify::new(),
             dialed_locally,
@@ -422,6 +424,14 @@ impl Session {
             reader_done: AtomicBool::new(false),
             guest: AtomicBool::new(false),
             bluetooth: AtomicBool::new(false),
+        }
+    }
+    /// Stops everything the session runs. It is listed a moment before its tasks
+    /// exist, so run_session looks at `ended` once it has started them.
+    fn end(&self) {
+        self.ended.store(true, Ordering::SeqCst);
+        for handle in lock(&self.abort).drain(..) {
+            handle.abort();
         }
     }
     fn is_closing(&self) -> bool {
@@ -457,9 +467,7 @@ struct SessionCleanup {
 }
 impl Drop for SessionCleanup {
     fn drop(&mut self) {
-        for handle in lock(&self.session.abort).drain(..) {
-            handle.abort();
-        }
+        self.session.end();
         self.engine.disconnect_session(&self.session.id);
     }
 }
@@ -1318,9 +1326,7 @@ impl Engine {
         let (session, persisted) = {
             let mut s = lock(&self.state);
             if let Some(standby) = s.standby.remove(peer) {
-                for h in lock(&standby.abort).drain(..) {
-                    h.abort();
-                }
+                standby.end();
             }
             let session = s.sessions.get(peer).cloned();
             if let Some(session) = &session {
@@ -1362,9 +1368,7 @@ impl Engine {
             while Instant::now() < deadline && !closing.reader_done.load(Ordering::SeqCst) {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
-            for handle in lock(&closing.abort).drain(..) {
-                handle.abort();
-            }
+            closing.end();
         });
         self.disconnect_session(&session.id);
     }
@@ -1382,9 +1386,7 @@ impl Engine {
         state.folders_in.retain(|_, folder| folder.peer != peer);
         if let Some(standby) = state.standby.remove(peer) {
             standby.authorized.store(false, Ordering::SeqCst);
-            for h in lock(&standby.abort).drain(..) {
-                h.abort();
-            }
+            standby.end();
         }
     }
     /// Persist before applying a grant. A failed write leaves the old grant and
@@ -1752,9 +1754,7 @@ impl Engine {
         {
             let state = lock(&self.state);
             for session in state.sessions.values().chain(state.standby.values()) {
-                for h in lock(&session.abort).drain(..) {
-                    h.abort();
-                }
+                session.end();
             }
         }
         for h in lock(&self.tasks).drain(..) {
@@ -2366,9 +2366,7 @@ impl Engine {
             if standby {
                 session.authorized.store(true, Ordering::SeqCst);
                 if let Some(old) = state.standby.insert(peer_id.clone(), session.clone()) {
-                    for handle in lock(&old.abort).drain(..) {
-                        handle.abort();
-                    }
+                    old.end();
                 }
             } else if !duplicate {
                 ensure!(
@@ -2496,9 +2494,7 @@ impl Engine {
             let _ = old.tx.try_send(Frame::Control(Control::Bye {
                 reason: "duplicate".into(),
             }));
-            for handle in lock(&old.abort).drain(..) {
-                handle.abort();
-            }
+            old.end();
         }
         if session.authorized.load(Ordering::SeqCst) && !standby {
             self.announce_to(&peer_id, &session);
@@ -2644,6 +2640,10 @@ impl Engine {
             writer.abort_handle(),
             heartbeat.abort_handle(),
         ]);
+        ensure!(
+            !session.ended.load(Ordering::SeqCst),
+            "Device session ended"
+        );
         if readiness.is_some() {
             let state = lock(&self.state);
             ensure!(
@@ -2801,9 +2801,7 @@ impl Engine {
                     let saved = self.drop_trust(&mut s, peer);
                     drop(s);
                     if let Some(other) = other {
-                        for handle in lock(&other.abort).drain(..) {
-                            handle.abort();
-                        }
+                        other.end();
                         self.disconnect_session(&other.id);
                     }
                     saved?;

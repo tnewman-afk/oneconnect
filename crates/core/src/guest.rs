@@ -48,9 +48,7 @@ impl Engine {
             .collect();
         for (peer, session) in guests {
             Self::clear_offers(state, &peer);
-            for h in lock(&session.abort).drain(..) {
-                h.abort();
-            }
+            session.end();
         }
     }
     pub(crate) fn guest_deadline(state: &State) -> Option<Instant> {

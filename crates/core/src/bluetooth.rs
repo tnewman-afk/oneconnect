@@ -111,9 +111,7 @@ impl Engine {
         if !on {
             let standby: Vec<_> = lock(&self.state).standby.drain().map(|(_, s)| s).collect();
             for session in standby {
-                for handle in lock(&session.abort).drain(..) {
-                    handle.abort();
-                }
+                session.end();
             }
         }
     }

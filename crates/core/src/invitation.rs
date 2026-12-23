@@ -235,9 +235,7 @@ impl Engine {
         let _ = session.tx.try_send(Frame::Control(Control::PairReject {
             session: session.id.clone(),
         }));
-        for handle in lock(&session.abort).drain(..) {
-            handle.abort();
-        }
+        session.end();
         self.disconnect_session(&session.id);
     }
 

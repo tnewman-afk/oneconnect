@@ -384,9 +384,7 @@ impl Engine {
         self.say_goodbye("sleep");
         let sessions: Vec<_> = lock(&self.state).sessions.values().cloned().collect();
         for session in sessions {
-            for handle in lock(&session.abort).drain(..) {
-                handle.abort();
-            }
+            session.end();
             self.disconnect_session(&session.id);
         }
     }
