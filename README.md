@@ -93,14 +93,10 @@ One Rust engine does the work on every platform. The apps are native shells arou
 
 ```mermaid
 flowchart LR
-  subgraph PC["Windows and Linux"]
-    D["Tauri + React app"] --> B["Background service"] --> R1["Rust engine"]
-  end
-  subgraph Phone["Android"]
-    K["Kotlin + Compose app"] --> J["Foreground service"] --> R2["Rust engine"]
-  end
-  R1 <== "TLS 1.3 over Wi-Fi" ==> R2
-  R1 <-. "Bluetooth, standing by" .-> R2
+  PC["<b>Windows or Linux</b><br/>Tauri + React app<br/>background service<br/>Rust engine"]
+  A["<b>Android</b><br/>Kotlin + Compose app<br/>foreground service<br/>Rust engine"]
+  PC <== "TLS 1.3 over Wi-Fi" ==> A
+  PC <-. "Bluetooth, standing by" .-> A
 ```
 
 Closing the window doesn't end the connection, because the service runs on its own. Changes
