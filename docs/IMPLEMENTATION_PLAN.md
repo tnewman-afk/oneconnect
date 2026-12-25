@@ -276,7 +276,7 @@ The Android inventory includes receiving desktop notifications, shared-input rec
 
 ## Current workspace and next action
 
-Repository: `C:\Users\1thom\Documents\GitHub\oneconnect`, remote `tnewman-afk/oneconnect`, implementation branch `codex/foundation`. It began with only `README.md` and one initial commit. Option A now has a real Rust TLS engine, desktop native host/UI, Android Compose/JNI app, tests and three-target build workflows.
+Repository: `C:\Users\me\Documents\GitHub\oneconnect`, remote `tnewman-afk/oneconnect`, implementation branch `codex/foundation`. It began with only `README.md` and one initial commit. Option A now has a real Rust TLS engine, desktop native host/UI, Android Compose/JNI app, tests and three-target build workflows.
 
 Bootstrap installed and verified Rust 1.99.0/MSVC and Android JDK 21/SDK 36/NDK 28.2. Node 24, Git and GitHub CLI are available. Linux builds and Android emulator integration run on native GitHub runners; no Mac is required for the target set. Local Windows Android emulation lacks a working hypervisor, so compilation does not substitute for the CI/physical-device tests.
 

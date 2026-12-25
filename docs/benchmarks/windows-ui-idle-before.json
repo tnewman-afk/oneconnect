@@ -9,14 +9,14 @@
     {
       "role": "desktop",
       "processId": 31384,
-      "path": "C:\\Users\\1thom\\Documents\\GitHub\\oneconnect\\target\\release\\oneconnect-desktop.exe",
+      "path": "C:\\Users\\me\\Documents\\GitHub\\oneconnect\\target\\release\\oneconnect-desktop.exe",
       "started": "2026-10-13T19:27:00.4473995Z",
       "sha256": "eb595acb97abb0d416266293662a49f2b4f388cec648d7aa598b7c13e3f1f89c"
     },
     {
       "role": "daemon",
       "processId": 4668,
-      "path": "C:\\Users\\1thom\\Documents\\GitHub\\oneconnect\\target\\release\\binaries\\oneconnect-daemon.exe",
+      "path": "C:\\Users\\me\\Documents\\GitHub\\oneconnect\\target\\release\\binaries\\oneconnect-daemon.exe",
       "started": "2026-10-13T19:27:01.8417424Z",
       "sha256": "5faca7c44ef298b9212d29b66151cc64c1426b94f2fa0bcc10a2ca7af2b225eb"
     }

@@ -1,53 +1,135 @@
-# OneConnect
+<div align="center">
 
-Share files and control media across your devices.
+<img src="docs/images/banner.svg" width="100%" alt="OneConnect: files, clipboard, media and more, straight between your own devices.">
 
-OneConnect is a Windows, Linux and Android device hub built with a shared Rust engine, Tauri/React desktop apps and a native Kotlin/Compose Android app. Both apps include dark and light themes.
+<br>
 
-**Pre-release build.** Pair devices, send files and folders, share text and clipboard contents, and enable optional features such as media controls, notification sharing and remote input per device. Guest sharing is temporary and asks before each incoming file. Check the [release review](docs/RELEASE_READINESS.md) for verification results and remaining release gates.
+![Windows, Linux, Android](https://img.shields.io/badge/runs%20on-Windows%20%C2%B7%20Linux%20%C2%B7%20Android-f3f4ef?style=flat-square&labelColor=1a1a18)
+![Rust, Tauri, Kotlin](https://img.shields.io/badge/built%20with-Rust%20%C2%B7%20Tauri%20%C2%B7%20Kotlin-f3f4ef?style=flat-square&labelColor=1a1a18)
+[![Checks](https://img.shields.io/github/actions/workflow/status/tnewman-afk/oneconnect/checks.yml?branch=main&style=flat-square&labelColor=1a1a18&label=checks)](../../actions/workflows/checks.yml)
+[![GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-5bb974?style=flat-square&labelColor=1a1a18)](LICENSE)
 
-![The desktop app with sample devices](docs/images/desktop.jpg)
+**[What it does](#what-it-does)** · **[Get it](#get-it)** · **[Connect two devices](#connect-two-devices)** · **[Privacy](#private-by-design)** · **[How it works](#how-it-works)** · **[Build](#build)**
 
-![The Android app with sample devices, on an API 36 emulator](docs/images/android.png)
+</div>
 
-## First connection
+Your phone, your laptop and your desktop, working as one. OneConnect moves files, text and clipboard
+between them, and lets one control what plays on another. It talks directly from device to device: no
+account, no cloud, nothing in the middle.
 
-1. Open OneConnect on both devices on a reachable network.
-2. On your computer, choose **Add device**. On Android, choose **Add device → Scan code**. Scan the code and confirm the named device on the computer. Only approve a scan you initiated.
-3. For nearby devices, manual addresses or Bluetooth, compare the full verification code and approve on both devices. Use **Other ways** for a numeric IP address and connection port.
-4. Choose a paired device and send files, text or your current clipboard. Select up to 32 files and follow the queue in Transfers. Ordinary text stays in Inbox; clipboard messages replace the receiving clipboard. Enable Synced clipboard on both devices to share future copies (Android sends while open, or from any app with [Shizuku](docs/SHIZUKU.md)).
-5. In device details, choose whether that device may send you files and photos or text and links. These choices also apply to clipboard shares and remain after restart.
-6. To show your battery on another device, enable **Battery level** on desktop or **Share my battery** on Android. Battery sharing starts off for each paired device.
+<p align="center"><img src="docs/images/desktop.jpg" width="92%" alt="The desktop app: a phone's page with recent messages and files, battery, storage, what is playing and recent photos"></p>
+<p align="center"><img src="docs/images/android.png" width="92%" alt="Three Android screens: the device list, a computer's page with its controls, and the activity between them"></p>
+<p align="center"><sub>Both apps with sample devices.</sub></p>
 
-An existing Tailscale network can provide reachability through a manual address. OneConnect still verifies its own device identities. No account or hosted service is required for local connections.
+> [!NOTE]
+> **This is a pre-release.** It works and is heavily tested, but the Android app has only been tested
+> on an emulator so far, and builds aren't signed for release. What was checked and what is still open
+> is written down in the [release review](docs/RELEASE_READINESS.md).
 
-File queues prepare one selection at a time. Keep OneConnect running for items still waiting in the picker queue. Paired transfers already handed to the engine can retry after disconnection. On Android, staged sends can also recover after the app process is killed. Stopping connections deliberately releases the staged copies. Cancelling a send leaves the original file untouched.
+## What it does
 
-Pairing codes work once and expire after two minutes. Closing the code view cancels its unfinished pairing. QR scanning uses the camera only while the scanner is open; camera images stay on the phone. Physical screen-to-camera validation remains open.
+<table>
+<tr>
+<td width="33%" valign="top"><b>Send anything</b><br><br>Files, whole folders, text and links. Interrupted transfers resume, and files sent to an offline device wait for it.</td>
+<td width="33%" valign="top"><b>One clipboard</b><br><br>Copy on one device, paste on another, text or images. Anything marked sensitive is skipped.</td>
+<td width="33%" valign="top"><b>Media and volume</b><br><br>Play, pause, skip, seek and set the volume of whatever is playing on the other device.</td>
+</tr>
+<tr>
+<td valign="top"><b>Notifications</b><br><br>See your phone's on the computer, reply, use their buttons or dismiss them. Mute any app.</td>
+<td valign="top"><b>Touchpad and keyboard</b><br><br>Drive the computer from your phone, present slides with the volume keys, or type on the phone from the PC.</td>
+<td valign="top"><b>Files and photos</b><br><br>Browse the folders you chose to share, and look through recent photos.</td>
+</tr>
+<tr>
+<td valign="top"><b>Quick actions</b><br><br>Lock, sleep, mute, keep awake, ring a lost phone, or run your own saved commands.</td>
+<td valign="top"><b>Wi-Fi, then Bluetooth</b><br><br>Bluetooth stands by and takes over when Wi-Fi drops. You can even pair with no network at all.</td>
+<td valign="top"><b>Guests</b><br><br>Share with somebody else's device just once. Every incoming file asks first.</td>
+</tr>
+</table>
 
-Battery gauges use native readings and show charging or low-battery states. Offline, missing or expired readings stay hidden. This development revision uses protocol v5; update both devices together because earlier alpha builds cannot connect to it. [Validation](docs/VALIDATION.md) identifies the exact revisions tested and the remaining physical-device checks.
+Also in there: device groups, battery and phone status, calls and messages on the PC, a drawing tablet
+mode, one mouse and keyboard across two computers, and automations such as pausing music during a
+call. The [feature ledger](docs/FEATURES.md) and the [plan](plan.md) list what each platform supports.
 
-## Build and run
+**Better with [Shizuku](docs/SHIZUKU.md).** It is optional. With it, Android setup takes one tap, the
+clipboard is shared from any app, and the connection comes back by itself on phones that end apps you
+swipe away.
 
-Desktop prerequisites: Rust **1.99.0**, Node **24**, and the [Tauri platform prerequisites](https://v2.tauri.app/start/prerequisites/). Windows requires MSVC and WebView2; Linux requires WebKitGTK 4.1 and GTK 3.
+## Get it
+
+There is no signed release yet. You can:
+
+- **Download a development build.** Open the latest green
+  [Build apps](../../actions/workflows/builds.yml?query=branch%3Amain+is%3Asuccess) run and look under
+  *Artifacts*: a Windows installer, Linux DEB, RPM and AppImage packages, and an Android APK. GitHub
+  asks you to sign in, and keeps them for 14 days.
+- **[Build it yourself](#build).**
+
+Use the same version on both devices. Older alpha builds can't connect to this one.
+
+## Connect two devices
+
+1. Open OneConnect on both.
+2. On the computer choose **Add device**. On the phone choose **Add device**, then **Scan code**.
+3. Scan, and confirm the phone's name on the computer.
+
+That's it. They reconnect by themselves from now on. No camera? Use nearby devices, an address or
+Bluetooth, and check that both screens show the same code. The [guide](docs/GUIDE.md) covers those,
+Tailscale, and what happens to waiting files.
+
+## Private by design
+
+- **You approve every device.** Codes work once and expire after two minutes.
+- **You choose what each device may do.** Input, media control, commands, notifications and shared
+  folders are separate switches for each device, and the engine enforces them, not the interface.
+- **Everything travels over TLS 1.3**, between devices that recognise each other's certificate.
+- **No command ever comes from the other side.** A device can only pick from actions you saved.
+- **What is kept is sealed.** Activity is encrypted on disk and cleared after 7 days unless you change it.
+
+More, including the current limits: [SECURITY.md](SECURITY.md).
+
+## How it works
+
+One Rust engine does the work on every platform. The apps are native shells around it.
+
+```mermaid
+flowchart LR
+  subgraph PC["Windows and Linux"]
+    D["Tauri + React app"] --> B["Background service"] --> R1["Rust engine"]
+  end
+  subgraph Phone["Android"]
+    K["Kotlin + Compose app"] --> J["Foreground service"] --> R2["Rust engine"]
+  end
+  R1 <== "TLS 1.3 over Wi-Fi" ==> R2
+  R1 <-. "Bluetooth, standing by" .-> R2
+```
+
+Closing the window doesn't end the connection, because the service runs on its own. Changes
+are pushed as they happen, and an idle phone leaves the pinging to the computer. The whole
+design is in [Architecture and protocol](docs/ARCHITECTURE.md).
+
+## Build
+
+**Desktop:** Rust **1.99.0**, Node **24** and the
+[Tauri prerequisites](https://v2.tauri.app/start/prerequisites/). Windows needs MSVC and WebView2;
+Linux needs WebKitGTK 4.1 and GTK 3.
 
 ```powershell
 npm ci --prefix apps/desktop
 npm --prefix apps/desktop run native:dev
 ```
 
-The native command builds the Rust background service before starting the app. Closing the window leaves the service running. A browser preview (`npm --prefix apps/desktop run dev`) is for layout work and shows that the native app is required for connections.
-
-Android prerequisites: JDK **21**, SDK **37**, build-tools **36.0.0**, NDK **28.2.13676358**. Android 10 or later; arm64 and x86_64.
+**Android 10 or later:** JDK **21**, SDK **37**, build-tools **36.0.0** and NDK **28.2.13676358**.
 
 ```powershell
 ./scripts/build-android-native.ps1
 ./apps/android/gradlew.bat -p apps/android :app:assembleDebug
 ```
 
-On Linux, use `bash scripts/build-android-native.sh` and `./apps/android/gradlew -p apps/android :app:assembleDebug`. Both native libraries must exist before packaging. See [development instructions](docs/DEVELOPMENT.md), [desktop details](apps/desktop/README.md) and [Android details](apps/android/README.md).
+On Linux use `bash scripts/build-android-native.sh` and
+`./apps/android/gradlew -p apps/android :app:assembleDebug`. The native libraries have to be built first.
 
-## Verification and builds
+<details>
+<summary><b>Tests and checks</b></summary>
 
 ```powershell
 cargo fmt --all -- --check
@@ -58,17 +140,24 @@ npm --prefix apps/desktop test
 npm --prefix apps/desktop run build
 ```
 
-[GitHub Actions](https://github.com/tnewman-afk/oneconnect/actions) checks Rust on Windows/Linux and builds Windows NSIS installers, Linux DEB/RPM/AppImage packages, Android debug APKs and unsigned release AABs. Android instrumentation exercises the interface, Keystore storage and a real desktop peer in an emulator. Development artifacts are retained for 14 days; they are not signed consumer releases.
+[GitHub Actions](../../actions) checks Rust on Windows and Linux, builds every package, and runs the
+Android app against a real desktop peer in an emulator.
 
-## Project documents
+</details>
 
-- [Accepted implementation plan](docs/IMPLEMENTATION_PLAN.md) and [feature coverage](docs/FEATURES.md)
-- [Architecture and protocol](docs/ARCHITECTURE.md)
-- [Interface and motion](docs/DESIGN.md)
-- [Security and current limits](SECURITY.md)
-- [Competitor review and comparison tasks](docs/COMPETITORS.md)
-- [Release review](docs/RELEASE_READINESS.md)
-- [Shizuku on Android](docs/SHIZUKU.md)
-- [Validation record](docs/VALIDATION.md)
+More in the [development instructions](docs/DEVELOPMENT.md), and the notes for the
+[desktop](apps/desktop/README.md) and [Android](apps/android/README.md) apps.
 
-Original implementation, licensed **GPL-3.0-only**. KDE Connect is a research and feature reference; this build does not speak KDE Connect's protocol. Apple platforms are outside the current target set. Dependency licenses remain with their respective authors.
+## Documents
+
+| Using it | Building it | Where it stands |
+|---|---|---|
+| [Guide](docs/GUIDE.md) | [Architecture](docs/ARCHITECTURE.md) | [Release review](docs/RELEASE_READINESS.md) |
+| [Shizuku on Android](docs/SHIZUKU.md) | [Development](docs/DEVELOPMENT.md) | [Validation record](docs/VALIDATION.md) |
+| [Security and limits](SECURITY.md) | [Interface and motion](docs/DESIGN.md) | [Feature ledger](docs/FEATURES.md) |
+| | [Implementation plan](docs/IMPLEMENTATION_PLAN.md) | [Other apps compared](docs/COMPETITORS.md) |
+
+## Licence
+
+[GPL-3.0-only](LICENSE), and an original implementation. KDE Connect was a reference for research and
+features; OneConnect doesn't speak its protocol. Dependencies keep their own licences.
